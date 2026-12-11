@@ -1,9 +1,9 @@
 "use client";
 
-import { Save } from "lucide-react";
+import { Contact, CreditCard, Save, StickyNote, UserRound } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Field, FormSection, Input, Select, Textarea, Toggle } from "@/components/ui/form";
+import { Field, FormActions, FormSection, Input, Select, Textarea, Toggle } from "@/components/ui/form";
 import { Dialog } from "@/components/ui/overlay";
 import { Notice } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
@@ -193,141 +193,140 @@ function CustomerForm({ customer, onClose, onSaved }: { customer: Customer | nul
     >
       {formError && <Notice tone="danger">{formError}</Notice>}
 
-      <FormSection title="Account">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <Field label="Customer code" required error={errors.code}>
-            {(p) => <Input {...p} value={v.code} onChange={(e) => set("code", e.target.value)} maxLength={30} autoFocus={!customer} />}
-          </Field>
-          <Field label="Customer name" required error={errors.name} className="sm:col-span-2">
-            {(p) => <Input {...p} value={v.name} onChange={(e) => set("name", e.target.value)} maxLength={200} />}
-          </Field>
-          <Field label="Business name" error={errors.business_name} className="sm:col-span-2">
-            {(p) => <Input {...p} value={v.business_name} onChange={(e) => set("business_name", e.target.value)} maxLength={200} />}
-          </Field>
-          <Field label="Branch" required error={errors.branch_id}>
-            {(p) => (
-              <Select {...p} value={v.branch_id} onChange={(e) => set("branch_id", e.target.value)}>
-                <option value="">Select branch…</option>
-                {branches.data?.filter((b) => b.is_active || b.id === v.branch_id).map((b) => (
-                  <option key={b.id} value={b.id}>
-                    {b.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Field label="Category" error={errors.category_id}>
-            {(p) => (
-              <Select {...p} value={v.category_id} onChange={(e) => set("category_id", e.target.value)}>
-                <option value="">None</option>
-                {categories.data?.filter((c) => c.is_active || c.id === v.category_id).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Field label="Sales representative" error={errors.sales_representative_id}>
-            {(p) => (
-              <Select {...p} value={v.sales_representative_id} onChange={(e) => set("sales_representative_id", e.target.value)}>
-                <option value="">Not assigned</option>
-                {reps.data?.filter((r) => r.status === "active" || r.id === v.sales_representative_id).map((r) => (
-                  <option key={r.id} value={r.id}>
-                    {r.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Field label="Price list" error={errors.price_list_id} hint="Leave empty to use the default list.">
-            {(p) => (
-              <Select {...p} value={v.price_list_id} onChange={(e) => set("price_list_id", e.target.value)}>
-                <option value="">Default</option>
-                {priceLists.data?.filter((l) => l.is_active || l.id === v.price_list_id).map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-        </div>
+      <FormSection title="Account" description="How the customer is identified and who looks after them." icon={UserRound} columns={3}>
+        <Field label="Customer code" required error={errors.code}>
+          {(p) => <Input {...p} value={v.code} onChange={(e) => set("code", e.target.value)} maxLength={30} autoFocus={!customer} />}
+        </Field>
+        <Field label="Customer name" required error={errors.name} span={2}>
+          {(p) => <Input {...p} value={v.name} onChange={(e) => set("name", e.target.value)} maxLength={200} />}
+        </Field>
+        <Field label="Business name" error={errors.business_name} span={2}>
+          {(p) => <Input {...p} value={v.business_name} onChange={(e) => set("business_name", e.target.value)} maxLength={200} />}
+        </Field>
+        <Field label="Branch" required error={errors.branch_id}>
+          {(p) => (
+            <Select {...p} value={v.branch_id} onChange={(e) => set("branch_id", e.target.value)}>
+              <option value="">Select branch…</option>
+              {branches.data?.filter((b) => b.is_active || b.id === v.branch_id).map((b) => (
+                <option key={b.id} value={b.id}>
+                  {b.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Category" error={errors.category_id}>
+          {(p) => (
+            <Select {...p} value={v.category_id} onChange={(e) => set("category_id", e.target.value)}>
+              <option value="">None</option>
+              {categories.data?.filter((c) => c.is_active || c.id === v.category_id).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Sales representative" error={errors.sales_representative_id}>
+          {(p) => (
+            <Select {...p} value={v.sales_representative_id} onChange={(e) => set("sales_representative_id", e.target.value)}>
+              <option value="">Not assigned</option>
+              {reps.data?.filter((r) => r.status === "active" || r.id === v.sales_representative_id).map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Price list" error={errors.price_list_id} hint="Leave empty to use the default list.">
+          {(p) => (
+            <Select {...p} value={v.price_list_id} onChange={(e) => set("price_list_id", e.target.value)}>
+              <option value="">Default</option>
+              {priceLists.data?.filter((l) => l.is_active || l.id === v.price_list_id).map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
       </FormSection>
 
-      <FormSection title="Contact">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="Contact person" error={errors.contact_name}>
-            {(p) => <Input {...p} value={v.contact_name} onChange={(e) => set("contact_name", e.target.value)} maxLength={150} />}
-          </Field>
-          <Field label="Phone" error={errors.phone}>
-            {(p) => <Input {...p} type="tel" inputMode="tel" value={v.phone} onChange={(e) => set("phone", e.target.value)} maxLength={30} />}
-          </Field>
-          <Field label="E-mail" error={errors.email}>
-            {(p) => <Input {...p} type="email" value={v.email} onChange={(e) => set("email", e.target.value)} maxLength={150} />}
-          </Field>
-          <Field label="City" error={errors.city}>
-            {(p) => <Input {...p} value={v.city} onChange={(e) => set("city", e.target.value)} maxLength={100} />}
-          </Field>
-          <Field label="Address" error={errors.line1} className="sm:col-span-2">
-            {(p) => <Input {...p} value={v.line1} onChange={(e) => set("line1", e.target.value)} maxLength={200} />}
-          </Field>
-        </div>
+      <FormSection title="Contact" description="Primary contact and billing address." icon={Contact}>
+        <Field label="Contact person" error={errors.contact_name}>
+          {(p) => <Input {...p} value={v.contact_name} onChange={(e) => set("contact_name", e.target.value)} maxLength={150} />}
+        </Field>
+        <Field label="Phone" error={errors.phone}>
+          {(p) => <Input {...p} type="tel" inputMode="tel" value={v.phone} onChange={(e) => set("phone", e.target.value)} maxLength={30} />}
+        </Field>
+        <Field label="E-mail" error={errors.email}>
+          {(p) => <Input {...p} type="email" value={v.email} onChange={(e) => set("email", e.target.value)} maxLength={150} />}
+        </Field>
+        <Field label="City" error={errors.city}>
+          {(p) => <Input {...p} value={v.city} onChange={(e) => set("city", e.target.value)} maxLength={100} />}
+        </Field>
+        <Field label="Address" error={errors.line1} span="full">
+          {(p) => <Input {...p} value={v.line1} onChange={(e) => set("line1", e.target.value)} maxLength={200} />}
+        </Field>
       </FormSection>
 
       <FormSection
         title="Credit terms"
         description={canCredit ? "Credit sales are checked against these terms when an invoice is posted." : "You need the credit management permission to change credit terms."}
+        icon={CreditCard}
+        columns={3}
       >
-        <div className="space-y-4">
-          <Toggle
-            checked={v.is_credit_allowed}
-            onChange={(checked) => set("is_credit_allowed", checked)}
-            label="Allow credit sales"
-            description="When off, the customer can only buy for cash."
-            disabled={!canCredit}
-          />
-          {v.is_credit_allowed && (
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-              <Field label="Credit limit (LKR)" required error={errors.credit_limit}>
-                {(p) => (
-                  <Input {...p} type="number" min={0} step="0.01" inputMode="decimal" value={v.credit_limit} onChange={(e) => set("credit_limit", e.target.value)} disabled={!canCredit} />
-                )}
-              </Field>
-              <Field label="Credit days" required error={errors.credit_days}>
-                {(p) => (
-                  <Input {...p} type="number" min={0} step="1" inputMode="numeric" value={v.credit_days} onChange={(e) => set("credit_days", e.target.value)} disabled={!canCredit} />
-                )}
-              </Field>
-              <Field label="Payment term" error={errors.payment_term_id}>
-                {(p) => (
-                  <Select {...p} value={v.payment_term_id} onChange={(e) => set("payment_term_id", e.target.value)} disabled={!canCredit}>
-                    <option value="">None</option>
-                    {terms.data?.filter((t) => t.is_active || t.id === v.payment_term_id).map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.name}
-                      </option>
-                    ))}
-                  </Select>
-                )}
-              </Field>
-            </div>
-          )}
-        </div>
+        <Toggle
+          className="col-span-full"
+          checked={v.is_credit_allowed}
+          onChange={(checked) => set("is_credit_allowed", checked)}
+          label="Allow credit sales"
+          description="When off, the customer can only buy for cash."
+          disabled={!canCredit}
+        />
+        {v.is_credit_allowed && (
+          <>
+            <Field label="Credit limit (LKR)" required error={errors.credit_limit}>
+              {(p) => (
+                <Input {...p} type="number" min={0} step="0.01" inputMode="decimal" value={v.credit_limit} onChange={(e) => set("credit_limit", e.target.value)} disabled={!canCredit} />
+              )}
+            </Field>
+            <Field label="Credit days" required error={errors.credit_days}>
+              {(p) => (
+                <Input {...p} type="number" min={0} step="1" inputMode="numeric" value={v.credit_days} onChange={(e) => set("credit_days", e.target.value)} disabled={!canCredit} />
+              )}
+            </Field>
+            <Field label="Payment term" error={errors.payment_term_id}>
+              {(p) => (
+                <Select {...p} value={v.payment_term_id} onChange={(e) => set("payment_term_id", e.target.value)} disabled={!canCredit}>
+                  <option value="">None</option>
+                  {terms.data?.filter((t) => t.is_active || t.id === v.payment_term_id).map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </Select>
+              )}
+            </Field>
+          </>
+        )}
       </FormSection>
 
-      <Field label="Notes" error={errors.notes}>
-        {(p) => <Textarea {...p} rows={3} value={v.notes} onChange={(e) => set("notes", e.target.value)} maxLength={2000} />}
-      </Field>
+      <FormSection title="Notes" icon={StickyNote} columns={1}>
+        <Field label="Notes" error={errors.notes}>
+          {(p) => <Textarea {...p} rows={3} value={v.notes} onChange={(e) => set("notes", e.target.value)} maxLength={2000} />}
+        </Field>
+      </FormSection>
 
-      <div className="sticky -bottom-5 -mx-5 flex justify-end gap-2 border-t border-border bg-surface px-5 py-3">
+      <FormActions>
         <Button onClick={onClose} disabled={saving}>
           Cancel
         </Button>
         <Button type="submit" variant="primary" icon={Save} loading={saving}>
           {customer ? "Save changes" : "Create customer"}
         </Button>
-      </div>
+      </FormActions>
     </form>
   );
 }

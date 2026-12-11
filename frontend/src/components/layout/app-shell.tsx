@@ -74,7 +74,7 @@ function SignedInShell({ children }: { children: ReactNode }) {
             {children}
           </main>
           <footer className="no-print border-t border-border px-6 py-3 text-[12px] text-fg-subtle">
-            Wellawaya Integrated ERP · CodePlay Studios
+            Rasamuthu Food ERP · CodePlay Studios
           </footer>
         </div>
       </div>

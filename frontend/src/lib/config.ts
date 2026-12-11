@@ -4,4 +4,4 @@ export const THEME_KEY = "wellawaya-erp-theme";
 export const SIDEBAR_KEY = "wellawaya-erp-sidebar";
 
 /** Name printed on documents; branch address and phone come from the backend. */
-export const COMPANY_NAME = "Wellawaya Integrated Trading";
+export const COMPANY_NAME = "Rasamuthu Food";

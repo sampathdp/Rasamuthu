@@ -7,20 +7,53 @@ import { Badge, StatusBadge } from "@/components/ui/badge";
 import { StatCard } from "@/components/ui/page";
 import { useQuery } from "@/lib/api/query";
 import { api } from "@/lib/api/client";
-import { PATHS, useBalances, useCategories, useProducts, useReps, useSuppliers, useVehicles, useWarehouses } from "@/lib/api/resources";
+import {
+  PATHS,
+  useBalances,
+  useBranches,
+  useCategories,
+  usePaymentTerms,
+  useProducts,
+  useReps,
+  useSuppliers,
+  useTaxCategories,
+  useVehicles,
+  useWarehouses,
+} from "@/lib/api/resources";
 import type { GoodsReceivedNote, ProductCategory, SalesRepresentative, Supplier, Vehicle, Warehouse } from "@/lib/api/types";
 import { addDays, amount, date, int, label, money, moneyShort, num, qty } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { useToday } from "@/lib/use-today";
+import type { MasterField } from "./master-form";
 import { MasterList } from "./master-list";
 
 const activeOf = (isActive: boolean) => (isActive ? "active" : "inactive");
+
+/** Select options from records with an id, name and optional code. */
+const optionsOf = (rows: { id: string; name: string | null; code?: string | null }[] | undefined) =>
+  (rows ?? []).map((r) => ({ value: r.id, label: r.code ? `${r.name ?? ""} (${r.code})` : r.name ?? "" }));
+
+const str = (v: string | number | null | undefined) => (v == null ? "" : String(v));
+
+const WAREHOUSE_TYPES = ["general", "raw_material", "work_in_progress", "packing", "finished_goods", "damaged", "returns", "vehicle"];
+const VEHICLE_TYPES = ["lorry", "van", "truck", "three_wheeler", "motorcycle", "car"];
+const OWNERSHIP = ["owned", "leased", "hired"];
+
+/** Fixed list plus any value already in use, so editing never drops an unknown value. */
+const codeOptions = (codes: string[], used: (string | null | undefined)[] = []) =>
+  [...new Set([...codes, ...used.filter((x): x is string => Boolean(x))])].map((c) => ({ value: c, label: label(c) }));
 
 export function CategoriesView() {
   const categories = useCategories();
   const products = useProducts();
   const { can } = useSession();
   const balances = useBalances(can("inventory.view"));
+  const categoryFields: MasterField[] = [
+    { key: "code", label: "Code", required: true },
+    { key: "name", label: "Name", required: true },
+    { key: "parent_id", label: "Parent category", type: "select", options: optionsOf(categories.data), wide: true },
+    { key: "description", label: "Description", type: "textarea" },
+  ];
 
   const stats = useMemo(() => {
     const valueByProduct = new Map<string, number>();
@@ -42,6 +75,15 @@ export function CategoriesView() {
       description="Product groupings used for reporting, pricing and posting accounts."
       icon={Tags}
       query={categories}
+      manage={{
+        permission: "master_data.categories.manage",
+        path: PATHS.categories,
+        noun: "Category",
+        fields: categoryFields,
+        values: (c) => ({ code: c.code, name: c.name, parent_id: c.parent?.id ?? "", description: str(c.description) }),
+        isActive: (c) => c.is_active,
+        nameOf: (c) => c.name,
+      }}
       rows={categories.data ?? []}
       statusOf={(c) => activeOf(c.is_active)}
       searchText={(c) => `${c.code} ${c.name} ${c.description ?? ""}`}
@@ -110,6 +152,21 @@ export function SuppliersView() {
     return m;
   }, [grns.data]);
   const all = suppliers.data ?? [];
+  const paymentTerms = usePaymentTerms();
+  const taxCategories = useTaxCategories();
+  const supplierFields: MasterField[] = [
+    { key: "code", label: "Code", required: true },
+    { key: "name", label: "Name", required: true },
+    { key: "business_name", label: "Business name", wide: true },
+    { key: "phone", label: "Phone" },
+    { key: "email", label: "E-mail", type: "email" },
+    { key: "credit_days", label: "Credit days", type: "number", omitEmpty: true, hint: "0 for cash" },
+    { key: "payment_term_id", label: "Payment term", type: "select", options: optionsOf(paymentTerms.data) },
+    { key: "tax_category_id", label: "Tax category", type: "select", options: optionsOf(taxCategories.data) },
+    { key: "business_registration_number", label: "Business registration no." },
+    { key: "vat_registration_number", label: "VAT registration no." },
+    { key: "notes", label: "Notes", type: "textarea" },
+  ];
 
   return (
     <MasterList<Supplier>
@@ -117,6 +174,27 @@ export function SuppliersView() {
       description="Vendors that deliver goods against GRNs."
       icon={Truck}
       query={suppliers}
+      manage={{
+        permission: "master_data.suppliers.update",
+        path: PATHS.suppliers,
+        noun: "Supplier",
+        fields: supplierFields,
+        values: (x) => ({
+          code: x.code,
+          name: x.name,
+          business_name: str(x.business_name),
+          phone: str(x.phone),
+          email: str(x.email),
+          credit_days: str(x.credit_days),
+          payment_term_id: x.payment_term?.id ?? "",
+          tax_category_id: x.tax_category?.id ?? "",
+          business_registration_number: str(x.business_registration_number),
+          vat_registration_number: str(x.vat_registration_number),
+          notes: str(x.notes),
+        }),
+        isActive: (x) => x.status === "active",
+        nameOf: (x) => x.name,
+      }}
       rows={all}
       statusOf={(x) => x.status}
       searchText={(x) => `${x.code} ${x.name} ${x.business_name ?? ""} ${x.phone ?? ""} ${x.email ?? ""}`}
@@ -185,6 +263,30 @@ export function SuppliersView() {
 export function WarehousesView() {
   const warehouses = useWarehouses();
   const { can } = useSession();
+  const branches = useBranches();
+  const vehicles = useVehicles();
+  const warehouseFields: MasterField[] = [
+    { key: "code", label: "Code", required: true },
+    { key: "name", label: "Name", required: true },
+    { key: "branch_id", label: "Branch", type: "select", required: true, options: optionsOf(branches.data) },
+    {
+      key: "warehouse_type",
+      label: "Type",
+      type: "select",
+      required: true,
+      options: codeOptions(WAREHOUSE_TYPES, (warehouses.data ?? []).map((w) => w.warehouse_type)),
+    },
+    {
+      key: "vehicle_id",
+      label: "Vehicle",
+      type: "select",
+      options: (vehicles.data ?? []).map((v) => ({ value: v.id, label: `${v.registration_number} (${v.code})` })),
+      hint: "For vehicle stock locations",
+    },
+    { key: "address", label: "Address", type: "textarea" },
+    { key: "is_sellable_stock", label: "Sellable stock", type: "checkbox" },
+    { key: "allow_negative_stock", label: "Allow negative stock", type: "checkbox" },
+  ];
   const balances = useBalances(can("inventory.view"));
   const stats = useMemo(() => {
     const m = new Map<string, { lines: number; value: number }>();
@@ -204,6 +306,24 @@ export function WarehousesView() {
       description="Stock locations — main store, branch stores, depots and vehicles."
       icon={WarehouseIcon}
       query={warehouses}
+      manage={{
+        permission: "master_data.warehouses.manage",
+        path: PATHS.warehouses,
+        noun: "Warehouse",
+        fields: warehouseFields,
+        values: (w) => ({
+          code: w.code,
+          name: w.name,
+          branch_id: w.branch?.id ?? "",
+          warehouse_type: w.warehouse_type,
+          vehicle_id: w.vehicle?.id ?? "",
+          address: str(w.address),
+          is_sellable_stock: w.is_sellable_stock,
+          allow_negative_stock: w.allow_negative_stock,
+        }),
+        isActive: (w) => w.is_active,
+        nameOf: (w) => w.name,
+      }}
       rows={warehouses.data ?? []}
       statusOf={(w) => activeOf(w.is_active)}
       searchText={(w) => `${w.code} ${w.name} ${w.address ?? ""} ${w.branch?.name ?? ""}`}
@@ -273,12 +393,63 @@ function expiryTone(iso: string | null, today: string | null): "danger" | "warni
 export function VehiclesView() {
   const vehicles = useVehicles();
   const today = useToday();
+  const branches = useBranches();
+  const vehicleFields: MasterField[] = [
+    { key: "code", label: "Code", required: true },
+    { key: "registration_number", label: "Registration number", required: true },
+    { key: "branch_id", label: "Branch", type: "select", required: true, options: optionsOf(branches.data) },
+    {
+      key: "vehicle_type",
+      label: "Type",
+      type: "select",
+      required: true,
+      options: codeOptions(VEHICLE_TYPES, (vehicles.data ?? []).map((v) => v.vehicle_type)),
+    },
+    { key: "make", label: "Make" },
+    { key: "model", label: "Model" },
+    { key: "manufacture_year", label: "Year", type: "number" },
+    { key: "load_capacity_kg", label: "Load capacity (kg)", type: "number" },
+    {
+      key: "ownership",
+      label: "Ownership",
+      type: "select",
+      omitEmpty: true,
+      options: codeOptions(OWNERSHIP, (vehicles.data ?? []).map((v) => v.ownership)),
+    },
+    { key: "current_odometer_km", label: "Odometer (km)", type: "number" },
+    { key: "revenue_licence_expiry", label: "Revenue licence expiry", type: "date" },
+    { key: "insurance_expiry", label: "Insurance expiry", type: "date" },
+    { key: "emission_test_expiry", label: "Emission test expiry", type: "date" },
+  ];
   return (
     <MasterList<Vehicle>
       title="Vehicles"
       description="Distribution fleet, documents and current assignments."
       icon={Car}
       query={vehicles}
+      manage={{
+        permission: "master_data.vehicles.manage",
+        path: PATHS.vehicles,
+        noun: "Vehicle",
+        fields: vehicleFields,
+        values: (v) => ({
+          code: v.code,
+          registration_number: v.registration_number,
+          branch_id: v.branch?.id ?? "",
+          vehicle_type: v.vehicle_type,
+          make: str(v.make),
+          model: str(v.model),
+          manufacture_year: str(v.manufacture_year),
+          load_capacity_kg: str(v.load_capacity_kg),
+          ownership: str(v.ownership),
+          current_odometer_km: str(v.current_odometer_km),
+          revenue_licence_expiry: str(v.revenue_licence_expiry),
+          insurance_expiry: str(v.insurance_expiry),
+          emission_test_expiry: str(v.emission_test_expiry),
+        }),
+        isActive: (v) => v.status === "active",
+        nameOf: (v) => v.registration_number,
+      }}
       rows={vehicles.data ?? []}
       statusOf={(v) => v.status}
       searchText={(v) => `${v.code} ${v.registration_number} ${v.make ?? ""} ${v.model ?? ""} ${v.current_assignment?.driver_name ?? ""}`}
@@ -345,6 +516,16 @@ export function SalesRepsView() {
   });
   const mtd = useMemo(() => new Map((summary.data ?? []).map((r) => [r.group_key ?? "", { count: r.invoice_count, total: num(r.gross_sales) }])), [summary.data]);
   const all = reps.data ?? [];
+  const branches = useBranches();
+  const repFields: MasterField[] = [
+    { key: "code", label: "Code", required: true },
+    { key: "name", label: "Name", required: true },
+    { key: "branch_id", label: "Branch", type: "select", required: true, options: optionsOf(branches.data) },
+    { key: "phone", label: "Phone" },
+    { key: "nic_number", label: "NIC number" },
+    { key: "joined_on", label: "Joined on", type: "date" },
+    { key: "cash_holding_limit", label: "Cash holding limit (LKR)", type: "number", omitEmpty: true },
+  ];
 
   return (
     <MasterList<SalesRepresentative>
@@ -352,6 +533,23 @@ export function SalesRepsView() {
       description="Field sales team and month-to-date sales."
       icon={UserCheck}
       query={reps}
+      manage={{
+        permission: "master_data.representatives.manage",
+        path: PATHS.reps,
+        noun: "Sales representative",
+        fields: repFields,
+        values: (r) => ({
+          code: r.code,
+          name: r.name,
+          branch_id: r.branch?.id ?? "",
+          phone: str(r.phone),
+          nic_number: str(r.nic_number),
+          joined_on: str(r.joined_on),
+          cash_holding_limit: str(r.cash_holding_limit),
+        }),
+        isActive: (r) => r.status === "active",
+        nameOf: (r) => r.name,
+      }}
       rows={all}
       statusOf={(r) => r.status}
       searchText={(r) => `${r.code} ${r.name} ${r.phone ?? ""}`}

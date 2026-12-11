@@ -38,10 +38,10 @@ export function Sidebar({
       >
         {/* Brand */}
         <div className={cn("flex h-14 shrink-0 items-center gap-3 border-b border-sidebar-border px-4", collapsed && "lg:justify-center lg:px-0")}>
-          <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-sidebar-active font-display text-[15px] font-bold text-white">W</div>
+          <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-sidebar-active font-display text-[15px] font-bold text-white">R</div>
           <div className={cn("min-w-0 leading-tight", collapsed && "lg:hidden")}>
-            <div className="truncate font-display text-[14px] font-semibold">Wellawaya ERP</div>
-            <div className="truncate text-[11px] text-sidebar-muted">{user ? "Integrated Trading" : "Signing in…"}</div>
+            <div className="truncate font-display text-[14px] font-semibold">Rasamuthu Food</div>
+            <div className="truncate text-[11px] text-sidebar-muted">{user ? "ERP" : "Signing in…"}</div>
           </div>
           <button
             type="button"

@@ -4,7 +4,7 @@ import { Building2, ChevronDown, LogOut, Menu, Moon, Sun, UserCog } from "lucide
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { THEME_KEY } from "@/lib/config";
-import { longDate } from "@/lib/format";
+import { label, longDate } from "@/lib/format";
 import { useSession } from "@/lib/session";
 
 function initials(name: string) {
@@ -53,7 +53,7 @@ export function Topbar({ onOpenMobile }: { onOpenMobile: () => void }) {
   };
 
   const name = user?.name ?? "";
-  const role = user?.roles?.map((r) => r.name).join(", ") ?? "";
+  const role = user?.roles?.map(label).join(", ") ?? "";
 
   return (
     <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-surface/85 px-4 backdrop-blur supports-[backdrop-filter]:bg-surface/75 sm:px-6">

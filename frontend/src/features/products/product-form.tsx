@@ -1,9 +1,9 @@
 "use client";
 
-import { Save } from "lucide-react";
+import { Coins, Package, Save } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Field, FormSection, Input, Select, Textarea, Toggle } from "@/components/ui/form";
+import { Field, FormActions, FormSection, Input, Select, Textarea, Toggle } from "@/components/ui/form";
 import { Dialog } from "@/components/ui/overlay";
 import { Notice } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
@@ -198,85 +198,84 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
     >
       {formError && <Notice tone="danger">{formError}</Notice>}
 
-      <FormSection title="Identification">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <Field label="Product code" required error={errors.code}>
-            {(p) => <Input {...p} value={v.code} onChange={(e) => set("code", e.target.value)} maxLength={40} autoFocus={!product} />}
-          </Field>
-          <Field label="Product name" required error={errors.name} className="sm:col-span-2">
-            {(p) => <Input {...p} value={v.name} onChange={(e) => set("name", e.target.value)} maxLength={200} />}
-          </Field>
-          <Field label="Category" required error={errors.category_id}>
-            {(p) => (
-              <Select {...p} value={v.category_id} onChange={(e) => set("category_id", e.target.value)}>
-                <option value="">Select category…</option>
-                {categories.data?.filter((c) => c.is_active || c.id === v.category_id).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Field label="Product type" required error={errors.product_type}>
-            {(p) => (
-              <Select {...p} value={v.product_type} onChange={(e) => set("product_type", e.target.value as ProductType)}>
-                {PRODUCT_TYPES.map((t) => (
-                  <option key={t.value} value={t.value}>
-                    {t.label}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Field label="Barcode" error={errors.barcode}>
-            {(p) => <Input {...p} value={v.barcode} onChange={(e) => set("barcode", e.target.value)} maxLength={60} />}
-          </Field>
-          <Field label="Base unit" required error={errors.base_unit_id} hint={product ? "The base unit cannot change once stock exists." : undefined}>
-            {(p) => (
-              <Select {...p} value={v.base_unit_id} onChange={(e) => set("base_unit_id", e.target.value)}>
-                <option value="">Select unit…</option>
-                {units.data?.filter((u) => u.is_active || u.id === v.base_unit_id).map((u) => (
-                  <option key={u.id} value={u.id}>
-                    {u.name} ({u.code})
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-          <Field label="Tax category" error={errors.tax_category_id} hint="Rates come from the approved tax configuration.">
-            {(p) => (
-              <Select {...p} value={v.tax_category_id} onChange={(e) => set("tax_category_id", e.target.value)}>
-                <option value="">Default</option>
-                {taxCategories.data?.filter((t) => t.is_active || t.id === v.tax_category_id).map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.name}
-                  </option>
-                ))}
-              </Select>
-            )}
-          </Field>
-        </div>
+      <FormSection title="Identification" description="Code, naming and how the item is classified." icon={Package} columns={3}>
+        <Field label="Product code" required error={errors.code}>
+          {(p) => <Input {...p} value={v.code} onChange={(e) => set("code", e.target.value)} maxLength={40} autoFocus={!product} />}
+        </Field>
+        <Field label="Product name" required error={errors.name} span={2}>
+          {(p) => <Input {...p} value={v.name} onChange={(e) => set("name", e.target.value)} maxLength={200} />}
+        </Field>
+        <Field label="Category" required error={errors.category_id}>
+          {(p) => (
+            <Select {...p} value={v.category_id} onChange={(e) => set("category_id", e.target.value)}>
+              <option value="">Select category…</option>
+              {categories.data?.filter((c) => c.is_active || c.id === v.category_id).map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Product type" required error={errors.product_type}>
+          {(p) => (
+            <Select {...p} value={v.product_type} onChange={(e) => set("product_type", e.target.value as ProductType)}>
+              {PRODUCT_TYPES.map((t) => (
+                <option key={t.value} value={t.value}>
+                  {t.label}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Barcode" error={errors.barcode}>
+          {(p) => <Input {...p} value={v.barcode} onChange={(e) => set("barcode", e.target.value)} maxLength={60} />}
+        </Field>
+        <Field label="Base unit" required error={errors.base_unit_id} hint={product ? "The base unit cannot change once stock exists." : undefined}>
+          {(p) => (
+            <Select {...p} value={v.base_unit_id} onChange={(e) => set("base_unit_id", e.target.value)}>
+              <option value="">Select unit…</option>
+              {units.data?.filter((u) => u.is_active || u.id === v.base_unit_id).map((u) => (
+                <option key={u.id} value={u.id}>
+                  {u.name} ({u.code})
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Tax category" error={errors.tax_category_id} hint="Rates come from the approved tax configuration.">
+          {(p) => (
+            <Select {...p} value={v.tax_category_id} onChange={(e) => set("tax_category_id", e.target.value)}>
+              <option value="">Default</option>
+              {taxCategories.data?.filter((t) => t.is_active || t.id === v.tax_category_id).map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Description" error={errors.description} span="full">
+          {(p) => <Textarea {...p} rows={3} value={v.description} onChange={(e) => set("description", e.target.value)} maxLength={2000} />}
+        </Field>
       </FormSection>
 
-      <FormSection title="Costing and stock">
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <Field label="Standard cost (LKR)" error={errors.standard_cost}>
-            {(p) => <Input {...p} type="number" min={0} step="0.01" inputMode="decimal" value={v.standard_cost} onChange={(e) => set("standard_cost", e.target.value)} />}
+      <FormSection title="Costing and stock" description="Costs, reorder points and where the item can be used." icon={Coins} columns={3}>
+        <Field label="Standard cost (LKR)" error={errors.standard_cost}>
+          {(p) => <Input {...p} type="number" min={0} step="0.01" inputMode="decimal" value={v.standard_cost} onChange={(e) => set("standard_cost", e.target.value)} />}
+        </Field>
+        <Field label="Reorder level" error={errors.reorder_level}>
+          {(p) => <Input {...p} type="number" min={0} step="any" inputMode="decimal" value={v.reorder_level} onChange={(e) => set("reorder_level", e.target.value)} />}
+        </Field>
+        <Field label="Reorder quantity" error={errors.reorder_quantity}>
+          {(p) => <Input {...p} type="number" min={0} step="any" inputMode="decimal" value={v.reorder_quantity} onChange={(e) => set("reorder_quantity", e.target.value)} />}
+        </Field>
+        {canPrice && (
+          <Field label={`Selling price (${defaultList?.name ?? "default list"})`} error={errors.selling_price} hint="Optional. Effective from today.">
+            {(p) => <Input {...p} type="number" min={0} step="0.01" inputMode="decimal" value={v.selling_price} onChange={(e) => set("selling_price", e.target.value)} />}
           </Field>
-          <Field label="Reorder level" error={errors.reorder_level}>
-            {(p) => <Input {...p} type="number" min={0} step="any" inputMode="decimal" value={v.reorder_level} onChange={(e) => set("reorder_level", e.target.value)} />}
-          </Field>
-          <Field label="Reorder quantity" error={errors.reorder_quantity}>
-            {(p) => <Input {...p} type="number" min={0} step="any" inputMode="decimal" value={v.reorder_quantity} onChange={(e) => set("reorder_quantity", e.target.value)} />}
-          </Field>
-          {canPrice && (
-            <Field label={`Selling price (${defaultList?.name ?? "default list"})`} error={errors.selling_price} hint="Optional. Effective from today.">
-              {(p) => <Input {...p} type="number" min={0} step="0.01" inputMode="decimal" value={v.selling_price} onChange={(e) => set("selling_price", e.target.value)} />}
-            </Field>
-          )}
-        </div>
-        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        )}
+        <div className="col-span-full grid grid-cols-1 gap-3 @xl:grid-cols-3">
           <Toggle checked={v.is_sellable} onChange={(c) => set("is_sellable", c)} label="Sellable" description="Can appear on invoices." />
           <Toggle checked={v.is_purchasable} onChange={(c) => set("is_purchasable", c)} label="Purchasable" description="Can be received on GRNs." />
           <Toggle
@@ -289,18 +288,14 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
         </div>
       </FormSection>
 
-      <Field label="Description" error={errors.description}>
-        {(p) => <Textarea {...p} rows={3} value={v.description} onChange={(e) => set("description", e.target.value)} maxLength={2000} />}
-      </Field>
-
-      <div className="sticky -bottom-5 -mx-5 flex justify-end gap-2 border-t border-border bg-surface px-5 py-3">
+      <FormActions>
         <Button onClick={onClose} disabled={saving}>
           Cancel
         </Button>
         <Button type="submit" variant="primary" icon={Save} loading={saving}>
           {product ? "Save changes" : "Create product"}
         </Button>
-      </div>
+      </FormActions>
     </form>
   );
 }

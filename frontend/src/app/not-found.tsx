@@ -8,7 +8,7 @@ export default function NotFound() {
       <EmptyState
         icon={Compass}
         title="Page not found"
-        description="This screen is not part of the Wellawaya ERP prototype."
+        description="This screen is not part of the Rasamuthu Food ERP."
         action={<ButtonLink href="/" variant="primary">Go to dashboard</ButtonLink>}
       />
     </div>

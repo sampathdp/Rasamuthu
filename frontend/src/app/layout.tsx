@@ -9,8 +9,8 @@ const outfit = Outfit({ variable: "--font-outfit", subsets: ["latin"], weight: [
 const jetbrains = JetBrains_Mono({ variable: "--font-jetbrains", subsets: ["latin"], weight: ["400", "500"] });
 
 export const metadata: Metadata = {
-  title: { default: "Wellawaya ERP", template: "%s · Wellawaya ERP" },
-  description: "Wellawaya Integrated ERP: web client for the ERP backend.",
+  title: { default: "Rasamuthu Food ERP", template: "%s · Rasamuthu Food ERP" },
+  description: "Rasamuthu Food ERP: web client for the ERP backend.",
   robots: { index: false, follow: false },
 };
 

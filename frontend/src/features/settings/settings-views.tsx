@@ -17,7 +17,7 @@ import { invalidate } from "@/lib/api/query";
 import { PATHS, useBranches, useIssuer } from "@/lib/api/resources";
 import type { Branch } from "@/lib/api/types";
 import { COMPANY_NAME } from "@/lib/config";
-import { dateTime } from "@/lib/format";
+import { dateTime, label } from "@/lib/format";
 import { useSession } from "@/lib/session";
 
 /* ---------------- Business & branches ---------------- */
@@ -156,12 +156,14 @@ function BranchDialog({ branch, onClose }: { branch: Branch; onClose: () => void
         </>
       }
     >
-      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-        {BRANCH_FIELDS.map(([k, labelText, required]) => (
-          <Field key={k} label={labelText} required={required} error={errors[k]} className={k === "name" || k.startsWith("address") ? "sm:col-span-2" : undefined}>
-            {(p) => <Input {...p} value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} invalid={!!errors[k]} />}
-          </Field>
-        ))}
+      <div className="@container">
+        <div className="grid grid-cols-1 gap-x-4 gap-y-5 @md:grid-cols-2">
+          {BRANCH_FIELDS.map(([k, labelText, required]) => (
+            <Field key={k} label={labelText} required={required} error={errors[k]} span={k === "name" || k.startsWith("address") ? "full" : undefined}>
+              {(p) => <Input {...p} value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} invalid={!!errors[k]} />}
+            </Field>
+          ))}
+        </div>
       </div>
     </Dialog>
   );
@@ -186,7 +188,7 @@ export function ProfileSettingsView() {
                 ["Username", user.username],
                 ["E-mail", user.email || "—"],
                 ["Phone", user.phone || "—"],
-                ["Roles", user.roles?.length ? user.roles.map((r) => r.name).join(", ") : "—"],
+                ["Roles", user.roles?.length ? user.roles.map(label).join(", ") : "—"],
                 ["Last sign-in", dateTime(user.last_login_at)],
               ]}
             />

@@ -28,7 +28,8 @@ export interface User {
   status: string;
   must_change_password: boolean;
   last_login_at: Timestamp | null;
-  roles?: { code: string; name: string }[];
+  /** Role codes, e.g. "super_administrator". */
+  roles?: string[];
 }
 
 export interface Lookup {

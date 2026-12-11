@@ -85,29 +85,34 @@ export function Dialog({
         aria-labelledby="dialog-title"
         tabIndex={-1}
         className={cn(
-          "relative flex max-h-[92vh] w-full animate-pop-in flex-col rounded-t-2xl border border-border bg-surface shadow-pop outline-none sm:rounded-xl",
+          "relative flex max-h-[94dvh] w-full animate-pop-in flex-col overflow-hidden rounded-t-2xl border border-border bg-surface shadow-pop outline-none sm:max-h-[90dvh] sm:rounded-2xl",
           width,
         )}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
+        <div className="mx-auto mt-2 h-1 w-10 shrink-0 rounded-full bg-border-strong sm:hidden" aria-hidden />
+        <div className="flex items-start justify-between gap-4 border-b border-border px-4 pb-4 pt-3 sm:px-6 sm:pt-5">
           <div className="min-w-0">
-            <h2 id="dialog-title" className="font-display text-[17px] font-semibold text-fg">
+            <h2 id="dialog-title" className="font-display text-[18px] font-semibold leading-6 text-fg">
               {title}
             </h2>
-            {description && <p className="mt-0.5 text-[13px] text-fg-muted">{description}</p>}
+            {description && <p className="mt-1 text-[13px] text-fg-muted">{description}</p>}
           </div>
           <button
             type="button"
             data-close
             onClick={onClose}
             aria-label="Close"
-            className="grid size-8 shrink-0 place-items-center rounded-lg text-fg-subtle hover:bg-surface-2 hover:text-fg"
+            className="-mr-1.5 grid size-9 shrink-0 place-items-center rounded-lg text-fg-subtle transition-colors hover:bg-surface-2 hover:text-fg"
           >
             <X className="size-4" />
           </button>
         </div>
-        <div className="scrollbar-thin flex-1 overflow-y-auto px-5 py-5">{children}</div>
-        {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border bg-surface-2/60 px-5 py-3">{footer}</div>}
+        <div className="scrollbar-thin flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6">{children}</div>
+        {footer && (
+          <div className="flex flex-col-reverse gap-2 border-t border-border bg-surface-2/60 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end sm:px-6 [&>button]:w-full sm:[&>button]:w-auto">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -144,7 +149,7 @@ export function Drawer({
         tabIndex={-1}
         className="absolute inset-y-0 right-0 flex w-full max-w-xl animate-slide-in-right flex-col border-l border-border bg-surface shadow-pop outline-none"
       >
-        <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-4">
+        <div className="flex items-start justify-between gap-4 border-b border-border px-4 py-4 sm:px-6">
           <div className="min-w-0">
             {subtitle && <div className="font-mono text-[12px] text-fg-subtle">{subtitle}</div>}
             <h2 id="drawer-title" className="truncate font-display text-lg font-semibold text-fg">
@@ -157,13 +162,17 @@ export function Drawer({
             data-close
             onClick={onClose}
             aria-label="Close details"
-            className="grid size-8 shrink-0 place-items-center rounded-lg text-fg-subtle hover:bg-surface-2 hover:text-fg"
+            className="-mr-1.5 grid size-9 shrink-0 place-items-center rounded-lg text-fg-subtle transition-colors hover:bg-surface-2 hover:text-fg"
           >
             <X className="size-4" />
           </button>
         </div>
-        <div className="scrollbar-thin flex-1 overflow-y-auto px-5 py-5">{children}</div>
-        {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border bg-surface-2/60 px-5 py-3">{footer}</div>}
+        <div className="scrollbar-thin flex-1 overflow-y-auto overscroll-contain px-4 py-5 sm:px-6">{children}</div>
+        {footer && (
+          <div className="flex flex-col-reverse gap-2 border-t border-border bg-surface-2/60 px-4 py-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-end sm:px-6 [&>button]:w-full sm:[&>button]:w-auto">
+            {footer}
+          </div>
+        )}
       </div>
     </div>
   );

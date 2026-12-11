@@ -49,10 +49,10 @@ export function LoginView() {
     <main className="grid min-h-screen place-items-center bg-background px-4 py-10">
       <div className="w-full max-w-[400px]">
         <div className="mb-6 flex items-center gap-3">
-          <div className="grid size-10 place-items-center rounded-xl bg-sidebar font-display text-[18px] font-bold text-white">W</div>
+          <div className="grid size-10 place-items-center rounded-xl bg-sidebar font-display text-[18px] font-bold text-white">R</div>
           <div className="leading-tight">
-            <div className="font-display text-[18px] font-semibold text-fg">Wellawaya ERP</div>
-            <div className="text-[13px] text-fg-muted">Integrated Trading</div>
+            <div className="font-display text-[18px] font-semibold text-fg">Rasamuthu Food</div>
+            <div className="text-[13px] text-fg-muted">ERP</div>
           </div>
         </div>
         <form onSubmit={submit} noValidate className="rounded-2xl border border-border bg-surface p-6 shadow-card">
