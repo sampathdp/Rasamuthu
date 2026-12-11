@@ -4,6 +4,7 @@ namespace App\Modules\Sales\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Core\Http\ApiResponse;
+use App\Modules\Core\Http\PublicIdInput;
 use App\Modules\Identity\Models\User;
 use App\Modules\Sales\Http\Requests\StoreSalesInvoiceRequest;
 use App\Modules\Sales\Http\Resources\SalesInvoiceResource;
@@ -28,6 +29,7 @@ class SalesInvoiceController extends Controller
      */
     public function index(Request $request): AnonymousResourceCollection
     {
+        PublicIdInput::toInternalIds($request, ['customer_id' => 'customers', 'sales_representative_id' => 'sales_representatives']);
         $validated = $request->validate([
             'date_from' => ['nullable', 'date_format:Y-m-d'],
             'date_to' => ['nullable', 'date_format:Y-m-d'],
@@ -37,6 +39,7 @@ class SalesInvoiceController extends Controller
             'payment_status' => ['nullable', 'in:unpaid,partial,paid'],
             'origin' => ['nullable', 'in:web,mobile,api,import'],
             'search' => ['nullable', 'string', 'max:60'],
+            'page' => ['nullable', 'integer', 'min:1'],
             'sort' => ['nullable', 'in:invoice_date,-invoice_date,grand_total,-grand_total,invoice_number,-invoice_number'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
@@ -50,7 +53,7 @@ class SalesInvoiceController extends Controller
         $sort = $validated['sort'] ?? '-invoice_date';
 
         $invoices = SalesInvoice::query()
-            ->with(['customer', 'salesRepresentative'])
+            ->with(['customer', 'salesRepresentative', 'warehouse'])
             ->when($ownRepresentativeId !== null, fn ($q) => $q->where('sales_representative_id', $ownRepresentativeId))
             ->when($validated['date_from'] ?? null, fn ($q, $d) => $q->where('invoice_date', '>=', $d))
             ->when($validated['date_to'] ?? null, fn ($q, $d) => $q->where('invoice_date', '<=', $d))
@@ -81,17 +84,17 @@ class SalesInvoiceController extends Controller
             return $post ? $this->invoices->post($invoice) : $invoice;
         });
 
-        return ApiResponse::success(new SalesInvoiceResource($invoice->load(['customer', 'salesRepresentative', 'items.product', 'items.taxes'])), 201);
+        return ApiResponse::success(new SalesInvoiceResource($invoice->load(['customer', 'salesRepresentative', 'items.product', 'items.taxes', 'warehouse'])), 201);
     }
 
     public function show(SalesInvoice $salesInvoice): SalesInvoiceResource
     {
-        return new SalesInvoiceResource($salesInvoice->load(['customer', 'salesRepresentative', 'items.product', 'items.taxes']));
+        return new SalesInvoiceResource($salesInvoice->load(['customer', 'salesRepresentative', 'items.product', 'items.taxes', 'warehouse']));
     }
 
     public function post(SalesInvoice $salesInvoice): SalesInvoiceResource
     {
-        return new SalesInvoiceResource($this->invoices->post($salesInvoice)->load(['customer', 'salesRepresentative', 'items.product']));
+        return new SalesInvoiceResource($this->invoices->post($salesInvoice)->load(['customer', 'salesRepresentative', 'items.product', 'warehouse']));
     }
 
     public function cancel(Request $request, SalesInvoice $salesInvoice): SalesInvoiceResource

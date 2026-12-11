@@ -79,7 +79,7 @@ class TaxConfigurationService
             'amount' => (string) Decimal::money($amount),
             'amount_includes_tax' => $amountIncludesTax,
             'tax_category' => $category !== null ? ['id' => $category->ulid, 'code' => $category->code, 'name' => $category->name] : null,
-            'requires_tax_rate' => $category?->requires_tax_rate ?? false,
+            'requires_tax_rate' => $category !== null && $category->requires_tax_rate,
             'status' => $category === null ? self::STATUS_NO_CATEGORY : ($components !== [] ? self::STATUS_CONFIGURED : self::STATUS_NO_RATE),
             'net_amount' => $calculation->netAmount,
             'tax_amount' => $calculation->taxAmount,

@@ -4,6 +4,7 @@ namespace App\Modules\Inventory\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Core\Http\ApiResponse;
+use App\Modules\Core\Http\PublicIdInput;
 use App\Modules\Inventory\Services\InventoryReconciliationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -19,10 +20,12 @@ class InventoryController extends Controller
      */
     public function balances(Request $request): JsonResponse
     {
+        PublicIdInput::toInternalIds($request, ['warehouse_id' => 'warehouses', 'product_id' => 'products']);
         $validated = $request->validate([
             'warehouse_id' => ['nullable', 'integer', 'exists:warehouses,id'],
             'product_id' => ['nullable', 'integer', 'exists:products,id'],
             'only_in_stock' => ['nullable', 'boolean'],
+            'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
         ]);
 
@@ -34,7 +37,7 @@ class InventoryController extends Controller
             ->when($validated['product_id'] ?? null, fn ($q, $id) => $q->where('v.product_id', $id))
             ->when((bool) ($validated['only_in_stock'] ?? false), fn ($q) => $q->where('v.quantity', '<>', 0))
             ->orderBy('p.code')->orderBy('w.code')
-            ->select(['p.code as product_code', 'p.name as product_name', 'w.code as warehouse_code', 'w.name as warehouse_name',
+            ->select(['p.ulid as product_id', 'p.code as product_code', 'p.name as product_name', 'w.ulid as warehouse_id', 'w.code as warehouse_code', 'w.name as warehouse_name',
                 'u.code as unit', 'v.quantity', 'v.average_unit_cost', 'v.total_value', 'v.updated_at'])
             ->paginate($validated['per_page'] ?? 50);
 
@@ -48,12 +51,14 @@ class InventoryController extends Controller
      */
     public function movements(Request $request): JsonResponse
     {
+        PublicIdInput::toInternalIds($request, ['warehouse_id' => 'warehouses', 'product_id' => 'products']);
         $validated = $request->validate([
             'product_id' => ['nullable', 'integer', 'exists:products,id'],
             'warehouse_id' => ['nullable', 'integer', 'exists:warehouses,id'],
             'date_from' => ['nullable', 'date_format:Y-m-d'],
             'date_to' => ['nullable', 'date_format:Y-m-d'],
             'movement_type' => ['nullable', 'string', 'max:40'],
+            'page' => ['nullable', 'integer', 'min:1'],
             'per_page' => ['nullable', 'integer', 'min:1', 'max:200'],
         ]);
 
@@ -66,7 +71,7 @@ class InventoryController extends Controller
             ->when($validated['date_to'] ?? null, fn ($q, $d) => $q->where('m.movement_date', '<=', $d))
             ->when($validated['movement_type'] ?? null, fn ($q, $t) => $q->where('m.movement_type', $t))
             ->orderByDesc('m.movement_date')->orderByDesc('m.id')
-            ->select(['m.ulid as id', 'm.movement_date', 'm.movement_type', 'p.code as product_code', 'w.code as warehouse_code',
+            ->select(['m.ulid as id', 'm.movement_date', 'm.movement_type', 'p.ulid as product_id', 'p.code as product_code', 'p.name as product_name', 'w.ulid as warehouse_id', 'w.code as warehouse_code',
                 'm.quantity', 'm.unit_cost', 'm.total_cost', 'm.bucket_quantity_after', 'm.valuation_quantity_after',
                 'm.source_type', 'm.source_reference', 'm.created_at'])
             ->paginate($validated['per_page'] ?? 50);

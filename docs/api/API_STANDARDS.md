@@ -78,7 +78,7 @@ Master-data lists (Phase 2.1) share one convention (`Core\Http\ListQuery`):
 
 ## Public identifiers in requests
 
-New write endpoints (Phase 2.1 master data) take **ULIDs** for every referenced record, in fields named `<thing>_id` (`"category_id": "01J…"`), the same convention mobile sync uses. Unknown, archived or inactive references fail validation. The older endpoints listed in [ADR-0002](../architecture/ADR/0002-bigint-keys-and-public-ulids.md) still take integer ids until they move to v2.
+New write endpoints (Phase 2.1 master data) take **ULIDs** for every referenced record, in fields named `<thing>_id` (`"category_id": "01J…"`), the same convention mobile sync uses. Unknown, archived or inactive references fail validation. The older endpoints listed in [ADR-0002](../architecture/ADR/0002-bigint-keys-and-public-ulids.md) still take integer ids until they move to v2; sales invoices and the inventory balance and movement filters accept either a ULID or an integer id during the transition.
 
 ## Versioning and deprecation
 

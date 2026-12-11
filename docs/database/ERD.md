@@ -47,6 +47,9 @@ erDiagram
     products ||--o{ product_units : "alt units"
     price_lists ||--o{ product_prices : prices
     products ||--o{ product_prices : priced
+    products |o--o{ discount_limits : "limit scope"
+    customers |o--o{ discount_limits : "limit scope"
+    customer_categories |o--o{ discount_limits : "limit scope"
     branches ||--o{ warehouses : owns
     vehicles |o--o| warehouses : "vehicle store"
     warehouses ||--|{ warehouse_locations : locations

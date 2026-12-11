@@ -10,6 +10,7 @@ use App\Modules\Products\Models\Product;
 use App\Modules\Products\Models\ProductPrice;
 use App\Modules\Products\Services\UnitConversionService;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -228,7 +229,7 @@ class ProductPriceService
             throw new BusinessRuleException('PRICE_IN_USE', "The current price was charged on invoices dated {$lastUse}, on or after the new start date. Choose a later start date.", ['last_used_on' => $lastUse], 409);
         }
 
-        $previous->effective_to = CarbonImmutable::parse($newFrom)->subDay();
+        $previous->effective_to = Carbon::parse($newFrom)->subDay();
         $this->auditLogger->recordModelChanges('product_price_superseded', 'pricing', $previous, "Superseded by a price from {$newFrom}");
         $previous->save();
     }

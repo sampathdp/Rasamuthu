@@ -60,6 +60,7 @@ class GenerateSchemaDocsCommand extends Command
         'product_units' => ['Products', 'Alternative units per product with conversion factor to the base unit.'],
         'price_lists' => ['Products', 'Price lists (retail, wholesale ...).'],
         'product_prices' => ['Products', 'Effective-dated selling prices with minimum price.'],
+        'discount_limits' => ['Pricing', 'Effective-dated maximum line discount (percent and/or amount), optionally scoped to a product, customer or customer category.'],
         'vehicles' => ['Distribution', 'Delivery vehicles and their compliance dates.'],
         'sales_routes' => ['Distribution', 'Sales routes / territories.'],
         'sales_representatives' => ['Distribution', 'Sales representatives linked to users (employees in Phase 3).'],

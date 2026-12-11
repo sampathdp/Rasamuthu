@@ -2,8 +2,22 @@
 
 ## Local setup
 
+The backend runs on the PHP and MySQL installed on the machine (WAMP on Windows: PHP 8.5, MySQL 8.4 on port 3306). Docker and Redis are not needed: cache and queues use the database.
+
+Create the two databases and a local-only user once, as the MySQL root user:
+
+```sql
+CREATE DATABASE wellawaya_erp CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE DATABASE wellawaya_erp_test CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE USER 'erp'@'localhost' IDENTIFIED BY 'erp_local_only';
+CREATE USER 'erp'@'127.0.0.1' IDENTIFIED BY 'erp_local_only';
+GRANT ALL PRIVILEGES ON wellawaya_erp.* TO 'erp'@'localhost', 'erp'@'127.0.0.1';
+GRANT ALL PRIVILEGES ON wellawaya_erp_test.* TO 'erp'@'localhost', 'erp'@'127.0.0.1';
+```
+
+If binary logging is on in your MySQL server, also run `SET PERSIST log_bin_trust_function_creators = 1;` so migrations can create the ledger triggers ([ADR-0005](../architecture/ADR/0005-database-triggers-for-ledger-immutability.md)). WAMP has binary logging off by default.
+
 ```bash
-docker compose -f backend/docker-compose.yml up -d    # mysql (3317), mysql-test (3318), redis (6380)
 cd backend
 composer install
 cp .env.example .env && php artisan key:generate
@@ -12,7 +26,9 @@ php artisan erp:create-admin --username=admin
 php artisan serve
 ```
 
-Ports were chosen to avoid clashing with a local MySQL on 3306/3307. Compose credentials are for local use only.
+The `erp` / `erp_local_only` credentials are for a developer machine only.
+
+For day-to-day work, run `npm run dev` in [`frontend/`](../../frontend/README.md). It starts this API (`php artisan serve` on port 8010, from `API_BASE_URL` in `frontend/.env.local`) and the web client together; Ctrl+C stops both.
 
 ## Daily commands
 
@@ -23,7 +39,7 @@ Ports were chosen to avoid clashing with a local MySQL on 3306/3307. Compose cre
 | Static analysis | `php -d memory_limit=2G vendor/bin/phpstan analyse` |
 | Routes | `php artisan route:list --path=api` |
 | OpenAPI | `php artisan scramble:export --path=../docs/api/openapi.json` |
-| Schema docs | `DB_PORT=3318 DB_DATABASE=wellawaya_erp_test php artisan erp:schema-docs` (after `migrate:fresh --seed` on the test DB) |
+| Schema docs | `DB_DATABASE=wellawaya_erp_test php artisan erp:schema-docs` (after `migrate:fresh --seed` on the test DB) |
 | Reconcile | `php artisan erp:inventory-reconcile` |
 
 ## Rules of the codebase

@@ -25,6 +25,7 @@ use App\Modules\Pricing\Http\Controllers\ProductPriceController;
 use App\Modules\Products\Http\Controllers\ProductCategoryController;
 use App\Modules\Products\Http\Controllers\ProductController;
 use App\Modules\Products\Http\Controllers\UnitOfMeasureController;
+use App\Modules\Purchasing\Http\Controllers\GoodsReceivedNoteController;
 use App\Modules\Reporting\Http\Controllers\ReportController;
 use App\Modules\Representatives\Http\Controllers\SalesRepresentativeController;
 use App\Modules\Sales\Http\Controllers\CommercialController;
@@ -270,6 +271,15 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             Route::post('transfers/{stockTransfer}/post', [StockTransferController::class, 'post'])->middleware(['can:inventory.transfer', 'idempotent'])->name('transfers.post');
         });
 
+        // Purchasing: goods received notes. References in request bodies are public ULIDs.
+        Route::prefix('purchasing')->name('purchasing.')->group(function (): void {
+            Route::get('grns', [GoodsReceivedNoteController::class, 'index'])->middleware('can:purchasing.view')->name('grns.index');
+            Route::post('grns', [GoodsReceivedNoteController::class, 'store'])->middleware(['can:purchasing.create', 'idempotent'])->name('grns.store');
+            Route::get('grns/{goodsReceivedNote}', [GoodsReceivedNoteController::class, 'show'])->middleware('can:purchasing.view')->name('grns.show');
+            Route::put('grns/{goodsReceivedNote}', [GoodsReceivedNoteController::class, 'update'])->middleware('can:purchasing.create')->name('grns.update');
+            Route::post('grns/{goodsReceivedNote}/post', [GoodsReceivedNoteController::class, 'post'])->middleware(['can:purchasing.post', 'idempotent'])->name('grns.post');
+            Route::post('grns/{goodsReceivedNote}/cancel', [GoodsReceivedNoteController::class, 'cancel'])->middleware('can:purchasing.create')->name('grns.cancel');
+        });
         // Sales & collections
         Route::get('sales/invoices', [SalesInvoiceController::class, 'index'])->middleware('can:sales.invoices.view')->name('sales.invoices.index');
         Route::post('sales/invoices', [SalesInvoiceController::class, 'store'])->middleware(['can:sales.invoices.create', 'idempotent'])->name('sales.invoices.store');

@@ -752,6 +752,34 @@ Device to sales representative assignments over time. Engine: InnoDB.
 
 Composite indexes: (mobile_device_id, assigned_from); (sales_representative_id, assigned_from).
 
+## `discount_limits`
+
+Effective-dated maximum line discount (percent and/or amount), optionally scoped to a product, customer or customer category. Engine: InnoDB.
+
+| Column | Type | Null | Default | Notes |
+|---|---|---|---|---|
+| `id` | bigint unsigned | no |  | PK |
+| `ulid` | char(26) | no |  | unique |
+| `code` | varchar(30) | no |  | unique |
+| `name` | varchar(150) | no |  |  |
+| `product_id` | bigint unsigned | yes |  | FK → `products.id` |
+| `customer_id` | bigint unsigned | yes |  | FK → `customers.id` |
+| `customer_category_id` | bigint unsigned | yes |  | FK → `customer_categories.id` |
+| `max_discount_percent` | decimal(9,4) | yes |  |  |
+| `max_discount_amount` | decimal(18,2) | yes |  |  |
+| `effective_from` | date | no |  |  |
+| `effective_to` | date | yes |  |  |
+| `is_active` | tinyint(1) | no | `1` |  |
+| `notes` | varchar(500) | yes |  |  |
+| `created_by` | bigint unsigned | yes |  | FK → `users.id` |
+| `updated_by` | bigint unsigned | yes |  | FK → `users.id` |
+| `created_at` | timestamp | yes |  |  |
+| `updated_at` | timestamp | yes |  |  |
+
+Composite indexes: (is_active, effective_from).
+
+Check constraints: `chk_discount_limits_amount`: `((max_discount_amount is null) or (max_discount_amount >= 0))`; `chk_discount_limits_has_limit`: `((max_discount_percent is not null) or (max_discount_amount is not null))`; `chk_discount_limits_percent`: `((max_discount_percent is null) or ((max_discount_percent >= 0) and (max_discount_percent <= 100)))`; `chk_discount_limits_dates`: `((effective_to is null) or (effective_to >= effective_from))`.
+
 ## `document_sequences`
 
 Concurrency-safe document number counters per type/year(/branch). Engine: InnoDB.
@@ -1335,6 +1363,7 @@ Effective-dated selling prices with minimum price. Engine: InnoDB.
 | Column | Type | Null | Default | Notes |
 |---|---|---|---|---|
 | `id` | bigint unsigned | no |  | PK |
+| `ulid` | char(26) | no |  | unique |
 | `price_list_id` | bigint unsigned | no |  | FK → `price_lists.id` |
 | `product_id` | bigint unsigned | no |  | FK → `products.id` |
 | `unit_id` | bigint unsigned | no |  | FK → `units_of_measure.id` |
@@ -1342,6 +1371,8 @@ Effective-dated selling prices with minimum price. Engine: InnoDB.
 | `minimum_price` | decimal(18,4) | no | `0.0000` |  |
 | `effective_from` | date | no |  |  |
 | `effective_to` | date | yes |  |  |
+| `is_active` | tinyint(1) | no | `1` |  |
+| `notes` | varchar(500) | yes |  |  |
 | `created_by` | bigint unsigned | yes |  | FK → `users.id` |
 | `updated_by` | bigint unsigned | yes |  | FK → `users.id` |
 | `created_at` | timestamp | yes |  |  |
@@ -2394,6 +2425,7 @@ Tax categories assigned to products/customers (standard, zero-rated, exempt). En
 | `code` | varchar(30) | no |  | unique |
 | `name` | varchar(100) | no |  |  |
 | `description` | varchar(500) | yes |  |  |
+| `requires_tax_rate` | tinyint(1) | no | `0` |  |
 | `is_active` | tinyint(1) | no | `1` |  |
 | `created_at` | timestamp | yes |  |  |
 | `updated_at` | timestamp | yes |  |  |
@@ -2449,6 +2481,7 @@ Effective-dated rates per tax type and category (entered by the client). Engine:
 | Column | Type | Null | Default | Notes |
 |---|---|---|---|---|
 | `id` | bigint unsigned | no |  | PK |
+| `ulid` | char(26) | no |  | unique |
 | `tax_type_id` | bigint unsigned | no |  | FK → `tax_types.id` |
 | `tax_category_id` | bigint unsigned | no |  | FK → `tax_categories.id` |
 | `rate` | decimal(9,4) | no | `0.0000` |  |
@@ -2457,6 +2490,7 @@ Effective-dated rates per tax type and category (entered by the client). Engine:
 | `legal_reference` | varchar(255) | yes |  |  |
 | `notes` | varchar(1000) | yes |  |  |
 | `approved_by` | bigint unsigned | yes |  | FK → `users.id` |
+| `approved_at` | timestamp | yes |  |  |
 | `created_by` | bigint unsigned | yes |  | FK → `users.id` |
 | `updated_by` | bigint unsigned | yes |  | FK → `users.id` |
 | `created_at` | timestamp | yes |  |  |
@@ -2464,7 +2498,7 @@ Effective-dated rates per tax type and category (entered by the client). Engine:
 
 Composite indexes: UNIQUE (tax_type_id, tax_category_id, effective_from).
 
-Check constraints: `chk_tax_rates_rate`: `((rate >= 0) and (rate <= 100))`; `chk_tax_rates_dates`: `((effective_to is null) or (effective_to >= effective_from))`.
+Check constraints: `chk_tax_rates_dates`: `((effective_to is null) or (effective_to >= effective_from))`; `chk_tax_rates_rate`: `((rate >= 0) and (rate <= 100))`.
 
 ## `tax_registrations`
 
@@ -2518,6 +2552,7 @@ Tax types (VAT, SSCL ...) with GL accounts and calculation order. Engine: InnoDB
 | Column | Type | Null | Default | Notes |
 |---|---|---|---|---|
 | `id` | bigint unsigned | no |  | PK |
+| `ulid` | char(26) | no |  | unique |
 | `code` | varchar(30) | no |  | unique |
 | `name` | varchar(100) | no |  |  |
 | `applies_to` | varchar(20) | no | `both` |  |

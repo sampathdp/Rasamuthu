@@ -12,4 +12,4 @@ Violations raise SQLSTATE `45000`, which the API maps to `409 INTEGRITY_GUARD`.
 
 **Why.** "Posted journals cannot be silently edited or deleted" must hold even for a bug, a console session or a direct SQL client. Application checks alone cannot guarantee that.
 
-**Consequences.** MySQL needs `log_bin_trust_function_creators=1` (or SUPER) to create triggers when binary logging is on (set in `docker-compose.yml`, required in production). Corrections are made by reversal entries, never by editing. `TRUNCATE` bypasses triggers, so production database users must not be granted `DROP`.
+**Consequences.** MySQL needs `log_bin_trust_function_creators=1` (or SUPER) to create triggers when binary logging is on (`SET PERSIST log_bin_trust_function_creators = 1` on a local server with binary logging, required in production). Corrections are made by reversal entries, never by editing. `TRUNCATE` bypasses triggers, so production database users must not be granted `DROP`.

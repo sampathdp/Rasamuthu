@@ -31,6 +31,8 @@ class SalesInvoiceResource extends JsonResource
             'sales_representative' => $this->whenLoaded('salesRepresentative', fn () => $this->salesRepresentative
                 ? ['id' => $this->salesRepresentative->ulid, 'code' => $this->salesRepresentative->code, 'name' => $this->salesRepresentative->name]
                 : null),
+            'warehouse' => $this->whenLoaded('warehouse', fn () => ['id' => $this->warehouse->ulid, 'code' => $this->warehouse->code, 'name' => $this->warehouse->name]),
+            'notes' => $this->notes,
             'prices_include_tax' => $this->prices_include_tax,
             'gross_total' => (string) $this->gross_total,
             'discount_total' => (string) Decimal::money(Decimal::of($this->line_discount_total)->plus($this->invoice_discount_amount)),
@@ -43,6 +45,7 @@ class SalesInvoiceResource extends JsonResource
             'posted_at' => $this->posted_at?->toIso8601ZuluString(),
             'items' => $this->whenLoaded('items', fn () => $this->items->map(fn ($item): array => [
                 'line_number' => $item->line_number,
+                'product_id' => $item->product?->ulid,
                 'product_code' => $item->product?->code,
                 'product_name' => $item->product?->name,
                 'quantity' => (string) $item->quantity,

@@ -112,4 +112,46 @@ class SalesApiTest extends TestCase
         $this->assertSame('-7500.00', $this->ledgerBalance('1010'));
         $this->assertAllJournalsBalanced();
     }
+
+    public function test_invoice_accepts_public_ulids_for_references_and_returns_the_warehouse(): void
+    {
+        $this->actingWithPermissions(['sales.invoices.create', 'sales.invoices.post', 'sales.invoices.view', 'sales.invoices.view_all', 'inventory.view']);
+        $product = $this->product('250.0000');
+        $warehouse = $this->warehouse();
+        $customer = $this->customer();
+        $this->receiveStock($product, $warehouse, '10', '150');
+
+        $this->postJson('/api/v1/sales/invoices', [
+            'branch_id' => $this->branch->ulid,
+            'customer_id' => $customer->ulid,
+            'warehouse_id' => $warehouse->ulid,
+            'sale_type' => 'cash',
+            'invoice_date' => '2026-12-05',
+            'post' => true,
+            'items' => [['product_id' => $product->ulid, 'unit_id' => DB::table('units_of_measure')->where('id', $product->base_unit_id)->value('ulid'), 'quantity' => '2']],
+        ])->assertCreated()
+            ->assertJsonPath('data.status', 'posted')
+            ->assertJsonPath('data.warehouse.id', $warehouse->ulid)
+            ->assertJsonPath('data.items.0.product_id', $product->ulid);
+
+        $this->getJson('/api/v1/sales/invoices?customer_id='.$customer->ulid)->assertOk()->assertJsonCount(1, 'data');
+        $this->getJson('/api/v1/inventory/balances?warehouse_id='.$warehouse->ulid)
+            ->assertOk()
+            ->assertJsonPath('data.0.product_id', $product->ulid)
+            ->assertJsonPath('data.0.quantity', '8.0000');
+    }
+
+    public function test_an_unknown_ulid_reference_fails_validation(): void
+    {
+        $this->actingWithPermissions(['sales.invoices.create']);
+
+        $this->postJson('/api/v1/sales/invoices', [
+            'branch_id' => $this->branch->ulid,
+            'customer_id' => '01JZZZZZZZZZZZZZZZZZZZZZZZ',
+            'warehouse_id' => $this->warehouse()->ulid,
+            'sale_type' => 'cash',
+            'invoice_date' => '2026-12-05',
+            'items' => [['product_id' => $this->product()->ulid, 'unit_id' => $this->unitId('PCS'), 'quantity' => '1']],
+        ])->assertUnprocessable()->assertJsonValidationErrors(['customer_id'], 'error.details');
+    }
 }

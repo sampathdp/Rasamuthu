@@ -63,8 +63,9 @@ Movement types:
 | Stock adjustment | `StockAdjustmentService` | Reason decides direction (increase/decrease/both) and offset account; posts movements and journal |
 | Stock transfer | `StockTransferService` | Single ledger call (out + in), exact value moved; journal only if inventory accounts differ; types `standard`, `vehicle_load`, `vehicle_unload` |
 | Sales invoice | `SalesInvoiceService` | `sales_issue` at weighted average; cost stored per line (`cost_amount`) for COGS |
+| Goods received note | `GoodsReceivedNoteService` | `purchase_receipt` at the entered unit cost (converted to the base unit); journal Dr warehouse inventory, Cr goods received not invoiced; draft, update, post and cancel through `purchasing/grns` |
 | Stock count | tables only | Posting count differences is planned |
-| GRN / purchase return / sales return / production | tables only | Planned |
+| Purchase return / sales return / production | tables only | Planned |
 
 ## Reconciliation (`InventoryReconciliationService`)
 

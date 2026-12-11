@@ -69,6 +69,14 @@ Every ledger row points back to the business event that produced it:
 - Phase 2.1 added two migrations and no tables:
   - `2026_12_11_000100_add_public_ids_to_master_reference_tables`: a backfilled, unique `ulid` on `product_categories`, `units_of_measure`, `tax_categories`, `customer_categories`, `payment_terms`, `price_lists` and `sales_routes`, plus `description` on `product_categories` and `units_of_measure`. Seeders add ULIDs automatically to any table that has the column.
   - `2026_12_11_000200_split_master_data_permissions`: data migration that replaces `master_data.view` / `master_data.manage` with per-resource permissions and carries role grants over (no-op on a fresh database).
+- Phase 2.2 added two migrations and one table:
+  - `2026_12_12_000100_add_pricing_and_tax_controls`:
+    - a backfilled, unique `ulid` on `product_prices`, `tax_types` and `tax_rates`;
+    - `product_prices.is_active` and `notes`;
+    - `tax_rates.approved_at`, with existing rates backfilled as approved;
+    - `tax_categories.requires_tax_rate`;
+    - the new `discount_limits` table, with CHECKs: at least one limit, percent between 0 and 100, amount ≥ 0, dates in order.
+  - `2026_12_12_000200_add_pricing_and_tax_permissions`: data migration that adds the five pricing and tax permissions and grants them to `administrator` (no-op on a fresh database; the seeder applies the templates).
 - **Soft deletes do not trigger foreign keys.** Before master data is archived, `Core\Database\ReferenceGuard` reads every foreign key that points at the table from `information_schema` (ignoring `ON DELETE CASCADE` children such as contacts) and refuses if any row references it. New tables are covered without code changes.
 
 ## Phase 2 and 3 compatibility

@@ -2,14 +2,13 @@
 
 ## Isolated test database
 
-Tests run against a **dedicated MySQL 8.4 container** (`mysql-test`, tmpfs, port 3318, database `wellawaya_erp_test`), never the development or production database:
+Tests run against a **dedicated database** `wellawaya_erp_test` on the local MySQL 8.4 server (port 3306), never the development or production database:
 
 - `phpunit.xml` points `DB_*` at it and forces `CACHE_STORE=array`, `QUEUE_CONNECTION=sync`.
 - `Tests\TestCase` aborts if the database name does not end with `_test`.
-- The tmpfs storage makes a full `migrate:fresh --seed` take about 10 s and keeps test data out of persistent volumes.
+- Each test class rebuilds the schema with `migrate:fresh`, so the test database holds no lasting data. Create it once (see the [Development Guide](../development/DEVELOPMENT_GUIDE.md#local-setup)).
 
 ```bash
-docker compose up -d mysql-test
 cd backend
 php artisan test --compact                      # full suite
 php artisan test --compact tests/Feature/Accounting
@@ -50,9 +49,13 @@ Factories: `UserFactory` (test-only password constant), `BranchFactory`, `Accoun
 | API validation | `JournalApiTest`, `SalesApiTest`: field-level `VALIDATION_FAILED` envelope; business-rule codes |
 | Decimal arithmetic | `Unit/DecimalTest` |
 | Master data (Phase 2.1) | `MasterData/ProductApiTest`, `ProductCategoryAndUnitApiTest`, `CustomerApiTest`, `SupplierApiTest`, `WarehouseApiTest`, `VehicleAndRepresentativeApiTest`, `BranchAndLookupApiTest`, `MasterDataPermissionsTest`: CRUD, field validation, duplicate codes, unknown/inactive ULID references, per-action permissions, pagination/search/filter/sort allowlist, history locks (base unit, warehouse branch, unit ratios), archive refused when referenced, credit permission and explicit terms, representative row scope, device ownership, audit events and masking, 409 for unique-index races, permission migration |
+| Pricing (Phase 2.2) | `Pricing/ProductPriceApiTest`, `PriceListApiTest`, `PriceResolutionTest`, `DiscountLimitTest`, `PricingPermissionsTest`: price create/update/deactivate, overlap rejection and supersede, used prices locked, posted invoice row byte-identical after a price change, price history, resolution order and each step outcome, inactive list/price never used, category list and fallback switches (off by default), ambiguous prices rejected, historical lookup, discount limits (percent, amount, strictest wins, no limit = unrestricted, override permission and audit, invoice refused over limit), permission per action |
+| Tax configuration (Phase 2.2) | `Tax/TaxRateApprovalTest`, `TaxConfigurationApiTest`, `TaxCalculationPreviewTest`: pending rates never used, maker-checker and self-approval refused, accounts required before approval, overlap rejected, supersede closes predecessor only on approval, no backdating over documents, approved rate immutable, `requires_tax_rate` refuses documents with no rate, configuration status by date, calculation preview (exclusive, inclusive, compound, breakdown), type/category locks when in use. All rates are labelled synthetic fixtures |
+| Commercial controls (Phase 2.2) | `Sales/CommercialControlsTest`: credit decision and override, credit days vs payment-term warning, product sale/purchase eligibility, missing price and missing tax rate block sale, configuration lists pending decisions |
+| Pricing under concurrency | `Concurrency/PricingConcurrencyTest`: 6 processes create overlapping prices (exactly one row and one audit row, others `PRICE_PERIOD_OVERLAP`); superseding processes never leave overlapping active periods |
 | Master data under concurrency | `Concurrency/MasterDataConcurrencyTest`: 8 processes create the same customer code (exactly one row, others `DUPLICATE_RECORD`, no orphan audit rows); 6 processes assign one vehicle (exactly one open assignment, no overlapping periods) |
 
-Latest run (2026-12-11): **140 tests, 844 assertions, all passing** (about 88 s). The concurrency group passed 3 consecutive repeated runs.
+Latest run (2026-12-11, after the goods received note API and the ULID references for the web client): **216 tests, 1319 assertions, all passing** (about 8 minutes on the local WAMP MySQL; each test class rebuilds the schema on disk). The concurrency group (8 tests) passed 3 consecutive repeated runs.
 
 ## Writing tests
 

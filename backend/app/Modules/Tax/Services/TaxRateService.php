@@ -8,6 +8,7 @@ use App\Modules\Identity\Models\User;
 use App\Modules\Tax\Models\TaxRate;
 use App\Modules\Tax\Models\TaxType;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -208,7 +209,7 @@ class TaxRateService
             throw new BusinessRuleException('TAX_RATE_IN_USE', "The current rate was applied to documents dated {$lastUse}, after the new rate would start.", ['last_used_on' => $lastUse], 409);
         }
 
-        $previous->effective_to = CarbonImmutable::parse($newEnd);
+        $previous->effective_to = Carbon::parse($newEnd);
         $this->auditLogger->recordModelChanges('tax_rate_superseded', 'tax', $previous, "Superseded by tax rate {$rate->ulid}");
         $previous->save();
     }

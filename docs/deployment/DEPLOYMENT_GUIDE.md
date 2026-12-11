@@ -1,6 +1,6 @@
 # Deployment Guide
 
-> Status: the application has been verified in local Docker environments only. A production deployment (servers, backups, monitoring) has **not** been carried out. Use this guide as the runbook and validate it on a staging environment first.
+> Status: the application has been verified on local development machines only. A production deployment (servers, backups, monitoring) has **not** been carried out. Use this guide as the runbook and validate it on a staging environment first.
 
 ## Requirements
 
@@ -39,7 +39,7 @@ LOG_API_REQUESTS=true
 ERP_GPS_RETENTION_DAYS=365
 ```
 
-Never deploy `.env.example` values or the Docker Compose passwords.
+Never deploy `.env.example` values or the local development passwords.
 
 ## Database users
 

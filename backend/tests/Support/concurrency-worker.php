@@ -17,6 +17,7 @@ use App\Modules\Inventory\Enums\MovementType;
 use App\Modules\Inventory\Services\InventoryLedgerService;
 use App\Modules\MobileSync\Models\MobileDevice;
 use App\Modules\MobileSync\Services\SyncBatchProcessor;
+use App\Modules\Pricing\Services\ProductPriceService;
 use App\Modules\Sales\Models\SalesInvoice;
 use App\Modules\Sales\Services\SalesInvoiceService;
 use App\Modules\Vehicles\Models\Vehicle;
@@ -118,6 +119,18 @@ switch ($scenario) {
             Vehicle::query()->findOrFail($args['vehicle_id']),
             ['sales_representative_id' => $args['sales_representative_id'], 'assigned_from' => now()->addSeconds($args['worker'] + 1)->toDateTimeString()],
         )->id);
+        break;
+
+    case 'create-price':
+        // Every worker passes validation; only the product row lock can stop overlapping periods.
+        $attempt(fn () => app(ProductPriceService::class)->create([
+            'price_list_id' => $args['price_list_id'],
+            'product_id' => $args['product_id'],
+            'unit_id' => $args['unit_id'],
+            'price' => (string) (100 + $args['worker']),
+            'effective_from' => $args['effective_from'],
+            'supersede' => $args['supersede'],
+        ])->ulid);
         break;
 
     default:

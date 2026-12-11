@@ -7,7 +7,8 @@ Backend, database and API foundation for a Sri Lankan manufacturing and distribu
 ## Quick start (local)
 
 ```bash
-docker compose up -d                  # mysql :3317, mysql-test :3318, redis :6380 (local-only credentials)
+# Needs PHP 8.4+ and a local MySQL 8.4 server (WAMP on Windows) with the wellawaya_erp and
+# wellawaya_erp_test databases; see docs/development/DEVELOPMENT_GUIDE.md. No Docker or Redis needed.
 composer install
 cp .env.example .env && php artisan key:generate
 php artisan migrate --seed            # reference data and roles only; no demo data

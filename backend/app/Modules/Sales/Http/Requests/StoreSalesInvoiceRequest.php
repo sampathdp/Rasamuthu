@@ -2,10 +2,28 @@
 
 namespace App\Modules\Sales\Http\Requests;
 
+use App\Modules\Core\Http\PublicIdInput;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreSalesInvoiceRequest extends FormRequest
 {
+    /**
+     * References may be internal ids or public ULIDs during the ADR-0002 transition.
+     */
+    protected function prepareForValidation(): void
+    {
+        PublicIdInput::toInternalIds($this, [
+            'branch_id' => 'branches',
+            'customer_id' => 'customers',
+            'warehouse_id' => 'warehouses',
+            'sales_representative_id' => 'sales_representatives',
+            'vehicle_id' => 'vehicles',
+            'price_list_id' => 'price_lists',
+            'items.*.product_id' => 'products',
+            'items.*.unit_id' => 'units_of_measure',
+        ]);
+    }
+
     /**
      * @return array<string, mixed>
      */
