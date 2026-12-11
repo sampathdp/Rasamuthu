@@ -1,0 +1,228 @@
+"use client";
+
+import { ArrowLeft, Ban, Info, Printer, RotateCcw, Send } from "lucide-react";
+import { useState } from "react";
+import { CancelDialog } from "@/components/erp/cancel-dialog";
+import { DocumentSheet, TotalsTable } from "@/components/erp/document";
+import { StatusBadge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { ConfirmDialog } from "@/components/ui/overlay";
+import { PageHeader } from "@/components/ui/page";
+import { Notice } from "@/components/ui/states";
+import { useToast } from "@/components/ui/toast";
+import { api, errorMessage } from "@/lib/api/client";
+import { invalidate } from "@/lib/api/query";
+import { PATHS, useCustomers, useIssuer, useWarehouses } from "@/lib/api/resources";
+import type { SalesInvoice } from "@/lib/api/types";
+import { amount, date, dateTime, label, money, num, qty } from "@/lib/format";
+import { useSession } from "@/lib/session";
+
+export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; onBack: () => void }) {
+  const toast = useToast();
+  const { can } = useSession();
+  const issuer = useIssuer();
+  const customers = useCustomers();
+  const warehouses = useWarehouses();
+  const [confirm, setConfirm] = useState<null | "post" | "cancel" | "reverse">(null);
+  const [busy, setBusy] = useState(false);
+
+  const customer = customers.data?.find((c) => c.id === invoice.customer?.id);
+  const warehouse = warehouses.data?.find((w) => w.id === invoice.warehouse?.id);
+  const address = customer?.addresses?.find((a) => a.address_type === "billing") ?? customer?.addresses?.[0];
+  const draft = invoice.status === "draft";
+  const posted = invoice.status === "posted";
+  const credit = invoice.sale_type === "credit";
+  const balance = num(invoice.balance_due);
+  const canReverse = posted && can("sales.invoices.cancel") && num(invoice.amount_paid) === 0 && num(invoice.amount_credited) === 0;
+  const items = invoice.items ?? [];
+
+  const run = async (action: "post" | "cancel" | "reverse", body?: object) => {
+    setBusy(true);
+    try {
+      await api.post(`${PATHS.invoices}/${invoice.id}/${action}`, body);
+      invalidate(PATHS.invoices, PATHS.reports, ...(action === "cancel" ? [] : [PATHS.balances, PATHS.movements]));
+      const done = { post: "Invoice posted", cancel: "Invoice cancelled", reverse: "Invoice reversed" }[action];
+      toast.success(done, invoice.invoice_number);
+    } catch (err) {
+      const failed = { post: "Invoice not posted", cancel: "Invoice not cancelled", reverse: "Invoice not reversed" }[action];
+      toast.error(failed, errorMessage(err));
+    } finally {
+      setBusy(false);
+      setConfirm(null);
+    }
+  };
+
+  return (
+    <>
+      <PageHeader
+        crumbs={[{ label: "Sales" }, { label: "Sales Invoices", href: "/sales/invoices" }, { label: invoice.invoice_number }]}
+        title={invoice.invoice_number}
+        description={`${invoice.customer?.name ?? "Customer"} · ${credit ? "Credit" : "Cash"} sale`}
+        actions={
+          <>
+            <Button variant="ghost" icon={ArrowLeft} onClick={onBack}>
+              Back
+            </Button>
+            {draft && can("sales.invoices.cancel") && (
+              <Button variant="ghost" icon={Ban} className="text-danger hover:text-danger" onClick={() => setConfirm("cancel")}>
+                Cancel draft
+              </Button>
+            )}
+            {canReverse && (
+              <Button variant="ghost" icon={RotateCcw} className="text-danger hover:text-danger" onClick={() => setConfirm("reverse")}>
+                Reverse
+              </Button>
+            )}
+            <Button icon={Printer} onClick={() => window.print()}>
+              Print
+            </Button>
+            {draft && can("sales.invoices.post") && (
+              <Button variant="primary" icon={Send} loading={busy && confirm === "post"} onClick={() => setConfirm("post")}>
+                Post invoice
+              </Button>
+            )}
+          </>
+        }
+      />
+
+      <div className="no-print mb-4 space-y-2">
+        {draft && (
+          <Notice tone="warning" icon={Info} title="Draft: stock and customer balance not yet updated">
+            Post the invoice to deduct stock from {invoice.warehouse?.name}
+            {credit ? " and add it to the customer's outstanding balance" : ""}. Drafts cannot be edited; cancel this one and create a new invoice to make changes.
+          </Notice>
+        )}
+        {posted && (
+          <Notice tone="success" icon={Info} title={`Posted ${dateTime(invoice.posted_at)}`}>
+            Stock was deducted from {invoice.warehouse?.name} and the sale booked to the ledger. Posted invoices are read-only.
+          </Notice>
+        )}
+        {invoice.status === "cancelled" && (
+          <Notice tone="danger" icon={Info} title="Cancelled">
+            This draft was cancelled before posting. It never affected stock or the customer balance.
+          </Notice>
+        )}
+        {invoice.status === "reversed" && (
+          <Notice tone="danger" icon={Info} title="Reversed">
+            The stock, ledger and customer balance effects of this invoice have been reversed.
+          </Notice>
+        )}
+      </div>
+
+      <DocumentSheet
+        issuer={issuer}
+        docTitle={credit ? "Credit Invoice" : "Cash Invoice"}
+        docNumber={invoice.invoice_number}
+        status={
+          <div className="flex gap-1.5 sm:justify-end">
+            <StatusBadge status={invoice.status} />
+            {posted && <StatusBadge status={invoice.payment_status} />}
+          </div>
+        }
+        parties={[
+          {
+            title: "Bill to",
+            lines: [
+              invoice.customer?.name ?? "—",
+              address?.line1 ?? "",
+              address?.city ?? "",
+              customer?.phone ? `Tel ${customer.phone}` : "",
+              customer?.vat_registration_number ? `VAT ${customer.vat_registration_number}` : "",
+              invoice.customer?.code ?? "",
+            ],
+          },
+          {
+            title: "Dispatched from",
+            lines: [invoice.warehouse?.name ?? "—", warehouse?.address ?? "", invoice.sales_representative ? `Sales rep: ${invoice.sales_representative.name}` : ""],
+          },
+        ]}
+        meta={[
+          ["Invoice date", date(invoice.invoice_date)],
+          ["Payment", credit ? "Credit" : "Cash"],
+          ["Due date", credit ? date(invoice.due_date) : "On delivery"],
+          ["Origin", label(invoice.origin)],
+        ]}
+        notes={invoice.notes ?? undefined}
+        totals={
+          <TotalsTable
+            rows={[
+              { label: "Gross", value: num(invoice.gross_total) },
+              { label: "Discount", value: num(invoice.discount_total), negative: true },
+              { label: invoice.prices_include_tax ? "Tax (included)" : "Tax", value: num(invoice.tax_total) },
+              { label: "Total", value: num(invoice.grand_total), strong: true },
+              ...(posted && credit ? [{ label: "Balance due", value: balance }] : []),
+            ]}
+          />
+        }
+        signatures={["Prepared by", "Delivered by", "Customer signature"]}
+        footerNote={invoice.prices_include_tax ? "Prices include tax." : "Tax is calculated on the net amount of each line."}
+      >
+        <div className="relative overflow-x-auto">
+          <table className="w-full min-w-[600px] text-[13px]">
+            <thead>
+              <tr className="border-b border-fg text-left text-[11px] font-semibold uppercase tracking-wider">
+                <th className="py-2 pr-2">#</th>
+                <th className="py-2 pr-2">Item</th>
+                <th className="py-2 pr-2 text-right">Qty</th>
+                <th className="py-2 pr-2 text-right">Unit price</th>
+                <th className="py-2 pr-2 text-right">Discount</th>
+                <th className="py-2 pr-2 text-right">Tax</th>
+                <th className="py-2 text-right">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((l) => (
+                <tr key={l.line_number} className="border-b border-border">
+                  <td className="py-2 pr-2 text-fg-subtle tnum">{l.line_number}</td>
+                  <td className="py-2 pr-2">
+                    <div className="font-medium">
+                      {l.product_name ?? "Unknown product"}
+                      {l.is_free_issue && <span className="ml-1.5 text-[11px] font-normal text-success">free issue</span>}
+                    </div>
+                    <div className="font-mono text-[11px] text-fg-subtle">{l.product_code}</div>
+                  </td>
+                  <td className="py-2 pr-2 text-right tnum">{qty(num(l.quantity))}</td>
+                  <td className="py-2 pr-2 text-right tnum">{amount(num(l.unit_price))}</td>
+                  <td className="py-2 pr-2 text-right tnum text-fg-muted">{num(l.discount_amount) ? amount(num(l.discount_amount)) : "—"}</td>
+                  <td className="py-2 pr-2 text-right tnum text-fg-muted">{amount(num(l.tax_amount))}</td>
+                  <td className="py-2 text-right font-medium tnum">{amount(num(l.line_total))}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </DocumentSheet>
+
+      <ConfirmDialog
+        open={confirm === "post"}
+        onCancel={() => setConfirm(null)}
+        onConfirm={() => void run("post")}
+        title="Post this invoice?"
+        confirmLabel="Post invoice"
+        message={
+          <>
+            <strong className="text-fg">{money(num(invoice.grand_total))}</strong>. Stock will be deducted from {invoice.warehouse?.name}
+            {credit ? " and the total added to the customer's outstanding balance; the credit limit is checked again" : ""}. Posted invoices cannot be edited.
+          </>
+        }
+      />
+      <CancelDialog
+        open={confirm === "cancel"}
+        busy={busy}
+        title="Cancel draft invoice?"
+        message="The draft is kept for the record but can no longer be posted. No stock or customer balance is affected."
+        onCancel={() => setConfirm(null)}
+        onConfirm={(reason) => void run("cancel", { reason })}
+      />
+      <CancelDialog
+        open={confirm === "reverse"}
+        busy={busy}
+        title="Reverse posted invoice?"
+        confirmLabel="Reverse invoice"
+        message="Returns the stock at its original cost, reverses the journal and credits the customer's ledger. This cannot be undone."
+        onCancel={() => setConfirm(null)}
+        onConfirm={(reason) => void run("reverse", { reason })}
+      />
+    </>
+  );
+}

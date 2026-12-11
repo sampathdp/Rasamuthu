@@ -1,0 +1,91 @@
+import {
+  ArrowLeftRight,
+  Boxes,
+  Building2,
+  Car,
+  ChartColumn,
+  ClipboardList,
+  FileText,
+  History,
+  LayoutDashboard,
+  Package,
+  Receipt,
+  Settings,
+  Tags,
+  Truck,
+  UserCheck,
+  UserCog,
+  Users,
+  Wallet,
+  Warehouse,
+  type LucideIcon,
+} from "lucide-react";
+
+export interface NavItem {
+  href: string;
+  label: string;
+  icon: LucideIcon;
+  /** Backend permission needed to open the screen; the item is hidden without it. */
+  permission?: string;
+}
+export interface NavSection {
+  title: string;
+  items: NavItem[];
+}
+
+export const NAV: NavSection[] = [
+  { title: "Overview", items: [{ href: "/", label: "Dashboard", icon: LayoutDashboard }] },
+  {
+    title: "Master Data",
+    items: [
+      { href: "/customers", label: "Customers", icon: Users, permission: "master_data.customers.view" },
+      { href: "/products", label: "Products", icon: Package, permission: "master_data.products.view" },
+      { href: "/categories", label: "Categories", icon: Tags, permission: "master_data.products.view" },
+      { href: "/suppliers", label: "Suppliers", icon: Truck, permission: "master_data.suppliers.view" },
+      { href: "/warehouses", label: "Warehouses", icon: Warehouse, permission: "master_data.warehouses.view" },
+      { href: "/vehicles", label: "Vehicles", icon: Car, permission: "master_data.vehicles.view" },
+      { href: "/sales-reps", label: "Sales Representatives", icon: UserCheck, permission: "master_data.representatives.view" },
+    ],
+  },
+  {
+    title: "Inventory",
+    items: [
+      { href: "/inventory/stock", label: "Stock Overview", icon: Boxes, permission: "inventory.view" },
+      { href: "/inventory/by-warehouse", label: "Stock by Warehouse", icon: Building2, permission: "inventory.view" },
+      { href: "/inventory/movements", label: "Stock Movements", icon: ArrowLeftRight, permission: "inventory.view" },
+    ],
+  },
+  {
+    title: "Purchasing",
+    items: [
+      { href: "/purchasing/grn", label: "Goods Received Notes", icon: ClipboardList, permission: "purchasing.view" },
+      { href: "/purchasing/history", label: "Purchase History", icon: History, permission: "purchasing.view" },
+    ],
+  },
+  {
+    title: "Sales",
+    items: [
+      { href: "/sales/invoices", label: "Sales Invoices", icon: Receipt, permission: "sales.invoices.view" },
+      { href: "/sales/history", label: "Invoice History", icon: FileText, permission: "sales.invoices.view" },
+    ],
+  },
+  {
+    title: "Finance",
+    items: [
+      { href: "/finance/outstanding", label: "Customer Outstanding", icon: Wallet, permission: "reports.receivables.view" },
+      { href: "/finance/overview", label: "Financial Overview", icon: ChartColumn, permission: "reports.sales.view" },
+    ],
+  },
+  {
+    title: "Settings",
+    items: [
+      { href: "/settings/business", label: "Business & Branches", icon: Settings, permission: "master_data.lookups.view" },
+      { href: "/settings/profile", label: "User Profile", icon: UserCog },
+    ],
+  },
+];
+
+export function isActive(pathname: string, href: string): boolean {
+  if (href === "/") return pathname === "/";
+  return pathname === href || pathname.startsWith(href + "/");
+}

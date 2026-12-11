@@ -1,0 +1,99 @@
+"use client";
+
+import { KeyRound } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useState, type ReactNode } from "react";
+import { ToastProvider } from "@/components/ui/toast";
+import { SIDEBAR_KEY } from "@/lib/config";
+import { SessionProvider, useSession } from "@/lib/session";
+import { Sidebar } from "./sidebar";
+import { Topbar } from "./topbar";
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
+  if (pathname === "/login") {
+    return <ToastProvider>{children}</ToastProvider>;
+  }
+  return (
+    <SessionProvider enabled>
+      <SignedInShell>{children}</SignedInShell>
+    </SessionProvider>
+  );
+}
+
+function SignedInShell({ children }: { children: ReactNode }) {
+  const [collapsed, setCollapsed] = useState(false);
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  useEffect(() => {
+    try {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- restore a persisted UI preference after hydration
+      setCollapsed(localStorage.getItem(SIDEBAR_KEY) === "collapsed");
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!mobileOpen) return;
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && setMobileOpen(false);
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [mobileOpen]);
+
+  const toggleCollapsed = () =>
+    setCollapsed((c) => {
+      try {
+        localStorage.setItem(SIDEBAR_KEY, c ? "expanded" : "collapsed");
+      } catch {
+        /* ignore */
+      }
+      return !c;
+    });
+
+  return (
+    <ToastProvider>
+      <a
+        href="#main"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[70] focus:rounded-lg focus:bg-accent focus:px-3 focus:py-2 focus:text-on-accent"
+      >
+        Skip to content
+      </a>
+      <div className="flex min-h-screen">
+        <Sidebar
+          collapsed={collapsed}
+          onToggleCollapsed={toggleCollapsed}
+          mobileOpen={mobileOpen}
+          onCloseMobile={() => setMobileOpen(false)}
+        />
+        <div className="flex min-w-0 flex-1 flex-col">
+          <Topbar onOpenMobile={() => setMobileOpen(true)} />
+          <main id="main" className="print-shell-main mx-auto w-full max-w-[1480px] flex-1 px-4 py-5 sm:px-6 lg:py-6">
+            <PasswordChangeBanner />
+            {children}
+          </main>
+          <footer className="no-print border-t border-border px-6 py-3 text-[12px] text-fg-subtle">
+            Wellawaya Integrated ERP · CodePlay Studios
+          </footer>
+        </div>
+      </div>
+    </ToastProvider>
+  );
+}
+
+/** Shown until a user whose password was set by an administrator chooses their own. */
+function PasswordChangeBanner() {
+  const { user } = useSession();
+  const pathname = usePathname();
+  if (!user?.must_change_password || pathname === "/settings/profile") return null;
+  return (
+    <div role="alert" className="no-print mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-warning/40 bg-warning-soft px-4 py-3 text-[13px]">
+      <KeyRound className="size-4 shrink-0 text-warning" aria-hidden />
+      <span className="flex-1">Your password was set by an administrator. Choose your own password before you continue.</span>
+      <Link href="/settings/profile" className="font-medium text-accent hover:underline">
+        Change password
+      </Link>
+    </div>
+  );
+}

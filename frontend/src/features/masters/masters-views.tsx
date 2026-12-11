@@ -1,0 +1,398 @@
+"use client";
+
+import { Car, Tags, Truck, UserCheck, Warehouse as WarehouseIcon } from "lucide-react";
+import Link from "next/link";
+import { useMemo } from "react";
+import { Badge, StatusBadge } from "@/components/ui/badge";
+import { StatCard } from "@/components/ui/page";
+import { useQuery } from "@/lib/api/query";
+import { api } from "@/lib/api/client";
+import { PATHS, useBalances, useCategories, useProducts, useReps, useSuppliers, useVehicles, useWarehouses } from "@/lib/api/resources";
+import type { GoodsReceivedNote, ProductCategory, SalesRepresentative, Supplier, Vehicle, Warehouse } from "@/lib/api/types";
+import { addDays, amount, date, int, label, money, moneyShort, num, qty } from "@/lib/format";
+import { useSession } from "@/lib/session";
+import { useToday } from "@/lib/use-today";
+import { MasterList } from "./master-list";
+
+const activeOf = (isActive: boolean) => (isActive ? "active" : "inactive");
+
+export function CategoriesView() {
+  const categories = useCategories();
+  const products = useProducts();
+  const { can } = useSession();
+  const balances = useBalances(can("inventory.view"));
+
+  const stats = useMemo(() => {
+    const valueByProduct = new Map<string, number>();
+    for (const b of balances.data ?? []) valueByProduct.set(b.product_id, (valueByProduct.get(b.product_id) ?? 0) + num(b.total_value));
+    const m = new Map<string, { count: number; value: number }>();
+    for (const p of products.data ?? []) {
+      if (!p.category) continue;
+      const r = m.get(p.category.id) ?? { count: 0, value: 0 };
+      r.count++;
+      r.value += valueByProduct.get(p.id) ?? 0;
+      m.set(p.category.id, r);
+    }
+    return m;
+  }, [products.data, balances.data]);
+
+  return (
+    <MasterList<ProductCategory>
+      title="Categories"
+      description="Product groupings used for reporting, pricing and posting accounts."
+      icon={Tags}
+      query={categories}
+      rows={categories.data ?? []}
+      statusOf={(c) => activeOf(c.is_active)}
+      searchText={(c) => `${c.code} ${c.name} ${c.description ?? ""}`}
+      searchPlaceholder="Search categories…"
+      initialSort={{ key: "name", dir: "asc" }}
+      columns={[
+        { key: "code", header: "Code", sortValue: (c) => c.code, cell: (c) => <span className="font-mono text-[12px] text-fg-muted">{c.code}</span>, width: "110px" },
+        { key: "name", header: "Category", sortValue: (c) => c.name, cell: (c) => <span className="font-medium">{c.name}</span> },
+        { key: "parent", header: "Parent", cell: (c) => <span className="text-fg-muted">{c.parent?.name ?? "—"}</span>, hideBelow: "md" },
+        { key: "count", header: "Products", align: "right", sortValue: (c) => stats.get(c.id)?.count ?? 0, cell: (c) => int(stats.get(c.id)?.count ?? 0) },
+        ...(can("inventory.view")
+          ? [{ key: "value", header: "Stock value (LKR)", align: "right" as const, sortValue: (c: ProductCategory) => stats.get(c.id)?.value ?? 0, cell: (c: ProductCategory) => amount(stats.get(c.id)?.value ?? 0), hideBelow: "sm" as const }]
+          : []),
+        { key: "status", header: "Status", cell: (c) => <StatusBadge status={activeOf(c.is_active)} /> },
+      ]}
+      detailTitle={(c) => c.name}
+      detailSubtitle={(c) => c.code}
+      detailBadges={(c) => <StatusBadge status={activeOf(c.is_active)} />}
+      detail={(c) => ({
+        items: [
+          ["Description", c.description || "—"],
+          ["Parent category", c.parent?.name ?? "—"],
+          ["Products", int(stats.get(c.id)?.count ?? 0)],
+          ...(can("inventory.view") ? ([["Stock value (avg. cost)", money(stats.get(c.id)?.value ?? 0)]] as [string, string][]) : []),
+        ],
+        extra: (
+          <div>
+            <h3 className="eyebrow mb-2">Products in this category</h3>
+            <ul className="divide-y divide-border rounded-lg border border-border text-[13px]">
+              {(products.data ?? [])
+                .filter((p) => p.category?.id === c.id)
+                .map((p) => (
+                  <li key={p.id} className="flex justify-between gap-3 px-3 py-2">
+                    <span className="truncate">{p.name}</span>
+                    <span className="shrink-0 font-mono text-[12px] text-fg-muted">{p.code}</span>
+                  </li>
+                ))}
+            </ul>
+            <Link href="/products" className="mt-2 inline-block text-[13px] font-medium text-accent hover:underline">
+              Manage products
+            </Link>
+          </div>
+        ),
+      })}
+    />
+  );
+}
+
+export function SuppliersView() {
+  const suppliers = useSuppliers();
+  const { can } = useSession();
+  const grns = useQuery(can("purchasing.view") ? `${PATHS.grns}:posted-recent` : null, async () => {
+    const res = await api.get<{ data: GoodsReceivedNote[] }>(PATHS.grns, { status: "posted", per_page: 100 });
+    return res.data;
+  });
+  const purchases = useMemo(() => {
+    const m = new Map<string, { count: number; total: number; last: string }>();
+    for (const g of grns.data ?? []) {
+      if (!g.supplier) continue;
+      const r = m.get(g.supplier.id) ?? { count: 0, total: 0, last: "" };
+      r.count++;
+      r.total += num(g.total_cost);
+      if (g.received_date > r.last) r.last = g.received_date;
+      m.set(g.supplier.id, r);
+    }
+    return m;
+  }, [grns.data]);
+  const all = suppliers.data ?? [];
+
+  return (
+    <MasterList<Supplier>
+      title="Suppliers"
+      description="Vendors that deliver goods against GRNs."
+      icon={Truck}
+      query={suppliers}
+      rows={all}
+      statusOf={(x) => x.status}
+      searchText={(x) => `${x.code} ${x.name} ${x.business_name ?? ""} ${x.phone ?? ""} ${x.email ?? ""}`}
+      searchPlaceholder="Search suppliers…"
+      initialSort={{ key: "name", dir: "asc" }}
+      stats={
+        <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-3">
+          <StatCard label="Suppliers" value={int(all.length)} icon={Truck} note={`${all.filter((x) => x.status === "active").length} active`} />
+          {can("purchasing.view") && (
+            <StatCard
+              label="Recent purchases"
+              value={moneyShort([...purchases.values()].reduce((a, b) => a + b.total, 0))}
+              icon={Truck}
+              tone="info"
+              note="Last 100 posted GRNs, at cost"
+            />
+          )}
+        </div>
+      }
+      columns={[
+        { key: "code", header: "Code", sortValue: (x) => x.code, cell: (x) => <span className="font-mono text-[12px] text-fg-muted">{x.code}</span>, width: "100px" },
+        { key: "name", header: "Supplier", sortValue: (x) => x.name, cell: (x) => <span className="font-medium">{x.name}</span> },
+        {
+          key: "contact",
+          header: "Contact",
+          cell: (x) => (
+            <div>
+              <div>{x.contacts?.[0]?.name ?? "—"}</div>
+              <div className="text-[12px] text-fg-muted tnum">{x.phone}</div>
+            </div>
+          ),
+          hideBelow: "md",
+        },
+        { key: "terms", header: "Credit days", align: "right", sortValue: (x) => x.credit_days, cell: (x) => (x.credit_days ? `${x.credit_days} days` : "Cash"), hideBelow: "lg" },
+        ...(can("purchasing.view")
+          ? [{ key: "total", header: "Recent purchases", align: "right" as const, sortValue: (x: Supplier) => purchases.get(x.id)?.total ?? 0, cell: (x: Supplier) => amount(purchases.get(x.id)?.total ?? 0), hideBelow: "sm" as const }]
+          : []),
+        { key: "status", header: "Status", cell: (x) => <StatusBadge status={x.status} /> },
+      ]}
+      detailTitle={(x) => x.name}
+      detailSubtitle={(x) => x.code}
+      detailBadges={(x) => <StatusBadge status={x.status} />}
+      detail={(x) => ({
+        items: [
+          ["Business name", x.business_name || "—"],
+          ["Contact person", x.contacts?.[0]?.name ?? "—"],
+          ["Phone", x.phone || "—"],
+          ["E-mail", x.email || "—"],
+          ["Address", [x.addresses?.[0]?.line1, x.addresses?.[0]?.city].filter(Boolean).join(", ") || "—"],
+          ["Credit days", x.credit_days ? `${x.credit_days} days` : "Cash"],
+          ["Payment term", x.payment_term?.name ?? "—"],
+          ["VAT registration", x.vat_registration_number || "—"],
+          ...(can("purchasing.view")
+            ? ([
+                ["Recent GRNs", int(purchases.get(x.id)?.count ?? 0)],
+                ["Last delivery", purchases.get(x.id)?.last ? date(purchases.get(x.id)!.last) : "—"],
+              ] as [string, string][])
+            : []),
+        ],
+        extra: x.notes ? <p className="rounded-lg bg-surface-2 p-3 text-[13px] text-fg-muted">{x.notes}</p> : undefined,
+      })}
+    />
+  );
+}
+
+export function WarehousesView() {
+  const warehouses = useWarehouses();
+  const { can } = useSession();
+  const balances = useBalances(can("inventory.view"));
+  const stats = useMemo(() => {
+    const m = new Map<string, { lines: number; value: number }>();
+    for (const b of balances.data ?? []) {
+      if (num(b.quantity) === 0) continue;
+      const r = m.get(b.warehouse_id) ?? { lines: 0, value: 0 };
+      r.lines++;
+      r.value += num(b.total_value);
+      m.set(b.warehouse_id, r);
+    }
+    return m;
+  }, [balances.data]);
+
+  return (
+    <MasterList<Warehouse>
+      title="Warehouses"
+      description="Stock locations — main store, branch stores, depots and vehicles."
+      icon={WarehouseIcon}
+      query={warehouses}
+      rows={warehouses.data ?? []}
+      statusOf={(w) => activeOf(w.is_active)}
+      searchText={(w) => `${w.code} ${w.name} ${w.address ?? ""} ${w.branch?.name ?? ""}`}
+      searchPlaceholder="Search warehouses…"
+      initialSort={{ key: "code", dir: "asc" }}
+      columns={[
+        { key: "code", header: "Code", sortValue: (w) => w.code, cell: (w) => <span className="font-mono text-[12px] text-fg-muted">{w.code}</span>, width: "90px" },
+        {
+          key: "name",
+          header: "Warehouse",
+          sortValue: (w) => w.name,
+          cell: (w) => (
+            <div>
+              <div className="font-medium">{w.name}</div>
+              <div className="text-[12px] text-fg-muted">{w.branch?.name}</div>
+            </div>
+          ),
+        },
+        { key: "type", header: "Type", cell: (w) => <Badge>{label(w.warehouse_type)}</Badge>, hideBelow: "md" },
+        ...(can("inventory.view")
+          ? [
+              { key: "lines", header: "Products in stock", align: "right" as const, sortValue: (w: Warehouse) => stats.get(w.id)?.lines ?? 0, cell: (w: Warehouse) => int(stats.get(w.id)?.lines ?? 0), hideBelow: "sm" as const },
+              { key: "value", header: "Stock value (LKR)", align: "right" as const, sortValue: (w: Warehouse) => stats.get(w.id)?.value ?? 0, cell: (w: Warehouse) => amount(stats.get(w.id)?.value ?? 0) },
+            ]
+          : []),
+        { key: "status", header: "Status", cell: (w) => <StatusBadge status={activeOf(w.is_active)} /> },
+      ]}
+      detailTitle={(w) => w.name}
+      detailSubtitle={(w) => w.code}
+      detailBadges={(w) => (
+        <>
+          <StatusBadge status={activeOf(w.is_active)} />
+          <Badge>{label(w.warehouse_type)}</Badge>
+        </>
+      )}
+      detail={(w) => ({
+        items: [
+          ["Branch", w.branch?.name ?? "—"],
+          ["Address", w.address || "—"],
+          ["Vehicle", w.vehicle ? `${w.vehicle.registration_number} (${w.vehicle.code})` : "—"],
+          ["Sellable stock", w.is_sellable_stock ? "Yes" : "No"],
+          ["Negative stock allowed", w.allow_negative_stock ? "Yes" : "No"],
+          ...(can("inventory.view")
+            ? ([
+                ["Products in stock", int(stats.get(w.id)?.lines ?? 0)],
+                ["Stock value (avg. cost)", money(stats.get(w.id)?.value ?? 0)],
+              ] as [string, string][])
+            : []),
+        ],
+        extra: can("inventory.view") ? (
+          <Link href="/inventory/by-warehouse" className="text-[13px] font-medium text-accent hover:underline">
+            View stock in this warehouse
+          </Link>
+        ) : undefined,
+      })}
+    />
+  );
+}
+
+function expiryTone(iso: string | null, today: string | null): "danger" | "warning" | "neutral" {
+  if (!iso || !today) return "neutral";
+  if (iso < today) return "danger";
+  if (iso <= addDays(today, 30)) return "warning";
+  return "neutral";
+}
+
+export function VehiclesView() {
+  const vehicles = useVehicles();
+  const today = useToday();
+  return (
+    <MasterList<Vehicle>
+      title="Vehicles"
+      description="Distribution fleet, documents and current assignments."
+      icon={Car}
+      query={vehicles}
+      rows={vehicles.data ?? []}
+      statusOf={(v) => v.status}
+      searchText={(v) => `${v.code} ${v.registration_number} ${v.make ?? ""} ${v.model ?? ""} ${v.current_assignment?.driver_name ?? ""}`}
+      searchPlaceholder="Search registration, make, driver…"
+      initialSort={{ key: "reg", dir: "asc" }}
+      columns={[
+        { key: "reg", header: "Registration", sortValue: (v) => v.registration_number, cell: (v) => <span className="font-mono text-[12px]">{v.registration_number}</span> },
+        {
+          key: "type",
+          header: "Vehicle",
+          cell: (v) => (
+            <div>
+              <div className="font-medium">{[v.make, v.model].filter(Boolean).join(" ") || label(v.vehicle_type)}</div>
+              <div className="text-[12px] text-fg-muted">{label(v.vehicle_type)}</div>
+            </div>
+          ),
+        },
+        { key: "driver", header: "Driver", cell: (v) => v.current_assignment?.driver_name ?? <span className="text-fg-subtle">—</span>, hideBelow: "md" },
+        { key: "rep", header: "Sales rep", cell: (v) => v.current_assignment?.sales_representative?.name ?? <span className="text-fg-subtle">—</span>, hideBelow: "lg" },
+        {
+          key: "ins",
+          header: "Insurance expiry",
+          sortValue: (v) => v.insurance_expiry ?? "",
+          cell: (v) => (v.insurance_expiry ? <Badge tone={expiryTone(v.insurance_expiry, today)}>{date(v.insurance_expiry)}</Badge> : "—"),
+          hideBelow: "sm",
+        },
+        { key: "status", header: "Status", cell: (v) => <StatusBadge status={v.status} /> },
+      ]}
+      detailTitle={(v) => v.registration_number}
+      detailSubtitle={(v) => v.code}
+      detailBadges={(v) => <StatusBadge status={v.status} />}
+      detail={(v) => ({
+        items: [
+          ["Type", label(v.vehicle_type)],
+          ["Make / model", [v.make, v.model].filter(Boolean).join(" ") || "—"],
+          ["Year", v.manufacture_year ?? "—"],
+          ["Load capacity", v.load_capacity_kg ? `${qty(num(v.load_capacity_kg))} kg` : "—"],
+          ["Ownership", label(v.ownership) || "—"],
+          ["Revenue licence expiry", date(v.revenue_licence_expiry) || "—"],
+          ["Insurance expiry", date(v.insurance_expiry) || "—"],
+          ["Emission test expiry", date(v.emission_test_expiry) || "—"],
+          ["Odometer", v.current_odometer_km != null ? `${int(v.current_odometer_km)} km` : "—"],
+          ["Driver", v.current_assignment?.driver_name ?? "—"],
+          ["Sales rep", v.current_assignment?.sales_representative?.name ?? "—"],
+          ["Route", v.current_assignment?.sales_route?.name ?? "—"],
+          ["Vehicle stock location", v.warehouse?.name ?? "—"],
+        ],
+      })}
+    />
+  );
+}
+
+export function SalesRepsView() {
+  const reps = useReps();
+  const { can } = useSession();
+  const today = useToday();
+  const monthStart = today ? `${today.slice(0, 8)}01` : null;
+  const summary = useQuery(today && can("reports.sales.view") ? `${PATHS.reports}:sales-by-rep:${monthStart}:${today}` : null, async () => {
+    const res = await api.get<{ data: { rows: { group_key: string | null; group_label: string | null; invoice_count: number; gross_sales: string }[] } }>(
+      "reports/sales-summary",
+      { date_from: monthStart, date_to: today, group_by: "sales_representative" },
+    );
+    return res.data.rows;
+  });
+  const mtd = useMemo(() => new Map((summary.data ?? []).map((r) => [r.group_key ?? "", { count: r.invoice_count, total: num(r.gross_sales) }])), [summary.data]);
+  const all = reps.data ?? [];
+
+  return (
+    <MasterList<SalesRepresentative>
+      title="Sales Representatives"
+      description="Field sales team and month-to-date sales."
+      icon={UserCheck}
+      query={reps}
+      rows={all}
+      statusOf={(r) => r.status}
+      searchText={(r) => `${r.code} ${r.name} ${r.phone ?? ""}`}
+      searchPlaceholder="Search representatives…"
+      initialSort={{ key: "name", dir: "asc" }}
+      columns={[
+        { key: "code", header: "Code", sortValue: (r) => r.code, cell: (r) => <span className="font-mono text-[12px] text-fg-muted">{r.code}</span>, width: "90px" },
+        { key: "name", header: "Representative", sortValue: (r) => r.name, cell: (r) => <span className="font-medium">{r.name}</span> },
+        { key: "phone", header: "Phone", cell: (r) => <span className="tnum">{r.phone || "—"}</span>, hideBelow: "md" },
+        { key: "branch", header: "Branch", cell: (r) => r.branch?.name ?? "—", hideBelow: "lg" },
+        ...(can("reports.sales.view")
+          ? [
+              {
+                key: "mtd",
+                header: "Sales this month",
+                align: "right" as const,
+                sortValue: (r: SalesRepresentative) => mtd.get(r.code)?.total ?? 0,
+                cell: (r: SalesRepresentative) => amount(mtd.get(r.code)?.total ?? 0),
+              },
+            ]
+          : []),
+        { key: "status", header: "Status", cell: (r) => <StatusBadge status={r.status} /> },
+      ]}
+      detailTitle={(r) => r.name}
+      detailSubtitle={(r) => r.code}
+      detailBadges={(r) => <StatusBadge status={r.status} />}
+      detail={(r) => ({
+        items: [
+          ["Phone", r.phone || "—"],
+          ["Branch", r.branch?.name ?? "—"],
+          ["System user", r.user ? `${r.user.name} (${r.user.username})` : "Not linked"],
+          ["Joined", date(r.joined_on) || "—"],
+          ["Cash holding limit", r.cash_holding_limit ? money(num(r.cash_holding_limit)) : "—"],
+          ...(can("reports.sales.view")
+            ? ([
+                ["Invoices this month", int(mtd.get(r.code)?.count ?? 0)],
+                ["Sales this month", money(mtd.get(r.code)?.total ?? 0)],
+              ] as [string, string][])
+            : []),
+        ],
+      })}
+    />
+  );
+}

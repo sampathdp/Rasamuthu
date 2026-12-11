@@ -1,0 +1,306 @@
+"use client";
+
+import { Save } from "lucide-react";
+import { useState } from "react";
+import { Button } from "@/components/ui/button";
+import { Field, FormSection, Input, Select, Textarea, Toggle } from "@/components/ui/form";
+import { Dialog } from "@/components/ui/overlay";
+import { Notice } from "@/components/ui/states";
+import { useToast } from "@/components/ui/toast";
+import { ApiError, api, errorMessage } from "@/lib/api/client";
+import { invalidate } from "@/lib/api/query";
+import { PATHS, useCategories, usePriceLists, useTaxCategories, useUnits } from "@/lib/api/resources";
+import type { Product, ProductType } from "@/lib/api/types";
+import { useSession } from "@/lib/session";
+import { useToday } from "@/lib/use-today";
+
+export const PRODUCT_TYPES: { value: ProductType; label: string }[] = [
+  { value: "trading_good", label: "Trading good" },
+  { value: "finished_good", label: "Finished good" },
+  { value: "raw_material", label: "Raw material" },
+  { value: "packaging_material", label: "Packaging material" },
+  { value: "semi_finished", label: "Semi-finished" },
+  { value: "consumable", label: "Consumable" },
+  { value: "service", label: "Service" },
+];
+
+interface FormValues {
+  code: string;
+  name: string;
+  barcode: string;
+  category_id: string;
+  product_type: ProductType;
+  base_unit_id: string;
+  tax_category_id: string;
+  standard_cost: string;
+  reorder_level: string;
+  reorder_quantity: string;
+  is_sellable: boolean;
+  is_purchasable: boolean;
+  is_stock_tracked: boolean;
+  description: string;
+  selling_price: string;
+}
+
+function toValues(p: Product | null): FormValues {
+  return {
+    code: p?.code ?? "",
+    name: p?.name ?? "",
+    barcode: p?.barcode ?? "",
+    category_id: p?.category?.id ?? "",
+    product_type: p?.product_type ?? "trading_good",
+    base_unit_id: p?.base_unit?.id ?? "",
+    tax_category_id: p?.tax_category?.id ?? "",
+    standard_cost: p ? String(Number(p.standard_cost)) : "",
+    reorder_level: p ? String(Number(p.reorder_level)) : "0",
+    reorder_quantity: p ? String(Number(p.reorder_quantity)) : "0",
+    is_sellable: p?.is_sellable ?? true,
+    is_purchasable: p?.is_purchasable ?? true,
+    is_stock_tracked: p?.is_stock_tracked ?? true,
+    description: p?.description ?? "",
+    selling_price: "",
+  };
+}
+
+export function ProductFormDialog({
+  open,
+  product,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  product: Product | null;
+  onClose: () => void;
+  onSaved?: (p: Product) => void;
+}) {
+  return (
+    <Dialog
+      open={open}
+      onClose={onClose}
+      size="lg"
+      title={product ? "Edit product" : "Add product"}
+      description={product ? `${product.code} · ${product.name}` : "Create a product in the ERP item master."}
+    >
+      {open && <ProductForm key={product?.id ?? "new"} product={product} onClose={onClose} onSaved={onSaved} />}
+    </Dialog>
+  );
+}
+
+function ProductForm({ product, onClose, onSaved }: { product: Product | null; onClose: () => void; onSaved?: (p: Product) => void }) {
+  const toast = useToast();
+  const { can } = useSession();
+  const today = useToday();
+  const categories = useCategories();
+  const units = useUnits();
+  const taxCategories = useTaxCategories();
+  const priceLists = usePriceLists();
+  const [v, setV] = useState<FormValues>(() => toValues(product));
+  const [errors, setErrors] = useState<Partial<Record<keyof FormValues, string>>>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+
+  const defaultList = priceLists.data?.find((l) => l.is_default && l.is_active);
+  const canPrice = !product && can("pricing.manage") && Boolean(defaultList);
+
+  const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) => {
+    setV((prev) => ({ ...prev, [key]: value }));
+    if (errors[key]) setErrors((prev) => ({ ...prev, [key]: undefined }));
+  };
+
+  const validate = (): boolean => {
+    const e: Partial<Record<keyof FormValues, string>> = {};
+    if (!v.code.trim()) e.code = "Enter a product code.";
+    else if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(v.code.trim())) e.code = "Use letters, numbers and . _ / - only.";
+    if (!v.name.trim()) e.name = "Enter the product name.";
+    if (!v.category_id) e.category_id = "Select a category.";
+    if (!v.base_unit_id) e.base_unit_id = "Select the base unit.";
+    for (const key of ["standard_cost", "reorder_level", "reorder_quantity"] as const) {
+      if (v[key] !== "" && !(Number(v[key]) >= 0)) e[key] = "Enter 0 or more.";
+    }
+    if (canPrice && v.selling_price !== "") {
+      if (!(Number(v.selling_price) >= 0)) e.selling_price = "Enter 0 or more.";
+      else if (v.standard_cost !== "" && Number(v.selling_price) < Number(v.standard_cost)) e.selling_price = "The selling price is below the standard cost.";
+    }
+    setErrors(e);
+    return Object.keys(e).length === 0;
+  };
+
+  const submit = async () => {
+    setFormError(null);
+    if (!validate()) return;
+    setSaving(true);
+    const body = {
+      code: v.code.trim(),
+      name: v.name.trim(),
+      barcode: v.barcode.trim() || null,
+      category_id: v.category_id,
+      product_type: v.product_type,
+      base_unit_id: v.base_unit_id,
+      tax_category_id: v.tax_category_id || null,
+      standard_cost: v.standard_cost === "" ? "0" : Number(v.standard_cost).toFixed(2),
+      reorder_level: Number(v.reorder_level || 0).toFixed(2),
+      reorder_quantity: Number(v.reorder_quantity || 0).toFixed(2),
+      is_sellable: v.is_sellable,
+      is_purchasable: v.is_purchasable,
+      is_stock_tracked: v.product_type === "service" ? false : v.is_stock_tracked,
+      description: v.description.trim() || null,
+      ...(product ? {} : { units: [{ unit_id: v.base_unit_id, factor_to_base: "1", is_sales_unit: true, is_purchase_unit: true }] }),
+    };
+    try {
+      const saved = product
+        ? (await api.patch<{ data: Product }>(`${PATHS.products}/${product.id}`, body)).data
+        : (await api.post<{ data: Product }>(PATHS.products, body)).data;
+
+      if (canPrice && defaultList && today && v.selling_price !== "") {
+        try {
+          await api.post("pricing/prices", {
+            price_list_id: defaultList.id,
+            product_id: saved.id,
+            unit_id: v.base_unit_id,
+            price: Number(v.selling_price).toFixed(2),
+            effective_from: today,
+          });
+          invalidate("pricing/prices");
+        } catch (err) {
+          toast.warning("Product saved, price not saved", errorMessage(err));
+        }
+      }
+
+      invalidate(PATHS.products);
+      toast.success(product ? "Product updated" : "Product created", `${saved.code} · ${saved.name}`);
+      onSaved?.(saved);
+      onClose();
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "VALIDATION_FAILED") {
+        const mapped: Partial<Record<keyof FormValues, string>> = {};
+        for (const [key, message] of Object.entries(err.fieldErrors)) {
+          if (key.startsWith("units.")) mapped.base_unit_id ??= message;
+          else mapped[key as keyof FormValues] ??= message;
+        }
+        setErrors(mapped);
+        setFormError("Some fields need attention.");
+      } else {
+        setFormError(errorMessage(err));
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <form
+      noValidate
+      onSubmit={(e) => {
+        e.preventDefault();
+        void submit();
+      }}
+      className="space-y-6"
+    >
+      {formError && <Notice tone="danger">{formError}</Notice>}
+
+      <FormSection title="Identification">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <Field label="Product code" required error={errors.code}>
+            {(p) => <Input {...p} value={v.code} onChange={(e) => set("code", e.target.value)} maxLength={40} autoFocus={!product} />}
+          </Field>
+          <Field label="Product name" required error={errors.name} className="sm:col-span-2">
+            {(p) => <Input {...p} value={v.name} onChange={(e) => set("name", e.target.value)} maxLength={200} />}
+          </Field>
+          <Field label="Category" required error={errors.category_id}>
+            {(p) => (
+              <Select {...p} value={v.category_id} onChange={(e) => set("category_id", e.target.value)}>
+                <option value="">Select category…</option>
+                {categories.data?.filter((c) => c.is_active || c.id === v.category_id).map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field label="Product type" required error={errors.product_type}>
+            {(p) => (
+              <Select {...p} value={v.product_type} onChange={(e) => set("product_type", e.target.value as ProductType)}>
+                {PRODUCT_TYPES.map((t) => (
+                  <option key={t.value} value={t.value}>
+                    {t.label}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field label="Barcode" error={errors.barcode}>
+            {(p) => <Input {...p} value={v.barcode} onChange={(e) => set("barcode", e.target.value)} maxLength={60} />}
+          </Field>
+          <Field label="Base unit" required error={errors.base_unit_id} hint={product ? "The base unit cannot change once stock exists." : undefined}>
+            {(p) => (
+              <Select {...p} value={v.base_unit_id} onChange={(e) => set("base_unit_id", e.target.value)}>
+                <option value="">Select unit…</option>
+                {units.data?.filter((u) => u.is_active || u.id === v.base_unit_id).map((u) => (
+                  <option key={u.id} value={u.id}>
+                    {u.name} ({u.code})
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field label="Tax category" error={errors.tax_category_id} hint="Rates come from the approved tax configuration.">
+            {(p) => (
+              <Select {...p} value={v.tax_category_id} onChange={(e) => set("tax_category_id", e.target.value)}>
+                <option value="">Default</option>
+                {taxCategories.data?.filter((t) => t.is_active || t.id === v.tax_category_id).map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        </div>
+      </FormSection>
+
+      <FormSection title="Costing and stock">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <Field label="Standard cost (LKR)" error={errors.standard_cost}>
+            {(p) => <Input {...p} type="number" min={0} step="0.01" inputMode="decimal" value={v.standard_cost} onChange={(e) => set("standard_cost", e.target.value)} />}
+          </Field>
+          <Field label="Reorder level" error={errors.reorder_level}>
+            {(p) => <Input {...p} type="number" min={0} step="any" inputMode="decimal" value={v.reorder_level} onChange={(e) => set("reorder_level", e.target.value)} />}
+          </Field>
+          <Field label="Reorder quantity" error={errors.reorder_quantity}>
+            {(p) => <Input {...p} type="number" min={0} step="any" inputMode="decimal" value={v.reorder_quantity} onChange={(e) => set("reorder_quantity", e.target.value)} />}
+          </Field>
+          {canPrice && (
+            <Field label={`Selling price (${defaultList?.name ?? "default list"})`} error={errors.selling_price} hint="Optional. Effective from today.">
+              {(p) => <Input {...p} type="number" min={0} step="0.01" inputMode="decimal" value={v.selling_price} onChange={(e) => set("selling_price", e.target.value)} />}
+            </Field>
+          )}
+        </div>
+        <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+          <Toggle checked={v.is_sellable} onChange={(c) => set("is_sellable", c)} label="Sellable" description="Can appear on invoices." />
+          <Toggle checked={v.is_purchasable} onChange={(c) => set("is_purchasable", c)} label="Purchasable" description="Can be received on GRNs." />
+          <Toggle
+            checked={v.product_type !== "service" && v.is_stock_tracked}
+            onChange={(c) => set("is_stock_tracked", c)}
+            label="Stock tracked"
+            description="Keeps quantities per warehouse."
+            disabled={v.product_type === "service"}
+          />
+        </div>
+      </FormSection>
+
+      <Field label="Description" error={errors.description}>
+        {(p) => <Textarea {...p} rows={3} value={v.description} onChange={(e) => set("description", e.target.value)} maxLength={2000} />}
+      </Field>
+
+      <div className="sticky -bottom-5 -mx-5 flex justify-end gap-2 border-t border-border bg-surface px-5 py-3">
+        <Button onClick={onClose} disabled={saving}>
+          Cancel
+        </Button>
+        <Button type="submit" variant="primary" icon={Save} loading={saving}>
+          {product ? "Save changes" : "Create product"}
+        </Button>
+      </div>
+    </form>
+  );
+}

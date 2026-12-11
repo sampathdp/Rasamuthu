@@ -1,0 +1,583 @@
+"use client";
+
+import { AlertTriangle, ArrowLeft, CreditCard, Plus, Save, Send, ShieldAlert, Trash2 } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Meter } from "@/components/charts/charts";
+import { TotalsTable } from "@/components/erp/document";
+import { ProductPicker } from "@/components/erp/product-picker";
+import { Badge } from "@/components/ui/badge";
+import { Button, IconButton } from "@/components/ui/button";
+import { Card, CardBody, CardHeader } from "@/components/ui/card";
+import { DateInput, Field, NumberInput, Select, Textarea } from "@/components/ui/form";
+import { ConfirmDialog } from "@/components/ui/overlay";
+import { PageHeader } from "@/components/ui/page";
+import { Notice } from "@/components/ui/states";
+import { useToast } from "@/components/ui/toast";
+import { ApiError, api, errorMessage } from "@/lib/api/client";
+import { invalidate, useQuery } from "@/lib/api/query";
+import { PATHS, byId, stockIndex, useBalances, useCustomers, useProducts, useReps, useWarehouses } from "@/lib/api/resources";
+import type { CreditCheck, PriceLookup, SalesInvoice } from "@/lib/api/types";
+import { cn } from "@/lib/cn";
+import { amount, money, num, qty } from "@/lib/format";
+import { useSession } from "@/lib/session";
+import { useToday } from "@/lib/use-today";
+
+type SaleType = "cash" | "credit";
+
+interface Line {
+  key: string;
+  productId: string;
+  qty: number;
+  discountPct: number;
+}
+
+interface Draft {
+  date: string;
+  customerId: string;
+  warehouseId: string;
+  repId: string;
+  saleType: SaleType | "";
+  notes: string;
+  lines: Line[];
+}
+
+type Errors = Record<string, string>;
+
+let lineSeq = 0;
+const newLine = (): Line => ({ key: `l${++lineSeq}`, productId: "", qty: NaN, discountPct: 0 });
+const decimal = (n: number, places: number) => String(Number(n.toFixed(places)));
+
+/** Price lookups are cached per product, customer and date for the life of the page. */
+const lookupCache = new Map<string, Promise<PriceLookup | null>>();
+function lookupPrice(productId: string, customerId: string, date: string): Promise<PriceLookup | null> {
+  const k = `${productId}:${customerId}:${date}`;
+  let hit = lookupCache.get(k);
+  if (!hit) {
+    hit = api
+      .get<{ data: PriceLookup }>("pricing/price-lookup", { product_id: productId, customer_id: customerId || undefined, date })
+      .then((r) => r.data)
+      .catch(() => null);
+    lookupCache.set(k, hit);
+  }
+  return hit;
+}
+
+function validate(v: Draft): Errors {
+  const e: Errors = {};
+  if (!v.customerId) e.customerId = "Select the customer.";
+  if (!v.warehouseId) e.warehouseId = "Select the dispatch warehouse.";
+  if (!v.date) e.date = "Enter the invoice date.";
+  if (!v.saleType) e.saleType = "Choose cash or credit.";
+  if (!v.lines.some((l) => l.productId)) e.lines = "Add at least one product.";
+  v.lines.forEach((l, i) => {
+    if (!l.productId) return;
+    if (!(l.qty > 0)) e[`line.${i}.qty`] = "Enter a quantity above zero.";
+    if (!(l.discountPct >= 0 && l.discountPct <= 100)) e[`line.${i}.discountPct`] = "Between 0 and 100.";
+  });
+  return e;
+}
+
+function mapServerErrors(fields: Record<string, string>, v: Draft): Errors {
+  const filled = v.lines.map((l, i) => (l.productId ? i : -1)).filter((i) => i >= 0);
+  const top: Record<string, string> = {
+    customer_id: "customerId",
+    warehouse_id: "warehouseId",
+    branch_id: "warehouseId",
+    invoice_date: "date",
+    sale_type: "saleType",
+    sales_representative_id: "repId",
+    notes: "notes",
+    items: "lines",
+  };
+  const item: Record<string, string> = { product_id: "productId", unit_id: "productId", quantity: "qty", discount_percent: "discountPct" };
+  const out: Errors = {};
+  for (const [field, message] of Object.entries(fields)) {
+    if (top[field]) out[top[field]] = message;
+    const m = /^items\.(\d+)\.(\w+)$/.exec(field);
+    if (m) out[`line.${filled[Number(m[1])] ?? 0}.${item[m[2]] ?? "productId"}`] = message;
+  }
+  return out;
+}
+
+export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCustomerId?: string; onExit: () => void; onSaved: (i: SalesInvoice) => void }) {
+  const toast = useToast();
+  const today = useToday();
+  const { can } = useSession();
+  const customersQuery = useCustomers();
+  const productsQuery = useProducts();
+  const warehousesQuery = useWarehouses();
+  const repsQuery = useReps();
+  const balances = useBalances(can("inventory.view"));
+
+  const [v, setV] = useState<Draft>({ date: "", customerId: presetCustomerId ?? "", warehouseId: "", repId: "", saleType: "", notes: "", lines: [newLine()] });
+  const [errors, setErrors] = useState<Errors>({});
+  const [submitted, setSubmitted] = useState(false);
+  const [confirmPost, setConfirmPost] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
+  const [busy, setBusy] = useState(false);
+
+  const customers = useMemo(() => byId(customersQuery.data), [customersQuery.data]);
+  const products = useMemo(() => byId(productsQuery.data), [productsQuery.data]);
+  const sellable = useMemo(() => (productsQuery.data ?? []).filter((p) => p.status === "active" && p.is_sellable), [productsQuery.data]);
+  const warehouses = useMemo(() => (warehousesQuery.data ?? []).filter((w) => w.is_active && w.is_sellable_stock), [warehousesQuery.data]);
+
+  // Defaults that depend on loaded data are derived, not copied into state, until the user changes them.
+  const customer = customers.get(v.customerId);
+  const creditAllowed = customer?.credit.is_credit_allowed ?? false;
+  const invoiceDate = v.date || today || "";
+  const warehouseId = v.warehouseId || warehouses[0]?.id || "";
+  const warehouse = warehouses.find((w) => w.id === warehouseId);
+  const saleType: SaleType = v.saleType || (creditAllowed ? "credit" : "cash");
+  const repId = v.repId === "" ? (customer?.sales_representative?.id ?? "") : v.repId === "none" ? "" : v.repId;
+  const current = (): Draft => ({ ...v, date: invoiceDate, warehouseId, saleType, repId });
+
+  const stock = useMemo(() => stockIndex(balances.data, warehouseId), [balances.data, warehouseId]);
+  const filled = v.lines.filter((l) => l.productId);
+  const productIds = [...new Set(filled.map((l) => l.productId))].sort();
+
+  const prices = useQuery<Map<string, PriceLookup | null>>(
+    can("pricing.view") && invoiceDate && productIds.length ? `pricing/price-lookup:${v.customerId}:${invoiceDate}:${productIds.join(",")}` : null,
+    async () => new Map(await Promise.all(productIds.map(async (id) => [id, await lookupPrice(id, v.customerId, invoiceDate)] as const))),
+  );
+  const priceOf = (productId: string): number | null => {
+    const p = prices.data?.get(productId);
+    return p?.found && p.price ? num(p.price.price) : null;
+  };
+
+  const estimate = filled.reduce(
+    (acc, l) => {
+      const price = priceOf(l.productId);
+      if (price == null || !(l.qty > 0)) return acc;
+      const gross = price * l.qty;
+      const discount = (gross * (l.discountPct || 0)) / 100;
+      return { gross: acc.gross + gross, discount: acc.discount + discount };
+    },
+    { gross: 0, discount: 0 },
+  );
+  const estimatedNet = estimate.gross - estimate.discount;
+  const unpriced = filled.filter((l) => priceOf(l.productId) == null).length;
+
+  const credit = useQuery<CreditCheck>(
+    customer && saleType === "credit" ? `commercial/credit-check:${customer.id}:${estimatedNet.toFixed(2)}` : null,
+    async () => (await api.get<{ data: CreditCheck }>(`commercial/customers/${customer!.id}/credit-check`, { amount: estimatedNet.toFixed(2) })).data,
+  );
+
+  const update = (next: Draft) => {
+    setV(next);
+    setDirty(true);
+    if (submitted) setErrors(validate({ ...next, date: next.date || invoiceDate, warehouseId: next.warehouseId || warehouseId, saleType: next.saleType || saleType }));
+  };
+  const set = <K extends keyof Draft>(k: K, val: Draft[K]) => update({ ...v, [k]: val });
+  const setLine = (i: number, patch: Partial<Line>) => update({ ...v, lines: v.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
+  const changeCustomer = (id: string) => update({ ...v, customerId: id, repId: "", saleType: "" });
+
+  const save = async (post: boolean) => {
+    const draft = current();
+    const branchId = warehouse?.branch?.id;
+    if (!branchId) {
+      toast.error("Invoice not saved", "The selected warehouse has no branch.");
+      return;
+    }
+    const body = {
+      branch_id: branchId,
+      customer_id: draft.customerId,
+      warehouse_id: draft.warehouseId,
+      sale_type: draft.saleType,
+      invoice_date: draft.date,
+      sales_representative_id: draft.repId || null,
+      notes: draft.notes.trim() || null,
+      post,
+      items: draft.lines
+        .filter((l) => l.productId)
+        .map((l) => ({
+          product_id: l.productId,
+          unit_id: products.get(l.productId)?.base_unit?.id,
+          quantity: decimal(l.qty, 4),
+          discount_percent: l.discountPct ? decimal(l.discountPct, 4) : null,
+        })),
+    };
+    setBusy(true);
+    try {
+      const saved = (await api.post<{ data: SalesInvoice }>(PATHS.invoices, body)).data;
+      setDirty(false);
+      invalidate(PATHS.invoices, PATHS.reports, ...(post ? [PATHS.balances, PATHS.movements] : []));
+      if (post) toast.success("Invoice posted", `${saved.invoice_number}: ${money(num(saved.grand_total))}`);
+      else toast.success("Invoice saved as draft", `${saved.invoice_number}: ${money(num(saved.grand_total))}`);
+      onSaved(saved);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === "VALIDATION_FAILED") setErrors(mapServerErrors(err.fieldErrors, draft));
+      toast.error(post ? "Invoice not posted" : "Invoice not saved", errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const check = (then: () => void) => {
+    setSubmitted(true);
+    const e = validate(current());
+    setErrors(e);
+    if (Object.keys(e).length) {
+      toast.error("Check the invoice", "Complete the highlighted fields.");
+      return;
+    }
+    then();
+  };
+
+  const exit = () => (dirty ? setConfirmLeave(true) : onExit());
+  const errCount = Object.keys(errors).length;
+  const activeCustomers = (customersQuery.data ?? []).filter((c) => c.status === "active" || c.id === v.customerId);
+  const overLimit = saleType === "credit" && credit.data?.decision === "requires_override";
+  const creditBlocked = saleType === "credit" && credit.data?.decision === "not_allowed";
+
+  return (
+    <>
+      <PageHeader
+        crumbs={[{ label: "Sales" }, { label: "Sales Invoices", href: "/sales/invoices" }, { label: "New invoice" }]}
+        title="New sales invoice"
+        description="Prices, discounts limits and taxes are applied by the server from the customer's price list and the tax configuration. Posting deducts stock."
+        actions={
+          <Button icon={ArrowLeft} variant="ghost" onClick={exit}>
+            Back
+          </Button>
+        }
+      />
+
+      {submitted && errCount > 0 && (
+        <Notice tone="danger" icon={AlertTriangle} title="Some details need attention" className="mb-4">
+          {errors.lines ?? "Fix the highlighted fields below, then save or post again."}
+        </Notice>
+      )}
+
+      <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_360px]">
+        <div className="min-w-0 space-y-4">
+          <Card>
+            <CardHeader title="Invoice details" />
+            <CardBody className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Field label="Customer" required error={errors.customerId} className="sm:col-span-2">
+                {(p) => (
+                  <Select {...p} value={v.customerId} onChange={(e) => changeCustomer(e.target.value)}>
+                    <option value="">Select customer…</option>
+                    {activeCustomers.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name} ({c.code})
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+              <Field label="Dispatch warehouse" required error={errors.warehouseId}>
+                {(p) => (
+                  <Select {...p} value={warehouseId} onChange={(e) => set("warehouseId", e.target.value)}>
+                    <option value="">Select warehouse…</option>
+                    {warehouses.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.name}
+                      </option>
+                    ))}
+                  </Select>
+                )}
+              </Field>
+              <Field label="Invoice date" required error={errors.date}>
+                {(p) => <DateInput {...p} value={invoiceDate} max={today ?? undefined} onChange={(e) => set("date", e.target.value)} />}
+              </Field>
+              <Field label="Sales representative" error={errors.repId} hint="Defaults to the customer's assigned representative">
+                {(p) => (
+                  <Select {...p} value={repId || "none"} onChange={(e) => set("repId", e.target.value)}>
+                    <option value="none">None</option>
+                    {(repsQuery.data ?? [])
+                      .filter((r) => r.status === "active" || r.id === repId)
+                      .map((r) => (
+                        <option key={r.id} value={r.id}>
+                          {r.name}
+                        </option>
+                      ))}
+                  </Select>
+                )}
+              </Field>
+              <Field label="Sale type" required error={errors.saleType}>
+                {() => (
+                  <div role="radiogroup" aria-label="Sale type" className="grid h-9 grid-cols-2 rounded-lg border border-border-strong bg-surface-2 p-0.5">
+                    {(["cash", "credit"] as SaleType[]).map((t) => {
+                      const disabled = t === "credit" && !!customer && !creditAllowed;
+                      return (
+                        <button
+                          key={t}
+                          type="button"
+                          role="radio"
+                          aria-checked={saleType === t}
+                          disabled={disabled}
+                          title={disabled ? "This customer is not allowed credit" : undefined}
+                          onClick={() => set("saleType", t)}
+                          className={cn(
+                            "rounded-md text-[13px] font-medium capitalize transition-colors disabled:opacity-40",
+                            saleType === t ? "bg-surface text-fg shadow-sm" : "text-fg-muted hover:text-fg",
+                          )}
+                        >
+                          {t}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </Field>
+            </CardBody>
+          </Card>
+
+          <Card>
+            <CardHeader
+              title="Items"
+              description={customer ? `Price list: ${customer.price_list?.name ?? "default"}` : "Select a customer to apply their price list"}
+              actions={
+                <Button size="sm" icon={Plus} onClick={() => update({ ...v, lines: [...v.lines, newLine()] })}>
+                  Add line
+                </Button>
+              }
+            />
+            <div className="relative overflow-x-auto">
+              <table className="w-full min-w-[760px] text-[13px]">
+                <thead>
+                  <tr className="border-b border-border bg-surface-2/70 text-left text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">
+                    <th className="w-8 px-3 py-2">#</th>
+                    <th className="px-3 py-2">Product</th>
+                    <th className="w-24 px-3 py-2 text-right">Qty</th>
+                    <th className="w-28 px-3 py-2 text-right">Unit price</th>
+                    <th className="w-24 px-3 py-2 text-right">Disc. %</th>
+                    <th className="w-32 px-3 py-2 text-right">Amount</th>
+                    <th className="w-10 px-2 py-2">
+                      <span className="sr-only">Remove</span>
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {v.lines.map((l, i) => {
+                    const p = products.get(l.productId);
+                    const price = l.productId ? priceOf(l.productId) : null;
+                    const lookup = prices.data?.get(l.productId);
+                    const onHand = p ? (stock.get(p.id) ?? 0) : 0;
+                    const short = !!p && p.is_stock_tracked && !!balances.data && l.qty > onHand;
+                    const gross = price != null && l.qty > 0 ? price * l.qty : 0;
+                    const lineNet = gross - (gross * (l.discountPct || 0)) / 100;
+                    const qtyErr = errors[`line.${i}.qty`] ?? (short ? `Only ${qty(onHand)} available here.` : undefined);
+                    return (
+                      <tr key={l.key} className="border-b border-border align-top last:border-0">
+                        <td className="px-3 py-3 text-fg-subtle tnum">{i + 1}</td>
+                        <td className="px-3 py-2">
+                          <ProductPicker
+                            products={sellable}
+                            value={l.productId}
+                            usedIds={new Set(v.lines.map((x) => x.productId).filter(Boolean))}
+                            invalid={!!errors[`line.${i}.productId`]}
+                            stockFor={balances.data ? (pp) => stock.get(pp.id) ?? 0 : undefined}
+                            onChange={(pid) => setLine(i, { productId: pid })}
+                          />
+                          {errors[`line.${i}.productId`] && <p className="mt-1 text-[12px] text-danger">{errors[`line.${i}.productId`]}</p>}
+                          {p && balances.data && (
+                            <p className="mt-0.5 text-[11px] text-fg-subtle">
+                              Available {qty(onHand)} {p.base_unit?.code}
+                            </p>
+                          )}
+                        </td>
+                        <td className="px-3 py-2">
+                          <NumberInput
+                            aria-label={`Quantity for line ${i + 1}`}
+                            value={l.qty}
+                            onValueChange={(n) => setLine(i, { qty: n })}
+                            invalid={!!qtyErr}
+                            step={1}
+                            min={0}
+                          />
+                          {qtyErr && <p className={cn("mt-1 text-[12px]", errors[`line.${i}.qty`] ? "text-danger" : "text-warning")}>{qtyErr}</p>}
+                        </td>
+                        <td className="px-3 py-3 text-right tnum">
+                          {price != null ? (
+                            amount(price)
+                          ) : l.productId && lookup === null ? (
+                            <span className="text-fg-subtle">—</span>
+                          ) : l.productId && lookup && !lookup.found ? (
+                            <span className="text-[12px] text-danger" title={lookup.explanation}>
+                              No price
+                            </span>
+                          ) : (
+                            <span className="text-fg-subtle">—</span>
+                          )}
+                        </td>
+                        <td className="px-3 py-2">
+                          <NumberInput
+                            aria-label={`Discount percent for line ${i + 1}`}
+                            value={l.discountPct}
+                            onValueChange={(n) => setLine(i, { discountPct: Number.isFinite(n) ? n : 0 })}
+                            invalid={!!errors[`line.${i}.discountPct`]}
+                            min={0}
+                            max={100}
+                            step={0.5}
+                          />
+                          {errors[`line.${i}.discountPct`] && <p className="mt-1 text-[12px] text-danger">{errors[`line.${i}.discountPct`]}</p>}
+                        </td>
+                        <td className="px-3 py-3 text-right font-medium tnum">{price != null ? amount(lineNet) : <span className="text-fg-subtle">—</span>}</td>
+                        <td className="px-2 py-2">
+                          <IconButton
+                            icon={Trash2}
+                            label={`Remove line ${i + 1}`}
+                            size="sm"
+                            disabled={v.lines.length === 1}
+                            onClick={() => update({ ...v, lines: v.lines.filter((_, j) => j !== i) })}
+                            className="hover:text-danger"
+                          />
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+            <div className="border-t border-border p-3">
+              <Button size="sm" variant="ghost" icon={Plus} onClick={() => update({ ...v, lines: [...v.lines, newLine()] })}>
+                Add another product
+              </Button>
+            </div>
+          </Card>
+
+          <Card>
+            <CardHeader title="Notes" />
+            <CardBody>
+              <Textarea
+                aria-label="Invoice notes"
+                value={v.notes}
+                maxLength={1000}
+                onChange={(e) => set("notes", e.target.value)}
+                placeholder="Delivery instructions, PO number…"
+              />
+            </CardBody>
+          </Card>
+        </div>
+
+        <div className="space-y-4 xl:sticky xl:top-20 xl:self-start">
+          {customer && (
+            <Card>
+              <CardHeader
+                title="Customer credit"
+                description={creditAllowed ? `${customer.credit.credit_days} days credit` : "Cash only"}
+                actions={customer.category?.name ? <Badge>{customer.category.name}</Badge> : undefined}
+              />
+              <CardBody className="space-y-3">
+                {!creditAllowed ? (
+                  <p className="text-[13px] text-fg-muted">This customer is not allowed credit sales.</p>
+                ) : saleType === "cash" ? (
+                  <p className="text-[13px] text-fg-muted">Credit limit {money(num(customer.credit.credit_limit))}. Switch to credit to check the available balance.</p>
+                ) : credit.data ? (
+                  <>
+                    <dl className="space-y-1.5 text-[13px]">
+                      <div className="flex justify-between">
+                        <dt className="text-fg-muted">Credit limit</dt>
+                        <dd className="tnum">{money(num(credit.data.credit_limit))}</dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt className="text-fg-muted">Current outstanding</dt>
+                        <dd className="tnum">{money(num(credit.data.outstanding_balance))}</dd>
+                      </div>
+                      <div className="flex justify-between">
+                        <dt className="text-fg-muted">Available before invoice</dt>
+                        <dd className="tnum">{money(num(credit.data.available_credit))}</dd>
+                      </div>
+                      <div className="flex justify-between border-t border-border pt-1.5 font-medium">
+                        <dt>Exposure after this invoice</dt>
+                        <dd className={cn("tnum", overLimit && "text-danger")}>{money(num(credit.data.exposure))}</dd>
+                      </div>
+                    </dl>
+                    <Meter
+                      value={num(credit.data.exposure)}
+                      max={Math.max(num(credit.data.credit_limit), 1)}
+                      tone={overLimit ? "danger" : num(credit.data.exposure) / Math.max(1, num(credit.data.credit_limit)) > 0.8 ? "warning" : "accent"}
+                      label="Credit limit used"
+                    />
+                    {overLimit && (
+                      <Notice tone="danger" icon={ShieldAlert} title="Credit limit exceeded">
+                        {credit.data.can_override
+                          ? "You can post with your credit override permission; the override is audited."
+                          : "Posting will be refused. Collect payment, reduce the invoice or switch to cash."}
+                      </Notice>
+                    )}
+                    {credit.data.warnings.map((w) => (
+                      <Notice key={w.code} tone="warning" icon={CreditCard} title="Credit settings">
+                        {w.message}
+                      </Notice>
+                    ))}
+                    <p className="text-[11px] text-fg-subtle">Checked against the pre-tax estimate; the server checks the final total on posting.</p>
+                  </>
+                ) : credit.error ? (
+                  <p className="text-[13px] text-danger">{errorMessage(credit.error)}</p>
+                ) : (
+                  <p className="text-[13px] text-fg-muted">Checking credit…</p>
+                )}
+              </CardBody>
+            </Card>
+          )}
+
+          <Card>
+            <CardHeader title="Estimate" />
+            <CardBody>
+              <TotalsTable
+                rows={[
+                  { label: "Gross", value: estimate.gross },
+                  { label: "Discount", value: estimate.discount, negative: true },
+                  { label: "Net before tax", value: estimatedNet, strong: true },
+                ]}
+              />
+              <p className="mt-3 text-[12px] text-fg-subtle">
+                Tax and the final total are calculated by the server when the invoice is saved.
+                {unpriced > 0 ? ` ${unpriced} line${unpriced === 1 ? " has" : "s have"} no price preview.` : ""}
+              </p>
+              <div className="mt-4 flex flex-col gap-2">
+                {can("sales.invoices.post") && (
+                  <Button variant="primary" icon={Send} loading={busy} disabled={creditBlocked} onClick={() => check(() => setConfirmPost(true))}>
+                    Save and post invoice
+                  </Button>
+                )}
+                <Button icon={Save} loading={busy} onClick={() => check(() => void save(false))}>
+                  Save as draft
+                </Button>
+                <Button variant="ghost" onClick={exit} disabled={busy}>
+                  Cancel
+                </Button>
+              </div>
+            </CardBody>
+          </Card>
+        </div>
+      </div>
+
+      <ConfirmDialog
+        open={confirmPost}
+        onCancel={() => setConfirmPost(false)}
+        onConfirm={() => {
+          setConfirmPost(false);
+          void save(true);
+        }}
+        tone={overLimit ? "danger" : "primary"}
+        title={overLimit ? "Post over the credit limit?" : "Post this invoice?"}
+        confirmLabel={overLimit ? "Post with override" : "Post invoice"}
+        message={
+          <>
+            <p>
+              {saleType === "credit" ? "Credit" : "Cash"} invoice for <strong className="text-fg">{customer?.name}</strong>, about{" "}
+              <strong className="text-fg">{money(estimatedNet)}</strong> before tax. Stock will be deducted from {warehouse?.name}.
+            </p>
+            <p className="mt-2">Posted invoices cannot be edited; they can only be reversed.</p>
+          </>
+        }
+      />
+      <ConfirmDialog
+        open={confirmLeave}
+        onCancel={() => setConfirmLeave(false)}
+        onConfirm={() => {
+          setConfirmLeave(false);
+          onExit();
+        }}
+        tone="danger"
+        title="Discard unsaved changes?"
+        confirmLabel="Discard changes"
+        message="Your changes to this invoice have not been saved."
+      />
+    </>
+  );
+}

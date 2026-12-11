@@ -1,0 +1,378 @@
+/*
+ * Shapes returned by the Wellawaya ERP Laravel API (/api/v1). Money and quantities are
+ * strings with a fixed scale; convert with toNumber() only for display and arithmetic hints.
+ * Identifiers are public ULIDs.
+ */
+
+export type Ulid = string;
+export type DateString = string; // YYYY-MM-DD (Asia/Colombo business date)
+export type Timestamp = string; // ISO-8601 UTC
+
+export interface Ref {
+  id: Ulid;
+  code: string | null;
+  name: string | null;
+}
+
+export interface Paginated<T> {
+  data: T[];
+  meta: { current_page: number; per_page: number; total: number; last_page: number };
+}
+
+export interface User {
+  id: Ulid;
+  name: string;
+  username: string;
+  email: string | null;
+  phone: string | null;
+  status: string;
+  must_change_password: boolean;
+  last_login_at: Timestamp | null;
+  roles?: { code: string; name: string }[];
+}
+
+export interface Lookup {
+  id: Ulid;
+  code: string;
+  name: string;
+  is_active: boolean;
+  [extra: string]: unknown;
+}
+
+export interface Branch {
+  id: Ulid;
+  code: string;
+  name: string;
+  is_active: boolean;
+  is_head_office?: boolean;
+  [extra: string]: unknown;
+}
+
+export type MasterStatus = "active" | "inactive";
+
+export interface Contact {
+  name: string;
+  designation: string | null;
+  phone: string | null;
+  mobile: string | null;
+  email: string | null;
+  is_primary: boolean;
+}
+
+export interface Address {
+  address_type: "billing" | "delivery";
+  line1: string;
+  line2: string | null;
+  city: string | null;
+  district: string | null;
+  province: string | null;
+  postal_code: string | null;
+  is_default: boolean;
+}
+
+export interface Customer {
+  id: Ulid;
+  code: string;
+  name: string;
+  business_name: string | null;
+  status: MasterStatus;
+  branch?: Ref | null;
+  category?: Ref | null;
+  sales_route?: Ref | null;
+  sales_representative?: Ref | null;
+  price_list?: Ref | null;
+  tax_category?: Ref | null;
+  business_registration_number: string | null;
+  vat_registration_number: string | null;
+  nic_number: string | null;
+  phone: string | null;
+  email: string | null;
+  credit: {
+    is_credit_allowed: boolean;
+    credit_limit: string;
+    credit_days: number;
+    payment_term?: Ref | null;
+  };
+  notes: string | null;
+  contacts?: Contact[];
+  addresses?: Address[];
+  created_at: Timestamp | null;
+  updated_at: Timestamp | null;
+}
+
+export type ProductType =
+  | "raw_material"
+  | "packaging_material"
+  | "semi_finished"
+  | "finished_good"
+  | "trading_good"
+  | "consumable"
+  | "service";
+
+export interface Product {
+  id: Ulid;
+  code: string;
+  barcode: string | null;
+  name: string;
+  short_name: string | null;
+  description: string | null;
+  product_type: ProductType;
+  category?: Ref | null;
+  base_unit?: Ref | null;
+  sales_unit?: Ref | null;
+  purchase_unit?: Ref | null;
+  tax_category?: Ref | null;
+  is_stock_tracked: boolean;
+  is_batch_tracked: boolean;
+  is_sellable: boolean;
+  is_purchasable: boolean;
+  is_manufactured: boolean;
+  reorder_level: string;
+  reorder_quantity: string;
+  standard_cost: string;
+  status: MasterStatus;
+  created_at: Timestamp | null;
+  updated_at: Timestamp | null;
+}
+
+export interface ProductCategory {
+  id: Ulid;
+  code: string;
+  name: string;
+  description: string | null;
+  parent?: Ref | null;
+  is_active: boolean;
+}
+
+export interface UnitOfMeasure {
+  id: Ulid;
+  code: string;
+  name: string;
+  decimal_places: number;
+  is_active: boolean;
+}
+
+export interface Supplier {
+  id: Ulid;
+  code: string;
+  name: string;
+  business_name: string | null;
+  status: MasterStatus;
+  payment_term?: Ref | null;
+  tax_category?: Ref | null;
+  business_registration_number: string | null;
+  vat_registration_number: string | null;
+  credit_days: number;
+  phone: string | null;
+  email: string | null;
+  notes: string | null;
+  contacts?: Contact[];
+  addresses?: Address[];
+}
+
+export interface Warehouse {
+  id: Ulid;
+  code: string;
+  name: string;
+  warehouse_type: string;
+  branch?: Ref | null;
+  vehicle?: { id: Ulid; code: string; registration_number: string } | null;
+  allow_negative_stock: boolean;
+  is_sellable_stock: boolean;
+  address: string | null;
+  is_active: boolean;
+}
+
+export interface Vehicle {
+  id: Ulid;
+  code: string;
+  registration_number: string;
+  vehicle_type: string;
+  make: string | null;
+  model: string | null;
+  manufacture_year: number | null;
+  load_capacity_kg: string | null;
+  ownership: string | null;
+  revenue_licence_expiry: DateString | null;
+  insurance_expiry: DateString | null;
+  emission_test_expiry: DateString | null;
+  current_odometer_km: number | null;
+  status: string;
+  branch?: Ref | null;
+  warehouse?: Ref | null;
+  current_assignment?: {
+    sales_representative?: Ref | null;
+    sales_route?: Ref | null;
+    driver_name: string | null;
+    assigned_from: DateString;
+  } | null;
+}
+
+export interface SalesRepresentative {
+  id: Ulid;
+  code: string;
+  name: string;
+  status: MasterStatus;
+  branch?: Ref | null;
+  user?: { id: Ulid; username: string; name: string } | null;
+  nic_number: string | null;
+  phone: string | null;
+  joined_on: DateString | null;
+  cash_holding_limit: string | null;
+}
+
+export interface StockBalance {
+  product_id: Ulid;
+  product_code: string;
+  product_name: string;
+  warehouse_id: Ulid;
+  warehouse_code: string;
+  warehouse_name: string;
+  unit: string;
+  quantity: string;
+  average_unit_cost: string;
+  total_value: string;
+  updated_at: string;
+}
+
+export interface StockMovement {
+  id: Ulid;
+  movement_date: DateString;
+  movement_type: string;
+  product_id: Ulid;
+  product_code: string;
+  product_name: string;
+  warehouse_id: Ulid;
+  warehouse_code: string;
+  quantity: string;
+  unit_cost: string;
+  total_cost: string;
+  bucket_quantity_after: string;
+  valuation_quantity_after: string;
+  source_type: string;
+  source_reference: string | null;
+  created_at: string;
+}
+
+export type DocumentStatus = "draft" | "posted" | "cancelled" | "reversed";
+
+export interface GoodsReceivedNote {
+  id: Ulid;
+  grn_number: string;
+  received_date: DateString;
+  status: DocumentStatus;
+  supplier?: Ref | null;
+  warehouse?: Ref | null;
+  supplier_delivery_reference: string | null;
+  total_cost: string;
+  notes: string | null;
+  posted_at: Timestamp | null;
+  created_at: Timestamp | null;
+  /** Present on list responses. */
+  line_count?: number;
+  items?: {
+    line_number: number;
+    product: Ref;
+    unit: Ref;
+    quantity: string;
+    base_quantity: string;
+    unit_cost: string;
+    total_cost: string;
+  }[];
+}
+
+export interface SalesInvoice {
+  id: Ulid;
+  invoice_number: string;
+  sale_type: "cash" | "credit";
+  status: DocumentStatus;
+  payment_status: "unpaid" | "partial" | "paid";
+  origin: string;
+  invoice_date: DateString;
+  due_date: DateString;
+  customer?: { id: Ulid; code: string; name: string };
+  sales_representative?: { id: Ulid; code: string; name: string } | null;
+  warehouse?: { id: Ulid; code: string; name: string };
+  notes: string | null;
+  prices_include_tax: boolean;
+  gross_total: string;
+  discount_total: string;
+  net_total: string;
+  tax_total: string;
+  grand_total: string;
+  amount_paid: string;
+  amount_credited: string;
+  balance_due: string;
+  posted_at: Timestamp | null;
+  items?: {
+    line_number: number;
+    product_id: Ulid | null;
+    product_code: string | null;
+    product_name: string | null;
+    quantity: string;
+    unit_price: string;
+    gross_amount: string;
+    discount_amount: string;
+    net_amount: string;
+    tax_amount: string;
+    line_total: string;
+    is_free_issue: boolean;
+  }[];
+}
+
+export interface CreditCheck {
+  customer: Ref;
+  is_credit_allowed: boolean;
+  credit_limit: string;
+  credit_days: number;
+  outstanding_balance: string;
+  proposed_amount: string;
+  exposure: string;
+  available_credit: string;
+  decision: string;
+  can_override: boolean;
+  warnings: { code: string; message: string }[];
+}
+
+export interface PriceLookup {
+  found: boolean;
+  date: DateString;
+  product: Ref;
+  unit: Ref;
+  price_list: Ref | null;
+  price: {
+    id: Ulid;
+    price: string;
+    minimum_price: string;
+    currency_code: string;
+    prices_include_tax: boolean;
+  } | null;
+  explanation: string;
+}
+
+export interface SalesSummaryRow {
+  group_key: string | null;
+  group_label: string | null;
+  invoice_count: number;
+  cash_sales: string;
+  credit_sales: string;
+  net_sales: string;
+  tax: string;
+  gross_sales: string;
+  cost: string;
+  gross_margin: string;
+  outstanding: string;
+}
+
+export interface AgingRow {
+  customer_id: Ulid;
+  code: string;
+  name: string;
+  credit_limit: string;
+  total_due: string;
+  not_due: string;
+  days_1_30: string;
+  days_31_60: string;
+  days_61_90: string;
+  days_over_90: string;
+}
