@@ -1,0 +1,110 @@
+<?php
+
+namespace App\Modules\Sales\Http\Controllers;
+
+use App\Http\Controllers\Controller;
+use App\Modules\Core\Http\ApiResponse;
+use App\Modules\Identity\Models\User;
+use App\Modules\Sales\Http\Requests\StoreSalesInvoiceRequest;
+use App\Modules\Sales\Http\Resources\SalesInvoiceResource;
+use App\Modules\Sales\Models\SalesInvoice;
+use App\Modules\Sales\Services\SalesInvoiceService;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Gate;
+
+/**
+ * @tags Sales - Invoices
+ */
+class SalesInvoiceController extends Controller
+{
+    public function __construct(private readonly SalesInvoiceService $invoices) {}
+
+    /**
+     * List invoices. Filtering by sales representative includes web and mobile invoices alike.
+     * Users without "sales.invoices.view_all" only see invoices of their own representative.
+     */
+    public function index(Request $request): AnonymousResourceCollection
+    {
+        $validated = $request->validate([
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d'],
+            'customer_id' => ['nullable', 'integer'],
+            'sales_representative_id' => ['nullable', 'integer'],
+            'status' => ['nullable', 'string', 'max:20'],
+            'payment_status' => ['nullable', 'in:unpaid,partial,paid'],
+            'origin' => ['nullable', 'in:web,mobile,api,import'],
+            'search' => ['nullable', 'string', 'max:60'],
+            'sort' => ['nullable', 'in:invoice_date,-invoice_date,grand_total,-grand_total,invoice_number,-invoice_number'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+
+        /** @var User $user */
+        $user = $request->user();
+        $ownRepresentativeId = $user->hasPermission('sales.invoices.view_all')
+            ? null
+            : (int) (DB::table('sales_representatives')->where('user_id', $user->id)->value('id') ?? 0);
+
+        $sort = $validated['sort'] ?? '-invoice_date';
+
+        $invoices = SalesInvoice::query()
+            ->with(['customer', 'salesRepresentative'])
+            ->when($ownRepresentativeId !== null, fn ($q) => $q->where('sales_representative_id', $ownRepresentativeId))
+            ->when($validated['date_from'] ?? null, fn ($q, $d) => $q->where('invoice_date', '>=', $d))
+            ->when($validated['date_to'] ?? null, fn ($q, $d) => $q->where('invoice_date', '<=', $d))
+            ->when($validated['customer_id'] ?? null, fn ($q, $id) => $q->where('customer_id', $id))
+            ->when($validated['sales_representative_id'] ?? null, fn ($q, $id) => $q->where('sales_representative_id', $id))
+            ->when($validated['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
+            ->when($validated['payment_status'] ?? null, fn ($q, $s) => $q->where('payment_status', $s))
+            ->when($validated['origin'] ?? null, fn ($q, $o) => $q->where('origin', $o))
+            ->when($validated['search'] ?? null, fn ($q, $s) => $q->where('invoice_number', 'like', "{$s}%"))
+            ->orderBy(ltrim($sort, '-'), str_starts_with($sort, '-') ? 'desc' : 'asc')
+            ->orderByDesc('id')
+            ->paginate($validated['per_page'] ?? 25);
+
+        return SalesInvoiceResource::collection($invoices);
+    }
+
+    public function store(StoreSalesInvoiceRequest $request): JsonResponse
+    {
+        $data = $request->validated() + ['origin' => 'web'];
+        $post = (bool) ($data['post'] ?? false);
+        if ($post) {
+            Gate::authorize('sales.invoices.post');
+        }
+
+        $invoice = DB::transaction(function () use ($data, $post): SalesInvoice {
+            $invoice = $this->invoices->createDraft($data);
+
+            return $post ? $this->invoices->post($invoice) : $invoice;
+        });
+
+        return ApiResponse::success(new SalesInvoiceResource($invoice->load(['customer', 'salesRepresentative', 'items.product', 'items.taxes'])), 201);
+    }
+
+    public function show(SalesInvoice $salesInvoice): SalesInvoiceResource
+    {
+        return new SalesInvoiceResource($salesInvoice->load(['customer', 'salesRepresentative', 'items.product', 'items.taxes']));
+    }
+
+    public function post(SalesInvoice $salesInvoice): SalesInvoiceResource
+    {
+        return new SalesInvoiceResource($this->invoices->post($salesInvoice)->load(['customer', 'salesRepresentative', 'items.product']));
+    }
+
+    public function cancel(Request $request, SalesInvoice $salesInvoice): SalesInvoiceResource
+    {
+        $validated = $request->validate(['reason' => ['required', 'string', 'max:500']]);
+
+        return new SalesInvoiceResource($this->invoices->cancelDraft($salesInvoice, $validated['reason']));
+    }
+
+    public function reverse(Request $request, SalesInvoice $salesInvoice): SalesInvoiceResource
+    {
+        $validated = $request->validate(['reason' => ['required', 'string', 'max:500']]);
+
+        return new SalesInvoiceResource($this->invoices->reverse($salesInvoice, $validated['reason']));
+    }
+}

@@ -1,0 +1,1 @@
+O:23:"PHPStan\Cache\CacheItem":2:{s:11:"variableKey";s:71:"v2-85c60d5c345acdf900ca3966aaac368c55d3bfd4e24b727b13e10390513b3e2f-8.5";s:4:"data";a:3:{s:7:"classes";a:1:{s:52:"symfony\component\httpkernel\exception\httpexception";b:1;}s:9:"functions";a:0:{}s:9:"constants";a:0:{}}}

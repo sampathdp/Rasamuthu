@@ -1,0 +1,169 @@
+<?php
+
+namespace Tests\Feature\MobileSync;
+
+use App\Modules\Identity\Models\User;
+use App\Modules\Inventory\Services\InventoryLedgerService;
+use App\Modules\Products\Models\Product;
+use App\Modules\Warehouses\Enums\WarehouseType;
+use App\Modules\Warehouses\Models\Warehouse;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Illuminate\Testing\TestResponse;
+use Laravel\Sanctum\Sanctum;
+use Tests\Concerns\BuildsErpFixtures;
+use Tests\Concerns\BuildsSalesFixtures;
+use Tests\Concerns\UsesSeededDatabase;
+use Tests\TestCase;
+
+class MobileSyncTest extends TestCase
+{
+    use BuildsErpFixtures, BuildsSalesFixtures, UsesSeededDatabase;
+
+    private User $rep;
+
+    private Product $productA;
+
+    private Warehouse $vehicleStore;
+
+    private string $deviceIdentifier = 'android-test-device-0001';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->setUpErp();
+
+        $this->rep = $this->userWithPermissions(['mobile.sync']);
+        $representativeId = DB::table('sales_representatives')->insertGetId([
+            'ulid' => (string) Str::ulid(), 'branch_id' => $this->branch->id, 'user_id' => $this->rep->id,
+            'code' => 'REP01', 'name' => 'Route rep', 'cash_holding_limit' => '0', 'status' => 'active',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        $this->productA = $this->product('120.0000');
+        $this->vehicleStore = $this->warehouse(['warehouse_type' => WarehouseType::Vehicle]);
+        $this->receiveStock($this->productA, $this->vehicleStore, '50', '70');
+
+        Sanctum::actingAs($this->rep);
+        $this->postJson('/api/v1/mobile/devices', ['device_identifier' => $this->deviceIdentifier, 'platform' => 'android'])
+            ->assertCreated()
+            ->assertJsonPath('data.status', 'pending');
+
+        $admin = $this->userWithPermissions(['mobile.devices.manage']);
+        Sanctum::actingAs($admin);
+        $deviceUlid = DB::table('mobile_devices')->where('device_identifier', $this->deviceIdentifier)->value('ulid');
+        $this->postJson("/api/v1/mobile/devices/{$deviceUlid}/approve", ['sales_representative_id' => $representativeId])->assertOk();
+
+        Sanctum::actingAs($this->rep);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function invoiceItem(string $clientId, string $quantity = '2', array $extra = []): array
+    {
+        return [
+            'client_transaction_id' => $clientId,
+            'type' => 'sales_invoice',
+            'client_created_at' => '2026-12-05T08:15:00+05:30',
+            'payload' => [
+                'customer_id' => $this->customer()->ulid,
+                'warehouse_id' => $this->vehicleStore->ulid,
+                'sale_type' => 'cash',
+                'invoice_date' => '2026-12-05',
+                'items' => [['product_id' => $this->productA->ulid, 'unit_code' => 'PKT', 'quantity' => $quantity] + $extra],
+            ],
+        ];
+    }
+
+    private function sync(array $items, ?string $batchId = null, ?string $device = null): TestResponse
+    {
+        return $this->postJson('/api/v1/mobile/sync', ['batch_id' => $batchId ?? (string) Str::ulid(), 'items' => $items], ['X-Device-Id' => $device ?? $this->deviceIdentifier]);
+    }
+
+    public function test_offline_invoice_is_posted_once_with_server_side_pricing(): void
+    {
+        $clientId = (string) Str::ulid();
+        $item = $this->invoiceItem($clientId, '2', ['unit_price' => '1.00']);
+
+        $response = $this->sync([$item])->assertOk();
+
+        $response->assertJsonPath('data.results.0.status', 'processed');
+        $invoice = DB::table('sales_invoices')->where('client_reference', $clientId)->first();
+        $this->assertSame('posted', $invoice->status);
+        $this->assertSame('mobile', $invoice->origin);
+        $this->assertSame('240.00', $invoice->grand_total, 'Server must ignore client prices.');
+        $this->assertSame('48.0000', app(InventoryLedgerService::class)->availableQuantity($this->productA->id, $this->vehicleStore->id));
+    }
+
+    public function test_retrying_the_same_transaction_returns_duplicate_and_posts_nothing_new(): void
+    {
+        $item = $this->invoiceItem((string) Str::ulid());
+        $batch = (string) Str::ulid();
+
+        $this->sync([$item], $batch)->assertJsonPath('data.results.0.status', 'processed');
+        $this->sync([$item], $batch)->assertJsonPath('data.results.0.status', 'duplicate');
+        $this->sync([$item])->assertJsonPath('data.results.0.status', 'duplicate');
+
+        $this->assertSame(1, DB::table('sales_invoices')->count());
+        $this->assertSame(1, DB::table('journal_entries')->where('source_type', 'sales_invoice')->count());
+        $this->assertSame('48.0000', app(InventoryLedgerService::class)->availableQuantity($this->productA->id, $this->vehicleStore->id));
+    }
+
+    public function test_reusing_a_client_id_for_different_data_is_rejected(): void
+    {
+        $clientId = (string) Str::ulid();
+        $this->sync([$this->invoiceItem($clientId, '1')])->assertJsonPath('data.results.0.status', 'processed');
+
+        $this->sync([$this->invoiceItem($clientId, '5')])
+            ->assertJsonPath('data.results.0.status', 'rejected')
+            ->assertJsonPath('data.results.0.error_code', 'CLIENT_ID_CONFLICT');
+    }
+
+    public function test_one_bad_item_does_not_block_the_rest_of_the_batch(): void
+    {
+        $good = $this->invoiceItem((string) Str::ulid(), '3');
+        $tooMuch = $this->invoiceItem((string) Str::ulid(), '500');
+        $invalid = ['client_transaction_id' => (string) Str::ulid(), 'type' => 'sales_invoice', 'payload' => ['sale_type' => 'barter']];
+
+        $response = $this->sync([$tooMuch, $good, $invalid])->assertOk();
+
+        $response->assertJsonPath('data.status', 'partially_failed')
+            ->assertJsonPath('data.results.0.status', 'rejected')
+            ->assertJsonPath('data.results.0.error_code', 'INSUFFICIENT_STOCK')
+            ->assertJsonPath('data.results.1.status', 'processed')
+            ->assertJsonPath('data.results.2.error_code', 'VALIDATION_FAILED');
+
+        $this->assertSame(2, DB::table('sync_errors')->count());
+        $this->assertSame(1, DB::table('sales_invoices')->count(), 'The rejected invoice must leave no partial document.');
+    }
+
+    public function test_unapproved_device_and_other_users_cannot_sync(): void
+    {
+        $this->postJson('/api/v1/mobile/devices', ['device_identifier' => 'unapproved-device', 'platform' => 'android'])->assertCreated();
+        $this->sync([$this->invoiceItem((string) Str::ulid())], device: 'unapproved-device')
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'DEVICE_NOT_ACTIVE');
+
+        Sanctum::actingAs($this->userWithPermissions(['mobile.sync']));
+        $this->sync([$this->invoiceItem((string) Str::ulid())])
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'DEVICE_NOT_ASSIGNED_TO_USER');
+
+        $this->assertSame(0, DB::table('sales_invoices')->count());
+    }
+
+    public function test_gps_points_are_ingested_idempotently(): void
+    {
+        $points = [
+            ['client_point_id' => (string) Str::ulid(), 'latitude' => 6.7, 'longitude' => 81.1, 'recorded_at' => '2026-12-05T03:00:00Z'],
+            ['client_point_id' => (string) Str::ulid(), 'latitude' => 6.71, 'longitude' => 81.11, 'recorded_at' => '2026-12-05T03:01:00Z'],
+        ];
+        $item = ['client_transaction_id' => (string) Str::ulid(), 'type' => 'gps_points', 'payload' => ['points' => $points]];
+
+        $this->sync([$item])->assertJsonPath('data.results.0.status', 'processed');
+        $this->sync([['client_transaction_id' => (string) Str::ulid()] + $item])->assertJsonPath('data.results.0.status', 'processed');
+
+        $this->assertSame(2, DB::table('gps_locations')->count());
+    }
+}

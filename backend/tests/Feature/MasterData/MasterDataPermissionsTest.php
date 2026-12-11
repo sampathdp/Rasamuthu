@@ -1,0 +1,65 @@
+<?php
+
+namespace Tests\Feature\MasterData;
+
+use App\Modules\AccessControl\Models\Role;
+use App\Modules\AccessControl\Support\PermissionRegistry;
+use Illuminate\Support\Facades\DB;
+use Tests\Concerns\BuildsErpFixtures;
+use Tests\Concerns\UsesSeededDatabase;
+use Tests\TestCase;
+
+class MasterDataPermissionsTest extends TestCase
+{
+    use BuildsErpFixtures, UsesSeededDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->setUpErp();
+    }
+
+    public function test_coarse_permissions_are_replaced_and_existing_role_grants_are_carried_over(): void
+    {
+        $now = now();
+        $oldView = DB::table('permissions')->insertGetId(['code' => 'master_data.view', 'module' => 'master_data', 'action' => 'view', 'created_at' => $now, 'updated_at' => $now]);
+        $oldManage = DB::table('permissions')->insertGetId(['code' => 'master_data.manage', 'module' => 'master_data', 'action' => 'manage', 'created_at' => $now, 'updated_at' => $now]);
+        $viewer = Role::query()->create(['code' => 'legacy_viewer', 'name' => 'Legacy viewer']);
+        $editor = Role::query()->create(['code' => 'legacy_editor', 'name' => 'Legacy editor']);
+        DB::table('permission_role')->insert([
+            ['role_id' => $viewer->id, 'permission_id' => $oldView],
+            ['role_id' => $editor->id, 'permission_id' => $oldView],
+            ['role_id' => $editor->id, 'permission_id' => $oldManage],
+        ]);
+
+        $migration = require database_path('migrations/2026_12_11_000200_split_master_data_permissions.php');
+        $migration->up();
+
+        $this->assertDatabaseMissing('permissions', ['code' => 'master_data.view']);
+        $this->assertDatabaseMissing('permissions', ['code' => 'master_data.manage']);
+
+        $viewerCodes = $viewer->permissions()->pluck('code')->all();
+        $this->assertContains('master_data.customers.view', $viewerCodes);
+        $this->assertContains('master_data.customers.view_all', $viewerCodes);
+        $this->assertNotContains('master_data.products.create', $viewerCodes);
+
+        $editorCodes = $editor->permissions()->pluck('code')->all();
+        $this->assertContains('master_data.products.create', $editorCodes);
+        $this->assertContains('master_data.warehouses.manage', $editorCodes);
+        $this->assertNotContains('master_data.customers.manage_credit', $editorCodes, 'Credit control must never be granted implicitly.');
+    }
+
+    public function test_default_role_templates_keep_credit_control_with_administrators(): void
+    {
+        $holders = collect(PermissionRegistry::defaultRoles())
+            ->filter(fn (array $role): bool => in_array('master_data.customers.manage_credit', $role['permissions'], true))
+            ->keys()->all();
+
+        $this->assertSame(['administrator'], $holders);
+        $this->assertNotContains('master_data.customers.view_all', PermissionRegistry::defaultRoles()['sales_representative']['permissions']);
+        $this->assertSame([], array_values(array_diff(
+            collect(PermissionRegistry::defaultRoles())->flatMap(fn (array $role) => $role['permissions'])->unique()->all(),
+            array_keys(PermissionRegistry::all()),
+        )), 'Role templates reference unknown permissions.');
+    }
+}

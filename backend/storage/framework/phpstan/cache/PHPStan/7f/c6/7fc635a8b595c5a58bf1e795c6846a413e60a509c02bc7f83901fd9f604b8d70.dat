@@ -1,0 +1,1 @@
+O:23:"PHPStan\Cache\CacheItem":2:{s:11:"variableKey";s:71:"v2-a41ee41b01a5435c8436820d18c5fc96602ca8f6c4be3df994bbe1727f655f2f-8.5";s:4:"data";a:3:{s:7:"classes";a:1:{s:40:"illuminate\validation\rules\databaserule";b:1;}s:9:"functions";a:0:{}s:9:"constants";a:0:{}}}

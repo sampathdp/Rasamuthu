@@ -1,0 +1,192 @@
+<?php
+
+namespace App\Modules\AccessControl\Support;
+
+/**
+ * Single source of truth for permission codes ("module.resource.action").
+ * The AccessControlSeeder synchronises this list into the permissions table.
+ * Routes reference these codes through the "can:" middleware.
+ */
+final class PermissionRegistry
+{
+    /**
+     * @return array<string, string> code => description
+     */
+    public static function all(): array
+    {
+        return [
+            // Administration
+            'users.view' => 'View users',
+            'users.manage' => 'Create and update users',
+            'roles.view' => 'View roles and permissions',
+            'roles.manage' => 'Create roles and change role permissions / user roles',
+            'audit.view' => 'View audit logs',
+            'settings.manage' => 'Manage company, branches and system settings',
+
+            // Master data (Phase 2.1 replaced master_data.view / master_data.manage)
+            'master_data.lookups.view' => 'View master-data reference lists (branches, tax categories, payment terms, price lists, customer categories, sales routes)',
+            'master_data.products.view' => 'View products, product categories and units of measure',
+            'master_data.products.create' => 'Create products',
+            'master_data.products.update' => 'Update products and their alternative units',
+            'master_data.products.deactivate' => 'Activate, deactivate and archive products',
+            'master_data.categories.manage' => 'Create, update and archive product categories',
+            'master_data.units.manage' => 'Create, update and delete units of measure',
+            'master_data.customers.view' => 'View customers',
+            'master_data.customers.view_all' => 'View customers of all sales representatives',
+            'master_data.customers.create' => 'Create customers',
+            'master_data.customers.update' => 'Update and activate/deactivate customers',
+            'master_data.customers.manage_credit' => 'Change customer credit terms (credit allowed, limit, days, payment term)',
+            'master_data.suppliers.view' => 'View suppliers',
+            'master_data.suppliers.create' => 'Create suppliers',
+            'master_data.suppliers.update' => 'Update and activate/deactivate suppliers',
+            'master_data.warehouses.view' => 'View warehouses',
+            'master_data.warehouses.manage' => 'Create, update and activate/deactivate warehouses',
+            'master_data.vehicles.view' => 'View vehicles and vehicle assignments',
+            'master_data.vehicles.manage' => 'Create and update vehicles and assign them',
+            'master_data.representatives.view' => 'View sales representatives',
+            'master_data.representatives.manage' => 'Create and update sales representatives, link users, assign branches',
+
+            // Pricing (Phase 2.2)
+            'pricing.view' => 'View price lists, product prices, price history, price lookups, discount limits and commercial configuration',
+            'pricing.manage' => 'Create and update price lists and product prices',
+            'pricing.discounts.manage' => 'Create and update discount limits',
+
+            // Inventory
+            'inventory.view' => 'View stock balances and movements',
+            'inventory.adjust' => 'Create stock adjustments',
+            'inventory.adjust.post' => 'Approve and post stock adjustments',
+            'inventory.transfer' => 'Create and post stock transfers / vehicle loading',
+            'inventory.count' => 'Perform stock counts',
+            'inventory.reconcile' => 'Run inventory ledger reconciliation',
+
+            // Purchasing
+            'purchasing.view' => 'View purchasing documents',
+            'purchasing.create' => 'Create purchase orders, GRNs and purchase invoices',
+            'purchasing.approve' => 'Approve purchase orders',
+            'purchasing.post' => 'Post GRNs, purchase invoices and returns',
+            'purchasing.payments.create' => 'Create and post supplier payments',
+
+            // Sales
+            'sales.invoices.view' => 'View sales invoices',
+            'sales.invoices.view_all' => 'View invoices of all sales representatives',
+            'sales.invoices.create' => 'Create sales invoices',
+            'sales.invoices.post' => 'Approve / post sales invoices',
+            'sales.invoices.cancel' => 'Cancel draft invoices and reverse posted invoices',
+            'sales.credit_limit.override' => 'Post credit sales above the customer credit limit',
+            'sales.discounts.override' => 'Apply discounts above the configured discount limits (audited)',
+            'sales.returns.create' => 'Create sales returns',
+            'sales.returns.post' => 'Post sales returns and credit notes',
+
+            // Collections
+            'collections.receipts.view' => 'View customer receipts',
+            'collections.receipts.create' => 'Create customer receipts',
+            'collections.receipts.post' => 'Post and allocate customer receipts',
+            'collections.receipts.reverse' => 'Reverse posted customer receipts',
+
+            // Expenses
+            'expenses.view' => 'View expenses',
+            'expenses.create' => 'Create expenses',
+            'expenses.approve' => 'Approve or reject expenses',
+            'expenses.post' => 'Post approved expenses to the ledger',
+
+            // Accounting
+            'accounting.accounts.view' => 'View chart of accounts',
+            'accounting.accounts.manage' => 'Create and update accounts',
+            'accounting.journals.view' => 'View journal entries',
+            'accounting.journals.create' => 'Create manual journal entries',
+            'accounting.journals.post' => 'Post journal entries',
+            'accounting.journals.reverse' => 'Reverse posted journal entries',
+            'accounting.periods.manage' => 'Create financial years, close and reopen periods',
+            'accounting.reports.view' => 'View financial reports',
+
+            // Tax
+            'tax.view' => 'View tax configuration and tax reports',
+            'tax.manage' => 'Maintain tax types, categories and rates',
+            'tax.rates.approve' => 'Approve tax rates and end-date approved tax rates',
+
+            // Mobile & GPS
+            'mobile.devices.manage' => 'Approve, block and assign mobile devices',
+            'mobile.sync' => 'Synchronise transactions from a registered mobile device',
+            'gps.view' => 'View GPS route history',
+
+            // Reports
+            'reports.sales.view' => 'View sales reports',
+            'reports.receivables.view' => 'View accounts receivable reports',
+            'reports.inventory.view' => 'View inventory reports',
+        ];
+    }
+
+    /**
+     * Default role templates. super_administrator bypasses checks and needs no list.
+     *
+     * @return array<string, array{name: string, permissions: list<string>}>
+     */
+    public static function defaultRoles(): array
+    {
+        $all = array_keys(self::all());
+        $byPrefix = fn (string ...$prefixes): array => array_values(array_filter(
+            $all,
+            fn (string $code): bool => array_filter($prefixes, fn (string $p): bool => str_starts_with($code, $p)) !== [],
+        ));
+
+        $masterDataViewAll = array_values(array_filter(
+            $all,
+            fn (string $code): bool => str_starts_with($code, 'master_data.') && (str_ends_with($code, '.view') || str_ends_with($code, '.view_all')),
+        ));
+
+        /*
+         * Master-data grants are a proposal awaiting business approval
+         * (docs/PHASE2_1_COMPLETION_REPORT.md "Proposed role-permission mapping"). Credit control
+         * (master_data.customers.manage_credit) is deliberately held by administrators only.
+         *
+         * Phase 2.2 (docs/PHASE2_2_COMPLETION_REPORT.md): price and discount-limit maintenance
+         * (pricing.manage, pricing.discounts.manage) and discount overrides
+         * (sales.discounts.override) are held by administrators only until the business decides.
+         * Accountants receive tax.rates.approve through the "tax." prefix; the maker-checker rule
+         * still stops anyone approving a rate they entered themselves.
+         */
+        return [
+            'administrator' => [
+                'name' => 'Administrator',
+                'permissions' => $all,
+            ],
+            'accountant' => [
+                'name' => 'Accountant',
+                'permissions' => [...$byPrefix('accounting.', 'tax.', 'expenses.', 'collections.', 'reports.', 'purchasing.'),
+                    ...$masterDataViewAll, 'inventory.view', 'sales.invoices.view', 'sales.invoices.view_all', 'audit.view', 'pricing.view'],
+            ],
+            'sales_manager' => [
+                'name' => 'Sales Manager',
+                'permissions' => [...array_diff($byPrefix('sales.', 'collections.', 'reports.sales', 'reports.receivables'), ['sales.discounts.override']),
+                    ...$masterDataViewAll, 'pricing.view', 'master_data.customers.create', 'master_data.customers.update',
+                    'inventory.view', 'inventory.transfer', 'gps.view', 'expenses.view', 'expenses.approve'],
+            ],
+            'sales_representative' => [
+                'name' => 'Sales Representative',
+                'permissions' => ['master_data.lookups.view', 'master_data.products.view', 'master_data.customers.view',
+                    'master_data.warehouses.view', 'pricing.view', 'inventory.view', 'sales.invoices.view', 'sales.invoices.create',
+                    'sales.returns.create', 'collections.receipts.view', 'collections.receipts.create', 'expenses.create',
+                    'expenses.view', 'mobile.sync'],
+            ],
+            'storekeeper' => [
+                'name' => 'Storekeeper',
+                'permissions' => ['master_data.lookups.view', 'master_data.products.view', 'master_data.warehouses.view',
+                    'master_data.vehicles.view', 'inventory.view', 'inventory.adjust', 'inventory.transfer',
+                    'inventory.count', 'purchasing.view', 'reports.inventory.view'],
+            ],
+            'purchasing_officer' => [
+                'name' => 'Purchasing Officer',
+                'permissions' => [...$byPrefix('purchasing.'), 'master_data.lookups.view', 'master_data.products.view',
+                    'master_data.products.create', 'master_data.products.update', 'master_data.suppliers.view',
+                    'master_data.suppliers.create', 'master_data.suppliers.update', 'master_data.warehouses.view', 'inventory.view'],
+            ],
+            'viewer' => [
+                'name' => 'Read-only Viewer',
+                'permissions' => array_values(array_unique([
+                    ...array_filter($all, fn (string $code): bool => str_ends_with($code, '.view')),
+                    'master_data.customers.view_all',
+                ])),
+            ],
+        ];
+    }
+}

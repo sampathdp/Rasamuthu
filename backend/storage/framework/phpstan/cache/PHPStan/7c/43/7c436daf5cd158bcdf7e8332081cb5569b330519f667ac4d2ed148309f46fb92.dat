@@ -1,0 +1,1 @@
+O:23:"PHPStan\Cache\CacheItem":2:{s:11:"variableKey";s:71:"v2-633b4e5832f530566a172338c5baa550e3707c7cd974e5ed13ac4d22c2fb9b4a-8.5";s:4:"data";a:3:{s:7:"classes";a:1:{s:35:"illuminate\console\scheduling\event";b:1;}s:9:"functions";a:0:{}s:9:"constants";a:0:{}}}

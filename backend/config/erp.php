@@ -1,0 +1,97 @@
+<?php
+
+/*
+|--------------------------------------------------------------------------
+| Wellawaya ERP configuration
+|--------------------------------------------------------------------------
+| Business-level settings that are environment-independent defaults.
+| Tax rates are NOT configured here: they live in the tax_rates table with
+| effective dates and are maintained by the client's accountant.
+*/
+
+return [
+
+    'business_timezone' => env('ERP_BUSINESS_TIMEZONE', 'Asia/Colombo'),
+
+    'base_currency' => env('ERP_BASE_CURRENCY', 'LKR'),
+
+    /*
+    | Document numbering. Format: {PREFIX}-[{BRANCH}-]{YYYY}-{NNNNNN}
+    | Sequences reset each calendar year and are allocated under a row lock
+    | inside the caller's database transaction (see DocumentNumberService).
+    */
+    'document_numbers' => [
+        'journal_entry' => ['prefix' => 'JE', 'padding' => 6, 'per_branch' => false],
+        'sales_invoice' => ['prefix' => 'INV', 'padding' => 6, 'per_branch' => false],
+        'sales_return' => ['prefix' => 'SRN', 'padding' => 6, 'per_branch' => false],
+        'customer_credit_note' => ['prefix' => 'CCN', 'padding' => 6, 'per_branch' => false],
+        'customer_receipt' => ['prefix' => 'RCT', 'padding' => 6, 'per_branch' => false],
+        'purchase_order' => ['prefix' => 'PO', 'padding' => 6, 'per_branch' => false],
+        'goods_received_note' => ['prefix' => 'GRN', 'padding' => 6, 'per_branch' => false],
+        'purchase_invoice' => ['prefix' => 'PINV', 'padding' => 6, 'per_branch' => false],
+        'purchase_return' => ['prefix' => 'PRN', 'padding' => 6, 'per_branch' => false],
+        'supplier_credit_note' => ['prefix' => 'SCN', 'padding' => 6, 'per_branch' => false],
+        'supplier_payment' => ['prefix' => 'PAY', 'padding' => 6, 'per_branch' => false],
+        'stock_adjustment' => ['prefix' => 'ADJ', 'padding' => 6, 'per_branch' => false],
+        'stock_transfer' => ['prefix' => 'TRF', 'padding' => 6, 'per_branch' => false],
+        'stock_count' => ['prefix' => 'CNT', 'padding' => 6, 'per_branch' => false],
+        'expense' => ['prefix' => 'EXP', 'padding' => 6, 'per_branch' => false],
+        'bank_transaction' => ['prefix' => 'BTX', 'padding' => 6, 'per_branch' => false],
+        'bank_deposit' => ['prefix' => 'DEP', 'padding' => 6, 'per_branch' => false],
+        'tax_adjustment' => ['prefix' => 'TADJ', 'padding' => 6, 'per_branch' => false],
+        'tax_payment' => ['prefix' => 'TPAY', 'padding' => 6, 'per_branch' => false],
+    ],
+
+    /*
+    | Selling-price resolution (PriceResolutionService). The fixed order is: the price list on
+    | the document, the customer's price list, the default price list. The two optional steps
+    | below are OFF until the business confirms them (docs/PHASE2_2_COMPLETION_REPORT.md):
+    | - use_customer_category_price_list: try the customer category's default price list
+    |   after the customer's own list;
+    | - fall_back_to_default_price_list: when the selected list has no price for the product
+    |   and unit, try the default list instead of reporting PRICE_NOT_FOUND.
+    */
+    'pricing' => [
+        'use_customer_category_price_list' => (bool) env('ERP_PRICING_USE_CUSTOMER_CATEGORY_LIST', false),
+        'fall_back_to_default_price_list' => (bool) env('ERP_PRICING_FALL_BACK_TO_DEFAULT_LIST', false),
+    ],
+
+    /*
+    | Tax configuration controls. Rates themselves live in tax_rates (never here).
+    | require_independent_approval: the user who approves a tax rate must not be the user who
+    | entered it (maker-checker). Turning it off is a business decision.
+    */
+    'tax' => [
+        'require_independent_approval' => (bool) env('ERP_TAX_REQUIRE_INDEPENDENT_APPROVAL', true),
+    ],
+
+    'idempotency' => [
+        'ttl_hours' => (int) env('ERP_IDEMPOTENCY_TTL_HOURS', 72),
+    ],
+
+    'sync' => [
+        'max_batch_items' => (int) env('ERP_SYNC_MAX_BATCH_ITEMS', 200),
+        'max_gps_points_per_item' => (int) env('ERP_SYNC_MAX_GPS_POINTS', 500),
+    ],
+
+    'gps' => [
+        'retention_days' => (int) env('ERP_GPS_RETENTION_DAYS', 365),
+    ],
+
+    'security' => [
+        'max_failed_logins' => (int) env('ERP_MAX_FAILED_LOGINS', 5),
+        'lockout_minutes' => (int) env('ERP_LOCKOUT_MINUTES', 15),
+    ],
+
+    'logging' => [
+        'api_requests' => (bool) env('LOG_API_REQUESTS', true),
+    ],
+
+    /*
+    | Optional defaults for `php artisan erp:create-admin` (never a password).
+    */
+    'bootstrap_admin' => [
+        'username' => env('ERP_ADMIN_USERNAME'),
+        'email' => env('ERP_ADMIN_EMAIL'),
+    ],
+];

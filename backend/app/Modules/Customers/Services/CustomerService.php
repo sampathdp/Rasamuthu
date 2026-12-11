@@ -1,0 +1,199 @@
+<?php
+
+namespace App\Modules\Customers\Services;
+
+use App\Modules\Audit\Services\AuditLogger;
+use App\Modules\Collections\Services\CustomerLedgerService;
+use App\Modules\Core\Exceptions\BusinessRuleException;
+use App\Modules\Customers\Models\Customer;
+use App\Modules\Customers\Models\CustomerAddress;
+use App\Modules\Customers\Models\CustomerContact;
+use App\Modules\MasterData\Enums\MasterDataStatus;
+use App\Modules\MasterData\Models\PaymentTerm;
+use Illuminate\Support\Facades\DB;
+
+/**
+ * Single writer for customers, their contacts and addresses.
+ *
+ * Credit terms (is_credit_allowed, credit_limit, credit_days, payment_term_id) are changed
+ * only through updateCredit(), which needs its own permission. A new customer starts with the
+ * table defaults: no credit, limit 0, 0 days. No credit terms are assumed.
+ *
+ * Invoices and receipts reference the customer row and keep their own amounts, dates and due
+ * dates, so nothing here modifies a historical document.
+ */
+class CustomerService
+{
+    public function __construct(
+        private readonly AuditLogger $auditLogger,
+        private readonly CustomerLedgerService $ledger,
+    ) {}
+
+    /**
+     * @param  array<string, mixed>  $data  customer columns plus optional "contacts" and "addresses"
+     */
+    public function create(array $data): Customer
+    {
+        return DB::transaction(function () use ($data): Customer {
+            [$contacts, $addresses] = [$data['contacts'] ?? null, $data['addresses'] ?? null];
+            unset($data['contacts'], $data['addresses']);
+
+            $customer = Customer::query()->create($data + ['status' => MasterDataStatus::Active->value])->refresh();
+            $this->replaceChildren($customer, $contacts, $addresses);
+
+            $this->auditLogger->record('customer_created', 'master_data', $customer, newValues: $customer->only(array_keys($data))
+                + array_filter(['contacts' => $contacts, 'addresses' => $addresses], fn ($value) => $value !== null));
+
+            return $customer;
+        });
+    }
+
+    /**
+     * @param  array<string, mixed>  $data
+     */
+    public function update(Customer $customer, array $data): Customer
+    {
+        return DB::transaction(function () use ($customer, $data): Customer {
+            [$contacts, $addresses] = [$data['contacts'] ?? null, $data['addresses'] ?? null];
+            unset($data['contacts'], $data['addresses']);
+
+            $customer->fill($data);
+            if ($customer->isDirty()) {
+                $this->auditLogger->recordModelChanges('customer_updated', 'master_data', $customer);
+                $customer->save();
+            }
+
+            if ($contacts !== null || $addresses !== null) {
+                $before = $this->childSnapshot($customer, $contacts !== null, $addresses !== null);
+                $this->replaceChildren($customer, $contacts, $addresses);
+                $after = $this->childSnapshot($customer, $contacts !== null, $addresses !== null);
+                if ($before !== $after) {
+                    $this->auditLogger->record('customer_contacts_changed', 'master_data', $customer, $before, $after);
+                }
+            }
+
+            return $customer;
+        });
+    }
+
+    /**
+     * Changes credit terms under the same row lock SalesInvoiceService takes for its credit
+     * check, so a limit change and a credit sale never interleave.
+     *
+     * @param  array{is_credit_allowed: bool, credit_limit?: string|null, credit_days?: int|null, payment_term_id?: int|null}  $data
+     */
+    public function updateCredit(Customer $customer, array $data): Customer
+    {
+        return DB::transaction(function () use ($customer, $data): Customer {
+            $locked = Customer::query()->whereKey($customer->id)->lockForUpdate()->firstOrFail();
+            $locked->fill(array_filter($data, fn ($value, string $key) => $value !== null || $key === 'payment_term_id', ARRAY_FILTER_USE_BOTH));
+
+            if ($locked->payment_term_id !== null && ! $locked->is_credit_allowed
+                && PaymentTerm::query()->whereKey($locked->payment_term_id)->value('is_credit')) {
+                throw new BusinessRuleException('PAYMENT_TERM_REQUIRES_CREDIT', 'A credit payment term cannot be assigned to a customer who is not allowed credit.');
+            }
+
+            if ($locked->isDirty()) {
+                $this->auditLogger->recordModelChanges('customer_credit_changed', 'master_data', $locked);
+                $locked->save();
+            }
+
+            return $locked;
+        });
+    }
+
+    public function setStatus(Customer $customer, MasterDataStatus $status): Customer
+    {
+        return DB::transaction(function () use ($customer, $status): Customer {
+            if ($customer->status === $status->value) {
+                return $customer;
+            }
+            $customer->status = $status->value;
+            $this->auditLogger->recordModelChanges($status === MasterDataStatus::Active ? 'customer_activated' : 'customer_deactivated', 'master_data', $customer);
+            $customer->save();
+
+            return $customer;
+        });
+    }
+
+    /**
+     * Read-only references to the customer's transactions, from the sales and AR ledgers.
+     *
+     * @return array<string, mixed>
+     */
+    public function transactionSummary(Customer $customer): array
+    {
+        $invoices = DB::table('sales_invoices')->where('customer_id', $customer->id);
+        $receipts = DB::table('customer_receipts')->where('customer_id', $customer->id);
+        $lastInvoice = (clone $invoices)->orderByDesc('invoice_date')->orderByDesc('id')->first(['ulid', 'invoice_number', 'invoice_date', 'status', 'grand_total', 'balance_due']);
+        $lastReceipt = (clone $receipts)->orderByDesc('receipt_date')->orderByDesc('id')->first(['ulid', 'receipt_number', 'receipt_date', 'status', 'total_amount']);
+
+        return [
+            'outstanding_balance' => $this->ledger->balance((int) $customer->id),
+            'invoice_count' => (clone $invoices)->count(),
+            'open_invoice_count' => (clone $invoices)->where('status', 'posted')->where('balance_due', '>', 0)->count(),
+            'receipt_count' => (clone $receipts)->count(),
+            'last_invoice' => $lastInvoice === null ? null : [
+                'id' => $lastInvoice->ulid,
+                'invoice_number' => $lastInvoice->invoice_number,
+                'invoice_date' => $lastInvoice->invoice_date,
+                'status' => $lastInvoice->status,
+                'grand_total' => (string) $lastInvoice->grand_total,
+                'balance_due' => (string) $lastInvoice->balance_due,
+            ],
+            'last_receipt' => $lastReceipt === null ? null : [
+                'id' => $lastReceipt->ulid,
+                'receipt_number' => $lastReceipt->receipt_number,
+                'receipt_date' => $lastReceipt->receipt_date,
+                'status' => $lastReceipt->status,
+                'total_amount' => (string) $lastReceipt->total_amount,
+            ],
+        ];
+    }
+
+    /**
+     * Replaces contacts and/or addresses (null = leave unchanged). Nothing references these
+     * rows, so replacing them cannot affect documents.
+     *
+     * @param  list<array<string, mixed>>|null  $contacts
+     * @param  list<array<string, mixed>>|null  $addresses
+     */
+    private function replaceChildren(Customer $customer, ?array $contacts, ?array $addresses): void
+    {
+        if ($contacts !== null) {
+            if (count(array_filter($contacts, fn (array $contact): bool => (bool) ($contact['is_primary'] ?? false))) > 1) {
+                throw new BusinessRuleException('PRIMARY_CONTACT_DUPLICATED', 'Only one contact can be primary.');
+            }
+            CustomerContact::query()->where('customer_id', $customer->id)->delete();
+            foreach ($contacts as $contact) {
+                $customer->contacts()->create($contact);
+            }
+        }
+
+        if ($addresses !== null) {
+            foreach (CustomerAddress::TYPES as $type) {
+                $defaults = array_filter($addresses, fn (array $address): bool => $address['address_type'] === $type && (bool) ($address['is_default'] ?? false));
+                if (count($defaults) > 1) {
+                    throw new BusinessRuleException('DEFAULT_ADDRESS_DUPLICATED', "Only one {$type} address can be the default.");
+                }
+            }
+            CustomerAddress::query()->where('customer_id', $customer->id)->delete();
+            foreach ($addresses as $address) {
+                $customer->addresses()->create($address);
+            }
+        }
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function childSnapshot(Customer $customer, bool $contacts, bool $addresses): array
+    {
+        $hidden = ['id', 'customer_id', 'created_at', 'updated_at'];
+
+        return array_filter([
+            'contacts' => $contacts ? $customer->contacts()->orderBy('id')->get()->map(fn ($row) => $row->makeHidden($hidden)->toArray())->all() : null,
+            'addresses' => $addresses ? $customer->addresses()->orderBy('id')->get()->map(fn ($row) => $row->makeHidden($hidden)->toArray())->all() : null,
+        ], fn ($value) => $value !== null);
+    }
+}

@@ -1,0 +1,1 @@
+O:23:"PHPStan\Cache\CacheItem":2:{s:11:"variableKey";s:71:"v2-f205f90be14a22b4efd0f6422a2a2694fdf5d55a80fd84ccaa77693f9c82a0a6-8.5";s:4:"data";a:3:{s:7:"classes";a:1:{s:50:"illuminate\console\concerns\promptsformissinginput";b:1;}s:9:"functions";a:0:{}s:9:"constants";a:0:{}}}

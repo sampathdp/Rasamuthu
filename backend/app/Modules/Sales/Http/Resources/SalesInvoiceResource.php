@@ -1,0 +1,63 @@
+<?php
+
+namespace App\Modules\Sales\Http\Resources;
+
+use App\Modules\Core\Support\Decimal;
+use App\Modules\Sales\Models\SalesInvoice;
+use Illuminate\Http\Request;
+use Illuminate\Http\Resources\Json\JsonResource;
+
+/**
+ * @mixin SalesInvoice
+ */
+class SalesInvoiceResource extends JsonResource
+{
+    /**
+     * @return array<string, mixed>
+     */
+    public function toArray(Request $request): array
+    {
+        return [
+            'id' => $this->ulid,
+            'invoice_number' => $this->invoice_number,
+            'sale_type' => $this->sale_type->value,
+            'status' => $this->status->value,
+            'payment_status' => $this->payment_status->value,
+            'origin' => $this->origin,
+            'client_reference' => $this->client_reference,
+            'invoice_date' => $this->invoice_date->toDateString(),
+            'due_date' => $this->due_date->toDateString(),
+            'customer' => $this->whenLoaded('customer', fn () => ['id' => $this->customer->ulid, 'code' => $this->customer->code, 'name' => $this->customer->name]),
+            'sales_representative' => $this->whenLoaded('salesRepresentative', fn () => $this->salesRepresentative
+                ? ['id' => $this->salesRepresentative->ulid, 'code' => $this->salesRepresentative->code, 'name' => $this->salesRepresentative->name]
+                : null),
+            'prices_include_tax' => $this->prices_include_tax,
+            'gross_total' => (string) $this->gross_total,
+            'discount_total' => (string) Decimal::money(Decimal::of($this->line_discount_total)->plus($this->invoice_discount_amount)),
+            'net_total' => (string) $this->net_total,
+            'tax_total' => (string) $this->tax_total,
+            'grand_total' => (string) $this->grand_total,
+            'amount_paid' => (string) $this->amount_paid,
+            'amount_credited' => (string) $this->amount_credited,
+            'balance_due' => (string) $this->balance_due,
+            'posted_at' => $this->posted_at?->toIso8601ZuluString(),
+            'items' => $this->whenLoaded('items', fn () => $this->items->map(fn ($item): array => [
+                'line_number' => $item->line_number,
+                'product_code' => $item->product?->code,
+                'product_name' => $item->product?->name,
+                'quantity' => (string) $item->quantity,
+                'unit_price' => (string) $item->unit_price,
+                'gross_amount' => (string) $item->gross_amount,
+                'discount_amount' => (string) $item->discount_amount,
+                'net_amount' => (string) $item->net_amount,
+                'tax_amount' => (string) $item->tax_amount,
+                'line_total' => (string) $item->line_total,
+                'is_free_issue' => $item->is_free_issue,
+                'taxes' => $item->relationLoaded('taxes') ? $item->taxes->map(fn ($tax): array => [
+                    'tax_type_id' => $tax->tax_type_id, 'rate' => (string) $tax->rate,
+                    'taxable_amount' => (string) $tax->taxable_amount, 'tax_amount' => (string) $tax->tax_amount,
+                ]) : [],
+            ])),
+        ];
+    }
+}

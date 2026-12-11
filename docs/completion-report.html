@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ERP foundation completion report</title>
+<meta name="claude:search" content="Technical completion report for a Laravel and MySQL ERP backend foundation. A ruled status table shows twenty deliverables as implemented, tested, documented, planned or awaiting business confirmation, followed by an architecture diagram, test coverage bars, defects fixed and next steps. Similar to a project status report or delivery scorecard.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: a delivery report for engineers and the client's management
+   IDEA a planning-office acceptance sheet: ruled register of deliverables with the verdict in the margin
+   PICTURE the 20-row deliverable register with status marks, then a posting-path diagram
+   COLOUR stone ground, black ink, white panels, brick for what matters; night #171513
+   TYPE Schibsted Grotesk 700 for titles and figures, Schibsted Grotesk 400 for text
+   LAYOUT laptop: title and figures across the top, register two-thirds with verdict column; phone: stacked */
+:root{color-scheme:light dark;--bg:light-dark(#e7e4df,#171513);--ink:light-dark(#111,#ece8e2);--panel:light-dark(#fff,#211e1b);--rule:light-dark(#cfcac2,#3a3530);--mute:light-dark(#5d5852,#a59e95);--brick:light-dark(#c8371e,#ef6a4f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Schibsted Grotesk",system-ui,sans-serif;overflow-x:clip}
+.band{padding-block:clamp(28px,4vw,56px);padding-left:max(5vw,16px);padding-right:max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+h1{font-size:clamp(32px,4.6vw,50px);line-height:1.05;letter-spacing:-.02em;margin:0 0 14px;text-wrap:balance;max-width:22ch}
+h2{font-size:28px;line-height:1.1;letter-spacing:-.01em;margin:0 0 8px}
+.lede{font-size:17px;max-width:68ch;margin:0}
+.meta{color:var(--mute);font-size:14px;margin-top:12px}
+.figs{display:grid;grid-template-columns:repeat(auto-fit,minmax(10em,1fr));gap:1px;background:var(--rule);border:1px solid var(--rule);margin-top:28px}
+.figs div{background:var(--panel);padding:16px 18px}
+.figs b{display:block;font-size:clamp(28px,3.4vw,38px);line-height:1;font-weight:700;white-space:nowrap}
+.figs span{font-size:14px;color:var(--mute)}
+.figs .hot b{color:var(--brick)}
+.reg{display:grid;grid-template-columns:minmax(0,1fr);gap:24px;margin-top:28px}
+@media(min-width:1000px){.reg{grid-template-columns:minmax(0,1fr) 280px}}
+.sheet{background:var(--panel);border:1px solid var(--rule)}
+table{border-collapse:collapse;width:100%}
+th,td{padding:9px 10px;border-bottom:1px solid var(--rule);text-align:left;vertical-align:top;font-size:14px}
+th{font-weight:500;color:var(--mute);background:var(--panel);font-size:13px}
+td.n{color:var(--mute);font-variant-numeric:tabular-nums;width:2.2em}
+td.d{font-weight:500;font-size:15px}
+td.m{text-align:center;width:5.2em}
+.dot{display:inline-block;width:14px;height:14px;border-radius:50%;border:2px solid var(--ink);vertical-align:-2px}
+.dot.y{background:var(--ink)}
+.dot.p{background:linear-gradient(90deg,var(--ink) 50%,transparent 50%)}
+.dot.x{border-color:var(--rule)}
+td.c{color:var(--brick)}
+.verdict{border-top:3px solid var(--brick);padding-top:14px}
+.verdict p{margin:0 0 12px}
+.key{font-size:13px;color:var(--mute);display:flex;flex-wrap:wrap;gap:6px 16px;margin:10px 0 0}
+.white{background:var(--panel);border-block:1px solid var(--rule)}
+.two{display:grid;grid-template-columns:minmax(0,1fr);gap:28px}
+@media(min-width:860px){.two{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}}
+.scroll{overflow-x:auto}
+figure{margin:18px 0 0}
+figure svg{display:block;width:100%;min-width:760px;height:auto;color:var(--ink)}
+figcaption{font-size:14px;color:var(--mute);margin-top:8px;max-width:80ch}
+.bars{display:grid;gap:8px;margin-top:16px}
+.bar{display:grid;grid-template-columns:11em minmax(0,1fr) 2.5em;gap:10px;align-items:center;font-size:14px}
+.bar i{display:block;height:18px;background:var(--ink)}
+.bar i.hot{background:var(--brick)}
+.bar em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;font-weight:700}
+.proof{display:grid;grid-template-columns:repeat(auto-fit,minmax(14em,1fr));gap:12px;margin-top:18px}
+.proof div{border:1px solid var(--rule);padding:12px 14px;background:var(--bg)}
+.proof b{display:block;font-size:22px;color:var(--brick)}
+ol,ul{padding-left:1.2em;margin:10px 0 0}
+li{margin-bottom:8px}
+.ruled li{border-bottom:1px solid var(--rule);padding-bottom:8px;list-style:none;margin-left:-1.2em}
+.ruled b{display:block}
+code{font-size:13px;overflow-wrap:anywhere}
+footer{color:var(--mute);font-size:14px}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr{display:grid;padding-block:10px;border-bottom:1px solid var(--rule)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 10px;text-align:right}.stack td::before{content:attr(data-l);color:var(--mute);text-align:left}.stack td.d{font-size:15px}.stack td.d::before,.stack td.n::before{content:none}.stack td.n{width:auto}.stack td.m{width:auto}.bar{grid-template-columns:8.5em minmax(0,1fr) 2.2em}}
+</style>
+<script>new MutationObserver(()=>{for(const c of document.querySelectorAll('.stack td:not([data-l])')){let i=0,p=c;while(p=p.previousElementSibling)i+=p.colSpan;c.dataset.l=c.closest('table').rows[0].cells[i]?.textContent||''}}).observe(document,{childList:true,subtree:true})</script>
+</head>
+<body>
+<header class="band"><div class="wrap">
+  <h1>The ERP backend foundation is built and verified. Business workflows come next.</h1>
+  <p class="lede">The Wellawaya Integrated ERP backend now runs on Laravel 13 and MySQL 8.4. It has double-entry accounting, a ledger-based inventory, safe numbering, idempotent APIs, offline mobile sync and access control, all tested on an isolated database. Purchasing, returns, banking, manufacturing and payroll are designed in the schema but not built yet.</p>
+  <p class="meta">CodePlay Studios · Technical completion report · 10 December 2026 · Scope: backend, database and API only</p>
+  <div class="figs">
+    <div class="hot"><b>91 / 91</b><span>automated tests passing (438 assertions)</span></div>
+    <div><b>116</b><span>database tables, 19 migration files</span></div>
+    <div><b>65</b><span>API routes under /api/v1; every business route checks a permission</span></div>
+    <div><b>0</b><span>Larastan level 5 errors</span></div>
+    <div class="hot"><b>5</b><span>defects found by verification and fixed</span></div>
+  </div>
+</div></header>
+
+<section class="band white"><div class="wrap">
+  <h2>All 20 deliverables are delivered; 3 still need staging or business input</h2>
+  <p class="lede">Each row shows whether the deliverable is implemented, covered by automated tests and documented. The last two columns say what is still planned and what the company must confirm.</p>
+  <div class="reg">
+    <div class="sheet scroll">
+      <table class="stack" id="register">
+        <thead><tr><th>#</th><th>Deliverable</th><th>Built</th><th>Tested</th><th>Documented</th><th>Planned, not built</th><th>Needs business confirmation</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <aside class="verdict">
+      <p><b>Verdict:</b> ready for the next phase of work. The foundation is verified, but it is not production-ready yet: there has been no staging deployment, and master-data APIs and purchasing are still to come.</p>
+      <p>Testing found real concurrency bugs that ordinary unit tests would miss. Two deadlocks under parallel load have been fixed and re-tested three times.</p>
+      <p>No tax rates or statutory rules were invented. The accountant enters them with effective dates.</p>
+      <div class="key"><span><i class="dot y"></i> yes</span><span><i class="dot p"></i> partial</span><span><i class="dot x"></i> no / not applicable</span></div>
+    </aside>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap">
+  <h2>Every posting passes through one path, with database guards behind it</h2>
+  <p class="lede">Sales invoices, receipts, expenses and stock documents all use the same services for journals, stock, numbers and tax. MySQL then refuses anything unbalanced, duplicated or edited after posting, even from a direct SQL client.</p>
+  <div class="scroll"><figure>
+    <svg viewBox="0 0 1000 380" role="img" aria-label="A request passes authentication, permission and idempotency checks, then a module service opens one transaction and calls single-writer services, which write ledgers that MySQL guards with unique keys, checks and triggers; a daily reconciliation compares ledgers, projections and the general ledger.">
+      <defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="currentColor"/></marker></defs>
+      <g fill="none" stroke="currentColor" stroke-width="1.5">
+        <rect x="10" y="140" width="120" height="70"/>
+        <rect x="175" y="60" width="160" height="230"/>
+        <rect x="380" y="120" width="170" height="110"/>
+        <rect x="600" y="40" width="190" height="270"/>
+        <rect x="835" y="70" width="155" height="210" stroke="var(--brick)" stroke-width="2.5"/>
+      </g>
+      <g fill="none" stroke="currentColor" stroke-width="1.5" marker-end="url(#ah)">
+        <line x1="130" y1="175" x2="172" y2="175"/>
+        <line x1="335" y1="175" x2="377" y2="175"/>
+        <line x1="550" y1="175" x2="597" y2="175"/>
+        <line x1="790" y1="175" x2="832" y2="175"/>
+        <path d="M912 280V350H465V233"/>
+      </g>
+      <g fill="currentColor" font-size="13" font-family="Schibsted Grotesk,system-ui,sans-serif">
+        <text x="70" y="172" text-anchor="middle" font-weight="700">API request</text>
+        <text x="70" y="192" text-anchor="middle">web or mobile</text>
+        <text x="255" y="86" text-anchor="middle" font-weight="700">Gatekeeping</text>
+        <text x="190" y="120">Request id</text><text x="190" y="150">Bearer token</text><text x="190" y="180">can:permission</text><text x="190" y="210">Idempotency-Key</text><text x="190" y="240">Validation</text><text x="190" y="270">Rate limits</text>
+        <text x="465" y="160" text-anchor="middle" font-weight="700">Module service</text>
+        <text x="465" y="182" text-anchor="middle">one DB transaction</text>
+        <text x="465" y="202" text-anchor="middle">row locks, sorted</text>
+        <text x="695" y="66" text-anchor="middle" font-weight="700">Single writers</text>
+        <text x="615" y="100">Journal posting</text><text x="615" y="140">Inventory ledger</text><text x="615" y="180">Document numbers</text><text x="615" y="220">Tax calculator</text><text x="615" y="260">Receivables ledger</text>
+        <text x="912" y="96" text-anchor="middle" font-weight="700" fill="var(--brick)">MySQL guards</text>
+        <text x="850" y="130">Unique source</text><text x="850" y="148">keys</text><text x="850" y="180">CHECK rules</text><text x="850" y="212">Triggers:</text><text x="850" y="230">posted is</text><text x="850" y="248">immutable</text>
+        <text x="688" y="342" text-anchor="middle">daily reconciliation: ledger vs projections vs GL</text>
+      </g>
+    </svg>
+    <figcaption>One transaction carries an invoice's stock issue, journal, receivables entry and tax register rows. If any step fails, nothing is written.</figcaption>
+  </figure></div>
+</div></section>
+
+<section class="band white"><div class="wrap two">
+  <div>
+    <h2>Tests cover every mandatory area</h2>
+    <p class="lede">91 tests run against a separate MySQL 8.4 test container. They refuse to run against any database whose name does not end in <code>_test</code>.</p>
+    <div class="bars" id="bars"></div>
+  </div>
+  <div>
+    <h2>Concurrency is proven with real parallel processes</h2>
+    <p class="lede">Separate PHP processes start at the same instant against the test database.</p>
+    <div class="proof">
+      <div><b>200 unique</b>invoice numbers from 8 processes, gap-free</div>
+      <div><b>100 of 160</b>stock issues succeed against 100 units; never oversold</div>
+      <div><b>1 of 6</b>parallel posts of one invoice succeeds</div>
+      <div><b>1 invoice</b>from the same mobile transaction synced 5 times at once</div>
+    </div>
+  </div>
+</div></section>
+
+<section class="band"><div class="wrap two">
+  <div>
+    <h2>Defects found by verification, all fixed</h2>
+    <ul class="ruled" id="defects"></ul>
+  </div>
+  <div>
+    <h2>Known limitations to plan for</h2>
+    <ul class="ruled" id="limits"></ul>
+  </div>
+</div></section>
+
+<section class="band white"><div class="wrap two">
+  <div>
+    <h2>The company must confirm these before go-live</h2>
+    <ol id="confirm"></ol>
+  </div>
+  <div>
+    <h2>Recommended next steps</h2>
+    <ol id="next"></ol>
+  </div>
+</div></section>
+
+<footer class="band"><div class="wrap">
+  <p>Full documentation is in the repository under <code>docs/</code>: architecture and 13 decision records, database design, ERD, a generated table catalog and data dictionary, accounting posting rules, inventory valuation, tax, offline sync, API standards with OpenAPI, security, testing, deployment, the Phase 2 manufacturing and Phase 3 payroll designs, and this report as <code>COMPLETION_REPORT.md</code>.</p>
+</div></footer>
+
+<script>
+{
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const mark=v=>`<i class="dot ${v}" aria-label="${v==='y'?'yes':v==='p'?'partial':'no'}"></i>`;
+const rows=[
+ ['Working Laravel backend foundation','y','y','y','Queue-based sync; production deployment','Hosting environment'],
+ ['MySQL database schema','y','y','y','Partitioning of growth tables',''],
+ ['Complete migrations','y','y','y','',''],
+ ['Entity relationship diagram','y','x','y','',''],
+ ['Table catalog and data dictionary','y','y','y','',''],
+ ['Modular backend structure','y','y','y','Purchasing, returns, banking, tax payment services',''],
+ ['Authentication foundation','y','y','y','Self-service password reset, 2FA','Password policy, token lifetime'],
+ ['Role and permission foundation','y','y','y','Branch-level data scoping','Role matrix per job'],
+ ['Audit logging foundation','y','y','y','Audit export','Retention period'],
+ ['Accounting engine foundation','y','y','y','Year-end close, purchasing and returns postings, bank reconciliation','Chart of accounts, mappings, FY start'],
+ ['Inventory ledger foundation','y','y','y','Stock count posting, GRN, returns, FEFO','Weighted average policy'],
+ ['Transaction and document numbering','y','y','y','','Prefixes, yearly reset'],
+ ['Idempotency foundation','y','y','y','',''],
+ ['API versioning foundation','y','y','y','Master-data CRUD APIs',''],
+ ['OpenAPI documentation','y','x','y','Richer examples',''],
+ ['Automated testing infrastructure','y','y','y','CI pipeline',''],
+ ['Database setup and deployment docs','y','p','y','Staging run, backups, monitoring','Hosting, backup retention'],
+ ['Future manufacturing database design','y','x','y','All Phase 2 workflows','Costing method, yields'],
+ ['Future HR and payroll database design','y','x','y','All Phase 3 workflows','Statutory rates and policies'],
+ ['Technical completion report','y','x','y','','']
+];
+document.querySelector('#register tbody').innerHTML=rows.map((r,i)=>`<tr><td class="n">${i+1}</td><td class="d">${esc(r[0])}</td><td class="m">${mark(r[1])}</td><td class="m">${mark(r[2])}</td><td class="m">${mark(r[3])}</td><td>${esc(r[4])}</td><td class="c">${esc(r[5])}</td></tr>`).join('');
+const areas=[['Identity and access',17],['Accounting',15],['Sales and receipts',14],['Platform integrity',13],['Inventory',12],['Tax',7],['Mobile sync',6],['Concurrency',4,1],['Decimal maths',3]];
+const max=Math.max(...areas.map(a=>a[1]));
+document.getElementById('bars').innerHTML=areas.map(a=>`<div class="bar"><span>${esc(a[0])}</span><i class="${a[2]?'hot':''}" style="width:${(a[1]/max*100).toFixed(1)}%"></i><em>${a[1]}</em></div>`).join('');
+const list=(id,items)=>{document.getElementById(id).innerHTML=items.map(t=>Array.isArray(t)?`<li><b>${esc(t[0])}</b>${esc(t[1])}</li>`:`<li>${esc(t)}</li>`).join('')};
+list('defects',[
+ ['Deadlock on the first document number of a year','The missing sequence row is now created on a separate connection, then locked.'],
+ ['Deadlock in the inventory ledger under load','Only missing stock rows are inserted; existing rows are locked directly in sorted order.'],
+ ['Reconciliation ignored GL differences','"Balanced" now requires the ledger, the projections and the GL to agree.'],
+ ['A device could sync under another user','A device assigned to a sales rep now accepts only that rep\'s login.'],
+ ['Stock document APIs exposed internal ids','They now return resources with public ULIDs.']
+]);
+list('limits',[
+ ['Web write endpoints take internal ids','Integer ids remain until the master-data APIs exist; mobile sync already uses ULIDs.'],
+ ['Input VAT on expenses is not split out','The full expense amount goes to the expense account for now.'],
+ ['No year-end closing','The balance sheet shows unappropriated earnings until closing is built.'],
+ ['Mobile sync runs inside the request','Batches are capped at 200 items; a queued mode is planned.'],
+ ['Cash sales pass through receivables','A receipt settles them. The client must confirm this treatment.']
+]);
+list('confirm',['Chart of accounts, account mappings and financial year start (default April)','Applicable taxes, rates, effective dates and VAT-on-SSCL treatment (no rates are seeded)','Weighted-average costing and any warehouse allowed to go negative','Document number prefixes and the yearly reset','Credit-limit override rights and credit days','Free-issue and discount accounting','GPS tracking privacy notice, consent and retention','Password, token and lockout policy','Role definitions per job function']);
+list('next',['Master-data APIs with ULID references, plus mobile download endpoints','Purchasing: orders, goods received, supplier invoices and payments','Sales returns, credit notes, cheques, deposits and bank reconciliation','Year-end closing and opening-balance import','A CI pipeline running Pint, Larastan and the test suite on MySQL 8.4','Staging deployment with backups and monitoring']);
+}
+</script>
+</body>
+</html>
