@@ -1,0 +1,141 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:wellawaya_erp_mobile/core/auth/secure_store.dart';
+import 'package:wellawaya_erp_mobile/core/errors/api_exception.dart';
+import 'package:wellawaya_erp_mobile/core/providers.dart';
+import 'package:wellawaya_erp_mobile/features/authentication/application/session_controller.dart';
+import 'package:wellawaya_erp_mobile/features/authentication/data/auth_models.dart';
+
+import '../support/fake_api.dart';
+
+void main() {
+  test('login stores the token securely, never the password, and registers the device', () async {
+    final api = FakeApi();
+    stubSignIn(api, deviceStatus: 'pending');
+    final store = MemorySecureStore();
+    final c = makeContainer(api, store: store);
+
+    await c.read(sessionProvider.notifier).login('nimal', 'p@ss');
+    final s = c.read(sessionProvider);
+
+    expect(s.status, SessionStatus.authenticated);
+    expect(s.user!.name, 'Nimal Perera');
+    expect(store.values[SecureKeys.accessToken], '1|secret-token');
+    expect(store.values.values, isNot(contains('p@ss')));
+    final login = api.calls('POST', 'auth/login').single.json;
+    expect(login['device_name'], 'Test Phone (Wellawaya Mobile)');
+    expect(login['device_identifier'], testDevice.identifier);
+    final reg = api.calls('POST', 'mobile/devices').single.json;
+    expect(reg['platform'], 'android');
+    expect(s.device, DeviceApproval.pending);
+    expect(s.deviceId, '01JDEVICE00000000000000000');
+    expect(s.needsDeviceGate, isTrue);
+  });
+
+  test('wrong credentials surface INVALID_CREDENTIALS and keep the user signed out', () async {
+    final api = FakeApi();
+    api.reply('POST', 'auth/login', 401, {'message': 'The username or password is incorrect.', 'error': {'code': 'INVALID_CREDENTIALS'}});
+    final c = makeContainer(api);
+    c.read(sessionProvider.notifier).state = const SessionState(status: SessionStatus.unauthenticated);
+
+    await expectLater(c.read(sessionProvider.notifier).login('x', 'y'),
+        throwsA(isA<ApiException>().having((e) => e.code, 'code', 'INVALID_CREDENTIALS')));
+    expect(c.read(sessionProvider).status, SessionStatus.unauthenticated);
+  });
+
+  test('a stored token is restored through auth/me (token persistence)', () async {
+    final api = FakeApi();
+    stubSignIn(api);
+    final store = MemorySecureStore()..values[SecureKeys.accessToken] = '1|secret-token';
+    final c = makeContainer(api, store: store);
+
+    await c.read(sessionProvider.notifier).restore();
+
+    expect(c.read(sessionProvider).status, SessionStatus.authenticated);
+    expect(api.calls('GET', 'auth/me').single.headers['Authorization'], 'Bearer 1|secret-token');
+    expect(c.read(sessionProvider).deviceActive, isTrue);
+  });
+
+  test('an expired token stored locally is discarded without calling the server', () async {
+    final api = FakeApi();
+    final store = MemorySecureStore()
+      ..values[SecureKeys.accessToken] = 'old'
+      ..values[SecureKeys.tokenExpiresAt] = DateTime.now().toUtc().subtract(const Duration(minutes: 1)).toIso8601String();
+    final c = makeContainer(api, store: store);
+
+    await c.read(sessionProvider.notifier).restore();
+
+    expect(c.read(sessionProvider).status, SessionStatus.unauthenticated);
+    expect(api.requests, isEmpty);
+    expect(store.values.containsKey(SecureKeys.accessToken), isFalse);
+  });
+
+  test('a token revoked on the server (401) ends the session with a notice', () async {
+    final api = FakeApi();
+    api.reply('GET', 'auth/me', 401, {'message': 'Unauthenticated.', 'error': {'code': 'UNAUTHENTICATED'}});
+    final store = MemorySecureStore()..values[SecureKeys.accessToken] = 'revoked';
+    final c = makeContainer(api, store: store);
+
+    await c.read(sessionProvider.notifier).restore();
+
+    final s = c.read(sessionProvider);
+    expect(s.status, SessionStatus.unauthenticated);
+    expect(s.expiredNotice, isTrue);
+    expect(store.values.containsKey(SecureKeys.accessToken), isFalse);
+  });
+
+  test('any 401 during use signs the user out (unauthorized access)', () async {
+    final api = FakeApi();
+    stubSignIn(api);
+    final store = MemorySecureStore();
+    final c = makeContainer(api, store: store);
+    await c.read(sessionProvider.notifier).login('nimal', 'p');
+    api.reply('GET', 'master-data/customers', 401, {'message': 'Unauthenticated.', 'error': {'code': 'UNAUTHENTICATED'}});
+
+    await expectLater(c.read(apiClientProvider).getData('master-data/customers'), throwsA(isA<ApiException>()));
+    await Future<void>.delayed(Duration.zero);
+
+    expect(c.read(sessionProvider).status, SessionStatus.unauthenticated);
+    expect(store.values.containsKey(SecureKeys.accessToken), isFalse);
+  });
+
+  test('logout revokes the token on the server and removes it locally', () async {
+    final api = FakeApi();
+    stubSignIn(api);
+    final store = MemorySecureStore();
+    final c = makeContainer(api, store: store);
+    await c.read(sessionProvider.notifier).login('nimal', 'p');
+
+    await c.read(sessionProvider.notifier).logout();
+
+    expect(api.calls('POST', 'auth/logout'), hasLength(1));
+    expect(store.values.containsKey(SecureKeys.accessToken), isFalse);
+    expect(c.read(sessionProvider).status, SessionStatus.unauthenticated);
+  });
+
+  test('logout still clears the token when offline', () async {
+    final api = FakeApi();
+    stubSignIn(api);
+    final store = MemorySecureStore();
+    final c = makeContainer(api, store: store);
+    await c.read(sessionProvider.notifier).login('nimal', 'p');
+    api.on('POST', 'auth/logout', (_) => const FakeReply.network());
+
+    await c.read(sessionProvider.notifier).logout();
+
+    expect(store.values.containsKey(SecureKeys.accessToken), isFalse);
+  });
+
+  test('a user without mobile.sync is not registered as a device', () async {
+    final api = FakeApi();
+    stubSignIn(api);
+    api.reply('POST', 'auth/login', 200, {
+      'data': {'access_token': 't', 'user': userJson(), 'permissions': ['master_data.customers.view']}
+    });
+    final c = makeContainer(api);
+
+    await c.read(sessionProvider.notifier).login('viewer', 'p');
+
+    expect(c.read(sessionProvider).device, DeviceApproval.notPermitted);
+    expect(api.calls('POST', 'mobile/devices'), isEmpty);
+  });
+}

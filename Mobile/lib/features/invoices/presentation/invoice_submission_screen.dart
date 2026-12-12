@@ -1,0 +1,144 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../../core/errors/api_exception.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/format.dart';
+import '../../../core/widgets/common.dart';
+import '../../../core/widgets/state_views.dart';
+import '../data/invoice_outbox.dart';
+import '../data/invoice_repository.dart';
+import 'invoice_detail_screen.dart';
+
+final _outboxEntryProvider = FutureProvider.autoDispose.family<OutboxEntry?, String>(
+    (ref, id) => ref.watch(invoiceOutboxProvider).find(id));
+
+/// Result of a submission, and the place to retry an unconfirmed invoice.
+class InvoiceSubmissionScreen extends ConsumerStatefulWidget {
+  const InvoiceSubmissionScreen({super.key, required this.clientTransactionId});
+
+  final String clientTransactionId;
+
+  @override
+  ConsumerState<InvoiceSubmissionScreen> createState() => _InvoiceSubmissionScreenState();
+}
+
+class _InvoiceSubmissionScreenState extends ConsumerState<InvoiceSubmissionScreen> {
+  bool _busy = false;
+
+  Future<void> _retry() async {
+    setState(() => _busy = true);
+    try {
+      await ref.read(invoiceOutboxProvider).send(widget.clientTransactionId);
+    } finally {
+      ref.invalidate(_outboxEntryProvider(widget.clientTransactionId));
+      ref.invalidate(unconfirmedInvoicesProvider);
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _discard() async {
+    await ref.read(invoiceOutboxProvider).discardRejected(widget.clientTransactionId);
+    ref.invalidate(unconfirmedInvoicesProvider);
+    if (mounted) context.pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final entry = ref.watch(_outboxEntryProvider(widget.clientTransactionId));
+    return Scaffold(
+      appBar: AppBar(title: const Text('Invoice submission')),
+      body: entry.when(
+        loading: () => const LoadingView(),
+        error: (e, _) => ErrorView(error: e),
+        data: (e) {
+          if (e == null) {
+            return const EmptyView(title: 'Not found', message: 'This submission is no longer stored on the device.');
+          }
+          return ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: switch (e.status) {
+            OutboxStatus.synced => [
+                Notice(
+                  tone: NoticeTone.success,
+                  title: 'Invoice ${e.serverReference ?? ''} posted',
+                  message: 'The server confirmed and posted this invoice. Figures below are the server\'s.',
+                ),
+                const SizedBox(height: 12),
+                if (e.serverId != null) _ServerInvoice(id: e.serverId!) else const Notice(message: 'The server did not return the invoice id.'),
+              ],
+            OutboxStatus.pending => [
+                Notice(
+                  tone: NoticeTone.warning,
+                  title: 'Not confirmed yet',
+                  message: 'The invoice is saved on this phone but the server has not confirmed it'
+                      '${e.errorMessage != null ? ':\n${e.errorMessage}' : '.'}\n\n'
+                      'Retrying is safe: it re-sends the same invoice, and the server will never create it twice.',
+                ),
+                const SizedBox(height: 12),
+                _Summary(entry: e),
+                const SizedBox(height: 16),
+                FilledButton.icon(
+                  onPressed: _busy ? null : _retry,
+                  icon: _busy
+                      ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                      : const Icon(Icons.cloud_upload_outlined),
+                  label: Text(_busy ? 'Sending…' : 'Retry now'),
+                ),
+              ],
+            OutboxStatus.rejected => [
+                Notice(
+                  tone: NoticeTone.danger,
+                  title: 'Rejected by the server',
+                  message: friendlyMessageFor(e.errorCode, e.errorMessage ?? 'The invoice was not accepted.'),
+                ),
+                const SizedBox(height: 12),
+                _Summary(entry: e),
+                const SizedBox(height: 16),
+                const Text('Nothing was posted. Correct the problem and create a new invoice.',
+                    style: TextStyle(color: AppColors.fgMuted)),
+                const SizedBox(height: 12),
+                OutlinedButton.icon(onPressed: _discard, icon: const Icon(Icons.delete_outline_rounded), label: const Text('Remove from this phone')),
+              ],
+          });
+        },
+      ),
+    );
+  }
+}
+
+class _Summary extends StatelessWidget {
+  const _Summary({required this.entry});
+
+  final OutboxEntry entry;
+
+  @override
+  Widget build(BuildContext context) => SectionCard(
+        title: 'Saved invoice',
+        child: Column(children: [
+          InfoRow('Customer', entry.customerName),
+          InfoRow('Warehouse', entry.summary['warehouse']?.toString()),
+          InfoRow('Payment type', titleCase(entry.summary['sale_type']?.toString())),
+          InfoRow('Lines', entry.summary['line_count']?.toString()),
+          InfoRow('Net (preview)', money(entry.summary['net_preview']?.toString())),
+          InfoRow('Saved', timestamp(entry.clientCreatedAt)),
+          InfoRow('Attempts', '${entry.attempts}'),
+          InfoRow('Reference', entry.clientTransactionId),
+        ]),
+      );
+}
+
+class _ServerInvoice extends ConsumerWidget {
+  const _ServerInvoice({required this.id});
+
+  final String id;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final inv = ref.watch(invoiceProvider(id));
+    return inv.when(
+      loading: () => const LoadingView(label: 'Loading invoice from server…'),
+      error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(invoiceProvider(id))),
+      data: (i) => InvoiceDocument(invoice: i),
+    );
+  }
+}

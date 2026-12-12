@@ -1,0 +1,258 @@
+import 'dart:convert';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:sqflite/sqflite.dart';
+
+import '../../../core/errors/api_exception.dart';
+import '../../../core/providers.dart';
+import '../../../core/storage/local_db.dart';
+import '../../../core/sync/sync_client.dart';
+import '../../../core/utils/json.dart';
+
+/// Outbox entry status. Only [synced] means the server holds the invoice.
+enum OutboxStatus {
+  /// Saved locally; the server has not confirmed it (never sent, network failure, server error).
+  pending,
+
+  /// Server acknowledged `processed` or `duplicate`.
+  synced,
+
+  /// Server refused it permanently (validation or business rule). Never retried unchanged.
+  rejected,
+}
+
+class OutboxEntry {
+  const OutboxEntry({
+    required this.clientTransactionId,
+    required this.type,
+    required this.payloadJson,
+    required this.summary,
+    required this.clientCreatedAt,
+    required this.status,
+    this.attempts = 0,
+    this.lastAttemptAt,
+    this.serverId,
+    this.serverReference,
+    this.errorCode,
+    this.errorMessage,
+  });
+
+  final String clientTransactionId;
+  final String type;
+
+  /// Exact JSON sent on every attempt, so retries hash identically on the server.
+  final String payloadJson;
+
+  /// Display data (customer name, line count, preview total) — never sent.
+  final Map<String, dynamic> summary;
+  final String clientCreatedAt;
+  final OutboxStatus status;
+  final int attempts;
+  final String? lastAttemptAt;
+  final String? serverId;
+  final String? serverReference;
+  final String? errorCode;
+  final String? errorMessage;
+
+  String get customerName => asString(summary['customer_name']) ?? 'Customer';
+
+  factory OutboxEntry.fromRow(Map<String, Object?> r) => OutboxEntry(
+        clientTransactionId: r['client_transaction_id'] as String,
+        type: r['type'] as String,
+        payloadJson: r['payload'] as String,
+        summary: asMap(jsonDecode(r['summary'] as String)) ?? const {},
+        clientCreatedAt: r['client_created_at'] as String,
+        status: OutboxStatus.values.byName(r['status'] as String),
+        attempts: (r['attempts'] as int?) ?? 0,
+        lastAttemptAt: r['last_attempt_at'] as String?,
+        serverId: r['server_id'] as String?,
+        serverReference: r['server_reference'] as String?,
+        errorCode: r['error_code'] as String?,
+        errorMessage: r['error_message'] as String?,
+      );
+}
+
+/// Outcome of one submission attempt.
+class SubmitOutcome {
+  const SubmitOutcome({required this.entry, this.errorDetails, this.transportError});
+
+  final OutboxEntry entry;
+  final Map<String, dynamic>? errorDetails;
+
+  /// Set when the request did not get an acknowledgement (network, 5xx, 401/403).
+  final ApiException? transportError;
+
+  bool get confirmed => entry.status == OutboxStatus.synced;
+  bool get rejected => entry.status == OutboxStatus.rejected;
+  bool get unconfirmed => entry.status == OutboxStatus.pending;
+}
+
+/// Sends invoices through `POST /mobile/sync` (`sales_invoice`), which creates **and posts**
+/// the invoice with server pricing, tax, discount limits, credit and stock checks.
+///
+/// Exactly-once rules:
+/// 1. The entry (id + exact payload) is written locally **before** the first request.
+/// 2. Retries resend the same id and the same bytes. The server answers `duplicate` with the
+///    original invoice if it already applied it, so no second invoice can be created.
+/// 3. Only a `processed`/`duplicate` acknowledgement marks the entry synced.
+class InvoiceOutbox {
+  InvoiceOutbox(this._db, this._sync);
+
+  final LocalDb _db;
+  final SyncClient _sync;
+
+  static const _table = 'outbox';
+  static const invoiceType = 'sales_invoice';
+
+  Future<OutboxEntry> enqueue({
+    required Map<String, dynamic> payload,
+    required Map<String, dynamic> summary,
+    String? clientTransactionId,
+  }) async {
+    final db = await _db.db;
+    final id = clientTransactionId ?? SyncClient.newId();
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.insert(
+      _table,
+      {
+        'client_transaction_id': id,
+        'type': invoiceType,
+        'payload': jsonEncode(payload),
+        'summary': jsonEncode(summary),
+        'client_created_at': now,
+        'status': OutboxStatus.pending.name,
+        'attempts': 0,
+      },
+      conflictAlgorithm: ConflictAlgorithm.abort,
+    );
+    return (await find(id))!;
+  }
+
+  Future<OutboxEntry?> find(String id) async {
+    final db = await _db.db;
+    final rows = await db.query(_table, where: 'client_transaction_id = ?', whereArgs: [id], limit: 1);
+    return rows.isEmpty ? null : OutboxEntry.fromRow(rows.first);
+  }
+
+  Future<List<OutboxEntry>> list({OutboxStatus? status}) async {
+    final db = await _db.db;
+    final rows = await db.query(
+      _table,
+      where: status == null ? null : 'status = ?',
+      whereArgs: status == null ? null : [status.name],
+      orderBy: 'client_created_at DESC',
+    );
+    return rows.map(OutboxEntry.fromRow).toList();
+  }
+
+  /// Entries the server has not confirmed (pending or rejected).
+  Future<List<OutboxEntry>> unconfirmed() async =>
+      (await list()).where((e) => e.status != OutboxStatus.synced).toList();
+
+  /// Sends one stored entry (first attempt or retry). Rejected entries are not resent.
+  Future<SubmitOutcome> send(String id) async {
+    final entry = await find(id);
+    if (entry == null) throw StateError('Outbox entry $id not found');
+    if (entry.status != OutboxStatus.pending) return SubmitOutcome(entry: entry);
+
+    final db = await _db.db;
+    final attemptAt = DateTime.now().toUtc().toIso8601String();
+    try {
+      final acks = await _sync.send([
+        SyncItem(
+          clientTransactionId: entry.clientTransactionId,
+          type: entry.type,
+          clientCreatedAt: entry.clientCreatedAt,
+          payload: asMap(jsonDecode(entry.payloadJson)) ?? const {},
+        ),
+      ]);
+      final ack = acks.where((a) => a.clientTransactionId == id).firstOrNull;
+      if (ack == null) {
+        await _update(db, id, {
+          'attempts': entry.attempts + 1,
+          'last_attempt_at': attemptAt,
+          'error_code': 'NO_ACKNOWLEDGEMENT',
+          'error_message': 'The server did not acknowledge this invoice. Retry to confirm.',
+        });
+        return SubmitOutcome(entry: (await find(id))!);
+      }
+      if (ack.isConfirmed) {
+        await _update(db, id, {
+          'status': OutboxStatus.synced.name,
+          'attempts': entry.attempts + 1,
+          'last_attempt_at': attemptAt,
+          'server_id': ack.serverId,
+          'server_reference': ack.serverReference,
+          'error_code': null,
+          'error_message': null,
+        });
+      } else if (ack.status == SyncItemStatus.rejected) {
+        await _update(db, id, {
+          'status': OutboxStatus.rejected.name,
+          'attempts': entry.attempts + 1,
+          'last_attempt_at': attemptAt,
+          'error_code': ack.errorCode,
+          'error_message': ack.errorMessage,
+        });
+      } else {
+        // `failed`: unexpected server error, safe to retry with the same id.
+        await _update(db, id, {
+          'attempts': entry.attempts + 1,
+          'last_attempt_at': attemptAt,
+          'error_code': ack.errorCode ?? 'SERVER_ERROR',
+          'error_message': ack.errorMessage ?? 'The server could not process the invoice; retry later.',
+        });
+      }
+      return SubmitOutcome(entry: (await find(id))!, errorDetails: ack.errorDetails);
+    } on ApiException catch (e) {
+      // No acknowledgement: the outcome is unknown, so the entry stays pending with the same id.
+      await _update(db, id, {
+        'attempts': entry.attempts + 1,
+        'last_attempt_at': attemptAt,
+        'error_code': e.code ?? e.kind.name,
+        'error_message': e.userMessage,
+      });
+      return SubmitOutcome(entry: (await find(id))!, transportError: e);
+    }
+  }
+
+  /// Retries every pending entry. Returns how many became confirmed.
+  Future<int> retryPending() async {
+    var confirmed = 0;
+    for (final e in await list(status: OutboxStatus.pending)) {
+      final outcome = await send(e.clientTransactionId);
+      if (outcome.confirmed) confirmed++;
+      if (outcome.transportError?.kind == ApiFailureKind.network) break;
+    }
+    return confirmed;
+  }
+
+  /// Removes a rejected entry (the representative will correct and create a new invoice).
+  /// Pending entries cannot be discarded: the server may already hold them.
+  Future<void> discardRejected(String id) async {
+    final entry = await find(id);
+    if (entry == null || entry.status != OutboxStatus.rejected) return;
+    final db = await _db.db;
+    await db.delete(_table, where: 'client_transaction_id = ?', whereArgs: [id]);
+  }
+
+  /// Removes confirmed entries older than [age]; the server is the record.
+  Future<void> pruneSynced({Duration age = const Duration(days: 7)}) async {
+    final db = await _db.db;
+    final cutoff = DateTime.now().toUtc().subtract(age).toIso8601String();
+    await db.delete(_table, where: 'status = ? AND client_created_at < ?', whereArgs: [OutboxStatus.synced.name, cutoff]);
+  }
+
+  Future<void> _update(Database db, String id, Map<String, Object?> values) =>
+      db.update(_table, values, where: 'client_transaction_id = ?', whereArgs: [id]);
+}
+
+final syncClientProvider =
+    Provider<SyncClient>((ref) => SyncClient(ref.watch(apiClientProvider), ref.watch(deviceIdentityProvider)));
+
+final invoiceOutboxProvider =
+    Provider<InvoiceOutbox>((ref) => InvoiceOutbox(ref.watch(localDbProvider), ref.watch(syncClientProvider)));
+
+/// Unconfirmed invoices (pending or rejected), refreshed by invalidation.
+final unconfirmedInvoicesProvider =
+    FutureProvider.autoDispose<List<OutboxEntry>>((ref) => ref.watch(invoiceOutboxProvider).unconfirmed());

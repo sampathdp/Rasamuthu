@@ -1,0 +1,96 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../features/authentication/application/session_controller.dart';
+import '../../features/authentication/presentation/device_gate_screen.dart';
+import '../../features/authentication/presentation/login_screen.dart';
+import '../../features/collections/presentation/collections_screen.dart';
+import '../../features/customers/data/customer_models.dart';
+import '../../features/customers/presentation/customer_detail_screen.dart';
+import '../../features/customers/presentation/customer_list_screen.dart';
+import '../../features/dashboard/presentation/dashboard_screen.dart';
+import '../../features/invoices/presentation/invoice_create_screen.dart';
+import '../../features/invoices/presentation/invoice_detail_screen.dart';
+import '../../features/invoices/presentation/invoice_list_screen.dart';
+import '../../features/invoices/presentation/invoice_submission_screen.dart';
+import '../../features/location/presentation/location_screen.dart';
+import '../../features/products/presentation/product_detail_screen.dart';
+import '../../features/products/presentation/product_list_screen.dart';
+import '../../features/profile/presentation/more_screen.dart';
+import '../widgets/state_views.dart';
+
+/// Bridges Riverpod session changes to GoRouter's refresh.
+class _SessionListenable extends ChangeNotifier {
+  _SessionListenable(Ref ref) {
+    ref.listen(sessionProvider, (_, _) => notifyListeners());
+  }
+}
+
+final routerProvider = Provider<GoRouter>((ref) {
+  final refresh = _SessionListenable(ref);
+  ref.onDispose(refresh.dispose);
+
+  return GoRouter(
+    initialLocation: '/home',
+    refreshListenable: refresh,
+    redirect: (context, state) {
+      final s = ref.read(sessionProvider);
+      final loc = state.matchedLocation;
+      if (s.status == SessionStatus.unknown) return loc == '/splash' ? null : '/splash';
+      if (s.status == SessionStatus.unauthenticated) return loc == '/login' ? null : '/login';
+      if (s.needsDeviceGate) return loc == '/device' ? null : '/device';
+      if (loc == '/login' || loc == '/splash' || loc == '/device') return '/home';
+      return null;
+    },
+    routes: [
+      GoRoute(path: '/splash', builder: (_, _) => const Scaffold(body: LoadingView(label: 'Starting…'))),
+      GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
+      GoRoute(path: '/device', builder: (_, _) => const DeviceGateScreen()),
+      StatefulShellRoute.indexedStack(
+        builder: (context, state, shell) => _HomeShell(shell: shell),
+        branches: [
+          StatefulShellBranch(routes: [GoRoute(path: '/home', builder: (_, _) => const DashboardScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/customers', builder: (_, _) => const CustomerListScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/invoices', builder: (_, _) => const InvoiceListScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/location', builder: (_, _) => const LocationScreen())]),
+          StatefulShellBranch(routes: [GoRoute(path: '/more', builder: (_, _) => const MoreScreen())]),
+        ],
+      ),
+      GoRoute(path: '/customers/:id', builder: (_, s) => CustomerDetailScreen(customerId: s.pathParameters['id']!)),
+      GoRoute(path: '/products', builder: (_, _) => const ProductListScreen()),
+      GoRoute(path: '/products/:id', builder: (_, s) => ProductDetailScreen(productId: s.pathParameters['id']!)),
+      GoRoute(path: '/invoices/new', builder: (_, s) => InvoiceCreateScreen(initialCustomer: s.extra is Customer ? s.extra as Customer : null)),
+      GoRoute(
+        path: '/invoices/outbox/:id',
+        builder: (_, s) => InvoiceSubmissionScreen(clientTransactionId: s.pathParameters['id']!),
+      ),
+      GoRoute(path: '/invoices/:id', builder: (_, s) => InvoiceDetailScreen(invoiceId: s.pathParameters['id']!)),
+      GoRoute(path: '/collections', builder: (_, _) => const CollectionsScreen()),
+      GoRoute(path: '/pick/customer', builder: (_, _) => const CustomerListScreen(pickMode: true)),
+      GoRoute(path: '/pick/product', builder: (_, _) => const ProductListScreen(pickMode: true)),
+    ],
+  );
+});
+
+class _HomeShell extends StatelessWidget {
+  const _HomeShell({required this.shell});
+
+  final StatefulNavigationShell shell;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: shell,
+        bottomNavigationBar: NavigationBar(
+          selectedIndex: shell.currentIndex,
+          onDestinationSelected: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
+          destinations: const [
+            NavigationDestination(icon: Icon(Icons.space_dashboard_outlined), selectedIcon: Icon(Icons.space_dashboard_rounded), label: 'Home'),
+            NavigationDestination(icon: Icon(Icons.storefront_outlined), selectedIcon: Icon(Icons.storefront_rounded), label: 'Customers'),
+            NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long_rounded), label: 'Invoices'),
+            NavigationDestination(icon: Icon(Icons.location_on_outlined), selectedIcon: Icon(Icons.location_on_rounded), label: 'Location'),
+            NavigationDestination(icon: Icon(Icons.more_horiz_rounded), label: 'More'),
+          ],
+        ),
+      );
+}

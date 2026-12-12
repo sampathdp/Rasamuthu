@@ -1,0 +1,80 @@
+# GPS Tracking Design
+
+## Principles
+
+- Transparent: tracking runs only after the representative presses **Start**, and a persistent notification is visible the whole time.
+- Representative-controlled: **Stop** ends collection immediately. Signing out also stops tracking.
+- No background-location permission: Android's "While using the app" permission is enough because collection runs inside a foreground service started from the app.
+- No silent loss: points are written to SQLite first and removed only after the server acknowledges them.
+
+## Backend contract
+
+There is no dedicated GPS endpoint; points go through mobile sync (`GpsPointsSyncHandler`):
+
+```
+POST /api/v1/mobile/sync           X-Device-Id: <device_identifier>
+items[].type = "gps_points"
+items[].payload.points[] = {
+  client_point_id  (26-char ULID, unique per device)
+  latitude, longitude
+  accuracy_meters  (0–100000, optional)
+  speed_mps        (0–200, optional)
+  heading_degrees  (integer 0–359, optional)
+  event_type       ("track")
+  recorded_at      (ISO-8601 UTC)
+}
+```
+
+The server stores points with `INSERT IGNORE` on (device, client_point_id), so re-sending a point after a lost reply never duplicates it. There is no tracking-session reference in the API, so the app sends none.
+
+Out-of-range optional values are omitted rather than clamped. Up to 200 points are sent per item (server maximum `ERP_SYNC_MAX_GPS_POINTS`, default 500).
+
+## Permission flow
+
+| State | What the app shows | Action |
+|---|---|---|
+| Not asked / denied | Explanation sheet: what is recorded, why, when it runs, the notification, no background permission | "Continue" requests "While using the app" |
+| Permanently denied | Red notice | "Open app settings" |
+| Location services off | Red notice | "Open location settings" |
+| Granted | Green notice | Start is allowed |
+| Device not approved | Warning | Start refused with a message |
+| Role without `mobile.sync` | Message | Start refused |
+
+On Android 13+ the app also requests notification permission when tracking starts, so the tracking notification is visible.
+
+Manifest permissions: `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, `POST_NOTIFICATIONS`, `INTERNET`. `ACCESS_BACKGROUND_LOCATION` is deliberately absent.
+
+## Sampling and battery
+
+- Interval selectable in the app: 30 s, 1 min (default), 2 min, 5 min; stored in shared preferences. Default can be changed at build time with `--dart-define=GPS_INTERVAL_SECONDS=...`.
+- Distance filter 25 m (`GPS_DISTANCE_FILTER_METERS`).
+- The controller drops fixes that arrive sooner than 80 % of the interval, even if the platform delivers faster.
+- No wake lock is requested.
+- Upload runs every 2 × interval (between 60 s and 10 min) while tracking, plus on Start and once on Stop.
+
+## Upload and failure handling
+
+1. Each accepted fix is stored with a new ULID `client_point_id`, `uploaded = 0`.
+2. Upload takes the oldest waiting points (≤200), sends one `gps_points` item.
+3. `processed` / `duplicate`: points marked `uploaded = 1`.
+4. `rejected`: points marked `uploaded = -1` and the error is shown (they cannot succeed unchanged).
+5. Network error, 5xx or `failed`: points stay waiting; connection shown as offline; next upload retries.
+6. Uploaded points older than 2 days are deleted locally; the server keeps the record.
+
+On Stop, collection ends at once and one final upload of already-recorded points is attempted. If it fails, the waiting points are uploaded only when the representative taps "Upload waiting points" or starts tracking again. Nothing new is collected while tracking is off.
+
+## Screen
+
+Location tab: tracking status, connection status, latitude, longitude, accuracy, last fix time, last upload time, waiting count, Start / Stop, Upload waiting points, interval chips, and a map of **today's points recorded on this phone** (shown only when points exist; OpenStreetMap tiles need a connection).
+
+Server route history (`GET gps/route-history`) is not used: it needs `gps.view` and an integer representative id, neither available to representatives (audit G12).
+
+Invoices submitted while tracking carry the latest fix if it is less than 5 minutes old.
+
+## Business approvals required before production
+
+- Written employee notice and consent for location tracking (also flagged in the backend's `OFFLINE_SYNC_DESIGN.md`).
+- Policy on when tracking must be on (working hours, routes), and whether a representative may stop it.
+- Retention period: the backend purges after `ERP_GPS_RETENTION_DAYS` (default 365). The business should confirm this value.
+- Who may view route history (`gps.view`).
+- OpenStreetMap's public tile server is for light use; production should use a tile provider under contract.

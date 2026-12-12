@@ -1,0 +1,30 @@
+/// Build-time configuration.
+///
+/// The backend URL is never hard-coded. Pass it when building or running:
+///
+///   flutter run --dart-define=API_BASE_URL=http://10.0.2.2:8000/api/v1
+///   flutter build apk --debug --dart-define=API_BASE_URL=https://staging.example.lk/api/v1
+class AppConfig {
+  const AppConfig._();
+
+  /// Base URL of the Laravel API including the `/api/v1` prefix.
+  static const String apiBaseUrl = String.fromEnvironment('API_BASE_URL');
+
+  /// Default GPS sampling interval in seconds (overridable in the app settings).
+  static const int defaultGpsIntervalSeconds =
+      int.fromEnvironment('GPS_INTERVAL_SECONDS', defaultValue: 60);
+
+  /// Minimum distance in metres between two recorded points.
+  static const int gpsDistanceFilterMeters =
+      int.fromEnvironment('GPS_DISTANCE_FILTER_METERS', defaultValue: 25);
+
+  /// GPS points per sync item. The server accepts up to ERP_SYNC_MAX_GPS_POINTS (500 by default).
+  static const int gpsPointsPerUpload = 200;
+
+  static const Duration connectTimeout = Duration(seconds: 15);
+  static const Duration receiveTimeout = Duration(seconds: 45);
+
+  static bool get isConfigured => apiBaseUrl.trim().isNotEmpty;
+
+  static bool get usesHttps => apiBaseUrl.startsWith('https://');
+}

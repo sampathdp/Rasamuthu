@@ -1,0 +1,142 @@
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:wellawaya_erp_mobile/features/invoices/data/invoice_outbox.dart';
+
+import '../support/fake_api.dart';
+
+Map<String, dynamic> _payload() => {
+      'customer_id': '01JCUST0000000000000000001',
+      'warehouse_id': '01JWH000000000000000000001',
+      'sale_type': 'cash',
+      'invoice_date': '2026-12-12',
+      'items': [
+        {'product_id': '01JPROD0000000000000000001', 'unit_code': 'BTL', 'quantity': '10.0000', 'is_free_issue': false}
+      ],
+    };
+
+Map<String, dynamic> _ack(String id, String status, {String? code, String? message}) => {
+      'data': {
+        'batch_id': 'b',
+        'status': status == 'rejected' ? 'failed' : 'completed',
+        'results': [
+          {
+            'client_transaction_id': id,
+            'status': status,
+            if (status == 'processed' || status == 'duplicate') 'server_entity_type': 'sales_invoice',
+            if (status == 'processed' || status == 'duplicate') 'server_reference': 'INV-2026-000042',
+            if (status == 'processed' || status == 'duplicate') 'server_id': '01JINV00000000000000000001',
+            if (code != null) 'error_code': code,
+            if (message != null) 'error_message': message,
+          }
+        ],
+      }
+    };
+
+void main() {
+  test('submission sends the X-Device-Id header and a sales_invoice item; processed marks synced', () async {
+    final api = FakeApi();
+    api.on('POST', 'mobile/sync', (r) {
+      final item = (r.json['items'] as List).single as Map;
+      return FakeReply(200, _ack(item['client_transaction_id'] as String, 'processed'));
+    });
+    final outbox = makeContainer(api).read(invoiceOutboxProvider);
+
+    final entry = await outbox.enqueue(payload: _payload(), summary: {'customer_name': 'Lanka Stores'});
+    final outcome = await outbox.send(entry.clientTransactionId);
+
+    final req = api.calls('POST', 'mobile/sync').single;
+    expect(req.headers['X-Device-Id'], testDevice.identifier);
+    expect((req.json['batch_id'] as String).length, 26);
+    final item = (req.json['items'] as List).single as Map;
+    expect(item['type'], 'sales_invoice');
+    expect((item['client_transaction_id'] as String).length, 26);
+    expect(item['payload'], _payload());
+    expect(outcome.confirmed, isTrue);
+    expect(outcome.entry.serverReference, 'INV-2026-000042');
+    expect(outcome.entry.serverId, '01JINV00000000000000000001');
+  });
+
+  test('network failure keeps the invoice pending; retry resends the same id and bytes; duplicate confirms', () async {
+    final api = FakeApi();
+    var attempt = 0;
+    api.on('POST', 'mobile/sync', (r) {
+      attempt++;
+      final id = ((r.json['items'] as List).single as Map)['client_transaction_id'] as String;
+      // First attempt: the server applied it but the reply was lost. Second: server says duplicate.
+      return attempt == 1 ? const FakeReply.network() : FakeReply(200, _ack(id, 'duplicate'));
+    });
+    final outbox = makeContainer(api).read(invoiceOutboxProvider);
+    final entry = await outbox.enqueue(payload: _payload(), summary: {});
+
+    final first = await outbox.send(entry.clientTransactionId);
+    expect(first.unconfirmed, isTrue);
+    expect(first.transportError, isNotNull);
+    expect((await outbox.list(status: OutboxStatus.pending)), hasLength(1));
+
+    final second = await outbox.send(entry.clientTransactionId);
+    expect(second.confirmed, isTrue);
+
+    final calls = api.calls('POST', 'mobile/sync');
+    final items = calls.map((c) => (c.json['items'] as List).single as Map).toList();
+    expect(items[0]['client_transaction_id'], items[1]['client_transaction_id']);
+    expect(jsonEncode(items[0]['payload']), jsonEncode(items[1]['payload']));
+    // Only one outbox entry exists: no second invoice was created locally either.
+    expect(await outbox.list(), hasLength(1));
+  });
+
+  test('rejected invoices are not retried and show the backend error', () async {
+    final api = FakeApi();
+    api.on('POST', 'mobile/sync', (r) {
+      final id = ((r.json['items'] as List).single as Map)['client_transaction_id'] as String;
+      return FakeReply(200, _ack(id, 'rejected', code: 'INSUFFICIENT_STOCK', message: 'Insufficient stock of P001 in VAN1.'));
+    });
+    final outbox = makeContainer(api).read(invoiceOutboxProvider);
+    final entry = await outbox.enqueue(payload: _payload(), summary: {});
+
+    final outcome = await outbox.send(entry.clientTransactionId);
+    expect(outcome.rejected, isTrue);
+    expect(outcome.entry.errorCode, 'INSUFFICIENT_STOCK');
+
+    await outbox.retryPending();
+    await outbox.send(entry.clientTransactionId);
+    expect(api.calls('POST', 'mobile/sync'), hasLength(1));
+  });
+
+  test('a server "failed" acknowledgement stays pending for a safe retry', () async {
+    final api = FakeApi();
+    api.on('POST', 'mobile/sync', (r) {
+      final id = ((r.json['items'] as List).single as Map)['client_transaction_id'] as String;
+      return FakeReply(200, _ack(id, 'failed', code: 'SERVER_ERROR', message: 'retry later'));
+    });
+    final outbox = makeContainer(api).read(invoiceOutboxProvider);
+    final entry = await outbox.enqueue(payload: _payload(), summary: {});
+    final outcome = await outbox.send(entry.clientTransactionId);
+    expect(outcome.unconfirmed, isTrue);
+    expect(outcome.entry.attempts, 1);
+  });
+
+  test('device not approved (403) keeps the invoice pending', () async {
+    final api = FakeApi();
+    api.reply('POST', 'mobile/sync', 403, {
+      'message': 'This device is not registered or not approved for synchronisation.',
+      'error': {'code': 'DEVICE_NOT_ACTIVE'}
+    });
+    final outbox = makeContainer(api).read(invoiceOutboxProvider);
+    final entry = await outbox.enqueue(payload: _payload(), summary: {});
+    final outcome = await outbox.send(entry.clientTransactionId);
+    expect(outcome.unconfirmed, isTrue);
+    expect(outcome.entry.errorCode, 'DEVICE_NOT_ACTIVE');
+  });
+
+  test('pending invoices cannot be discarded; rejected ones can', () async {
+    final api = FakeApi();
+    api.on('POST', 'mobile/sync', (_) => const FakeReply.network());
+    final outbox = makeContainer(api).read(invoiceOutboxProvider);
+    final entry = await outbox.enqueue(payload: _payload(), summary: {});
+    await outbox.send(entry.clientTransactionId);
+
+    await outbox.discardRejected(entry.clientTransactionId);
+    expect(await outbox.find(entry.clientTransactionId), isNotNull);
+  });
+}

@@ -1,0 +1,467 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../core/errors/api_exception.dart';
+import '../../../core/utils/decimal.dart';
+import '../../../core/utils/format.dart';
+import '../../authentication/application/session_controller.dart';
+import '../../authentication/data/auth_models.dart';
+import '../../customers/data/customer_models.dart';
+import '../../customers/data/customer_repository.dart';
+import '../../location/application/tracking_controller.dart';
+import '../../products/data/product_models.dart';
+import '../../products/data/product_repository.dart';
+import '../data/invoice_outbox.dart';
+
+enum SaleType { cash, credit }
+
+/// Remote value with explicit loading / error states.
+class Remote<T> {
+  const Remote.loading()
+      : value = null,
+        error = null,
+        isLoading = true,
+        hasValue = false;
+  const Remote.data(this.value)
+      : error = null,
+        isLoading = false,
+        hasValue = true;
+  const Remote.error(Object this.error)
+      : value = null,
+        isLoading = false,
+        hasValue = false;
+  const Remote.none()
+      : value = null,
+        error = null,
+        isLoading = false,
+        hasValue = false;
+
+  final T? value;
+  final Object? error;
+  final bool isLoading;
+
+  /// True when the server answered (the value itself may be null, e.g. "no stock row").
+  final bool hasValue;
+}
+
+class DraftLine {
+  const DraftLine({
+    required this.key,
+    required this.product,
+    this.quantityText = '1',
+    this.discountPercentText = '',
+    this.price = const Remote.loading(),
+    this.stock = const Remote.none(),
+    this.discount = const Remote.none(),
+    this.tax = const Remote.none(),
+  });
+
+  final int key;
+  final Product product;
+  final String quantityText;
+  final String discountPercentText;
+  final Remote<PriceLookup> price;
+  final Remote<StockBalance?> stock;
+  final Remote<DiscountCheck> discount;
+  final Remote<TaxPreview> tax;
+
+  Dec? get quantity {
+    final q = Dec.tryParse(quantityText);
+    if (q == null || q.isNegative || q.isZero) return null;
+    if (quantityText.contains('.') && quantityText.split('.').last.length > 4) return null;
+    return q;
+  }
+
+  Dec get discountPercent => Dec.tryParse(discountPercentText) ?? Dec.zero;
+
+  bool get hasDiscount => !discountPercent.isZero;
+
+  /// Price x quantity, both from the server/representative, rounded to 2 places.
+  /// A preview only: the posted invoice carries the authoritative amounts.
+  Dec? get grossPreview {
+    final p = price.value;
+    final q = quantity;
+    if (p == null || !p.found || q == null) return null;
+    return (Dec.parse(p.price) * q).round(2);
+  }
+
+  /// Discount amount as returned by the server discount check.
+  Dec? get discountPreview {
+    if (!hasDiscount) return Dec.zero;
+    final d = discount.value;
+    if (d == null) return null;
+    return Dec.tryParse(d.discountAmount);
+  }
+
+  Dec? get netPreview {
+    final g = grossPreview;
+    final d = discountPreview;
+    if (g == null || d == null) return null;
+    return g - d;
+  }
+
+  /// Blocking problems for this line, in plain words.
+  List<String> get problems {
+    final out = <String>[];
+    if (quantity == null) out.add('Enter a quantity greater than zero (up to 4 decimals).');
+    final pd = Dec.tryParse(discountPercentText);
+    if (discountPercentText.isNotEmpty && (pd == null || pd.isNegative || pd > Dec.fromInt(100))) {
+      out.add('Discount must be between 0 and 100%.');
+    }
+    if (price.error != null) out.add(_errorText(price.error!));
+    if (price.value != null && !price.value!.found) out.add('No selling price is configured for this product.');
+    final dc = discount.value;
+    if (hasDiscount && dc != null && dc.limitsConfigured && !dc.withinLimits && !dc.canOverride) {
+      out.add('Discount exceeds the allowed limit${dc.maxPercent != null ? ' (max ${quantity2(dc.maxPercent)}%)' : ''}.');
+    }
+    if (discount.error != null) out.add(_errorText(discount.error!));
+    return out;
+  }
+
+  /// Non-blocking warnings (the server makes the final stock decision).
+  List<String> get warnings {
+    final out = <String>[];
+    final s = stock.value;
+    if (product.isStockTracked && stock.hasValue && s == null) {
+      // No balance row: nothing recorded in this warehouse.
+      out.add('No stock recorded in the selected warehouse.');
+    }
+    // Compare only when the balance is in the same unit as the invoice line.
+    if (s != null && quantity != null && product.invoiceUnit?.code == s.unit) {
+      final available = Dec.tryParse(s.quantity);
+      if (available != null && quantity! > available) out.add('Only ${quantity2(s.quantity)} ${s.unit} in stock.');
+    }
+    return out;
+  }
+
+  DraftLine copyWith({
+    String? quantityText,
+    String? discountPercentText,
+    Remote<PriceLookup>? price,
+    Remote<StockBalance?>? stock,
+    Remote<DiscountCheck>? discount,
+    Remote<TaxPreview>? tax,
+  }) =>
+      DraftLine(
+        key: key,
+        product: product,
+        quantityText: quantityText ?? this.quantityText,
+        discountPercentText: discountPercentText ?? this.discountPercentText,
+        price: price ?? this.price,
+        stock: stock ?? this.stock,
+        discount: discount ?? this.discount,
+        tax: tax ?? this.tax,
+      );
+
+  static String _errorText(Object e) => e is ApiException ? e.userMessage : e.toString();
+}
+
+String quantity2(String? v) => quantity(v);
+
+class InvoiceDraft {
+  const InvoiceDraft({
+    this.customer,
+    this.warehouse,
+    this.saleType = SaleType.cash,
+    this.lines = const [],
+    this.notes = '',
+    this.credit = const Remote.none(),
+    this.submitting = false,
+    this.lastOutcome,
+  });
+
+  final Customer? customer;
+  final Warehouse? warehouse;
+  final SaleType saleType;
+  final List<DraftLine> lines;
+  final String notes;
+  final Remote<CreditCheck> credit;
+  final bool submitting;
+  final SubmitOutcome? lastOutcome;
+
+  Dec? get grossPreview => _sum((l) => l.grossPreview);
+  Dec? get discountPreview => _sum((l) => l.discountPreview);
+  Dec? get netPreview => _sum((l) => l.netPreview);
+
+  /// Sum of server tax previews, when every line has one (only with `tax.view`).
+  Dec? get taxPreview => lines.isEmpty ? null : _sum((l) => Dec.tryParse(l.tax.value?.taxAmount));
+
+  Dec? _sum(Dec? Function(DraftLine) f) {
+    if (lines.isEmpty) return null;
+    var total = Dec.zero;
+    for (final l in lines) {
+      final v = f(l);
+      if (v == null) return null;
+      total = total + v;
+    }
+    return total;
+  }
+
+  bool get pricesIncludeTax => lines.any((l) => l.price.value?.pricesIncludeTax == true);
+
+  bool get anyLoading => lines.any((l) => l.price.isLoading || l.discount.isLoading) || credit.isLoading;
+
+  List<String> get problems {
+    final out = <String>[];
+    if (customer == null) out.add('Select a customer.');
+    if (customer != null && !customer!.isActive) out.add('The customer is not active.');
+    if (warehouse == null) out.add('Select the warehouse the goods leave from.');
+    if (lines.isEmpty) out.add('Add at least one product.');
+    if (saleType == SaleType.credit && customer != null && !customer!.isCreditAllowed) {
+      out.add('This customer is not allowed credit sales.');
+    }
+    final cc = credit.value;
+    if (saleType == SaleType.credit && cc != null && cc.decision == 'not_allowed') {
+      out.add('Credit check: not allowed.');
+    }
+    if (saleType == SaleType.credit && cc != null && cc.decision == 'requires_override' && !cc.canOverride) {
+      out.add('Credit check: the credit limit would be exceeded.');
+    }
+    for (final l in lines) {
+      for (final p in l.problems) {
+        out.add('${l.product.code}: $p');
+      }
+    }
+    return out;
+  }
+
+  bool get canSubmit => problems.isEmpty && !anyLoading && !submitting;
+
+  InvoiceDraft copyWith({
+    Customer? customer,
+    Warehouse? warehouse,
+    SaleType? saleType,
+    List<DraftLine>? lines,
+    String? notes,
+    Remote<CreditCheck>? credit,
+    bool? submitting,
+    SubmitOutcome? lastOutcome,
+    bool clearOutcome = false,
+  }) =>
+      InvoiceDraft(
+        customer: customer ?? this.customer,
+        warehouse: warehouse ?? this.warehouse,
+        saleType: saleType ?? this.saleType,
+        lines: lines ?? this.lines,
+        notes: notes ?? this.notes,
+        credit: credit ?? this.credit,
+        submitting: submitting ?? this.submitting,
+        lastOutcome: clearOutcome ? null : (lastOutcome ?? this.lastOutcome),
+      );
+}
+
+final invoiceDraftProvider = NotifierProvider.autoDispose<InvoiceDraftController, InvoiceDraft>(InvoiceDraftController.new);
+
+/// Builds a sales invoice on the device. Every price, discount decision and stock figure comes
+/// from the backend; submission goes through [InvoiceOutbox].
+class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
+  int _nextKey = 1;
+
+  ProductRepository get _products => ref.read(productRepositoryProvider);
+
+  @override
+  InvoiceDraft build() => const InvoiceDraft();
+
+  void setCustomer(Customer customer) {
+    final saleType = customer.isCreditAllowed ? state.saleType : SaleType.cash;
+    state = state.copyWith(customer: customer, saleType: saleType, credit: const Remote.none());
+    // Prices can be customer-specific: refresh every line.
+    for (final l in state.lines) {
+      _loadPrice(l.key);
+    }
+    _refreshCredit();
+  }
+
+  void setWarehouse(Warehouse warehouse) {
+    state = state.copyWith(warehouse: warehouse);
+    for (final l in state.lines) {
+      _loadStock(l.key);
+    }
+  }
+
+  void setSaleType(SaleType type) {
+    state = state.copyWith(saleType: type);
+    _refreshCredit();
+  }
+
+  void setNotes(String notes) => state = state.copyWith(notes: notes);
+
+  void addProduct(Product product) {
+    final existing = state.lines.where((l) => l.product.id == product.id).firstOrNull;
+    if (existing != null) {
+      final q = (existing.quantity ?? Dec.zero) + Dec.fromInt(1);
+      updateQuantity(existing.key, quantity(q.toFixed(4)));
+      return;
+    }
+    final line = DraftLine(key: _nextKey++, product: product);
+    state = state.copyWith(lines: [...state.lines, line]);
+    _loadPrice(line.key);
+    _loadStock(line.key);
+  }
+
+  void removeLine(int key) {
+    state = state.copyWith(lines: state.lines.where((l) => l.key != key).toList());
+    _refreshCredit();
+  }
+
+  void updateQuantity(int key, String text) {
+    _patch(key, (l) => l.copyWith(quantityText: text.trim()));
+    _refreshDiscount(key);
+    _refreshTax(key);
+    _refreshCredit();
+  }
+
+  void updateDiscount(int key, String text) {
+    _patch(key, (l) => l.copyWith(discountPercentText: text.trim()));
+    _refreshDiscount(key);
+    _refreshTax(key);
+    _refreshCredit();
+  }
+
+  DraftLine? _line(int key) => state.lines.where((l) => l.key == key).firstOrNull;
+
+  void _patch(int key, DraftLine Function(DraftLine) f) {
+    state = state.copyWith(lines: [for (final l in state.lines) l.key == key ? f(l) : l]);
+  }
+
+  Future<void> _loadPrice(int key) async {
+    final line = _line(key);
+    if (line == null) return;
+    _patch(key, (l) => l.copyWith(price: const Remote.loading()));
+    try {
+      final p = await _products.priceLookup(
+        line.product.id,
+        unitId: line.product.invoiceUnit?.id,
+        customerId: state.customer?.id,
+        date: todayColombo(),
+      );
+      _patch(key, (l) => l.copyWith(price: Remote.data(p)));
+      await _refreshDiscount(key);
+      await _refreshTax(key);
+      _refreshCredit();
+    } catch (e) {
+      _patch(key, (l) => l.copyWith(price: Remote.error(e)));
+    }
+  }
+
+  Future<void> _loadStock(int key) async {
+    final line = _line(key);
+    final warehouse = state.warehouse;
+    if (line == null || warehouse == null || !line.product.isStockTracked) return;
+    if (!ref.read(sessionProvider).can(Perm.inventoryView)) return;
+    _patch(key, (l) => l.copyWith(stock: const Remote.loading()));
+    try {
+      final s = await _products.stockAt(line.product.id, warehouse.id);
+      _patch(key, (l) => l.copyWith(stock: Remote.data(s)));
+    } catch (e) {
+      _patch(key, (l) => l.copyWith(stock: Remote.error(e)));
+    }
+  }
+
+  Future<void> _refreshDiscount(int key) async {
+    final line = _line(key);
+    if (line == null) return;
+    final gross = line.grossPreview;
+    if (!line.hasDiscount || gross == null || gross.isZero) {
+      _patch(key, (l) => l.copyWith(discount: const Remote.none()));
+      return;
+    }
+    final pctText = line.discountPercentText;
+    _patch(key, (l) => l.copyWith(discount: const Remote.loading()));
+    try {
+      final d = await _products.discountCheck(
+        productId: line.product.id,
+        customerId: state.customer?.id,
+        grossAmount: gross.toFixed(2),
+        discountPercent: line.discountPercent.toFixed(4),
+      );
+      // Ignore stale answers when the representative kept typing.
+      if (_line(key)?.discountPercentText == pctText) _patch(key, (l) => l.copyWith(discount: Remote.data(d)));
+    } catch (e) {
+      if (_line(key)?.discountPercentText == pctText) _patch(key, (l) => l.copyWith(discount: Remote.error(e)));
+    }
+  }
+
+  /// Server tax preview per line, only when the user holds `tax.view`.
+  Future<void> _refreshTax(int key) async {
+    if (!ref.read(sessionProvider).can(Perm.taxView)) return;
+    final line = _line(key);
+    final net = line?.netPreview;
+    final price = line?.price.value;
+    if (line == null || net == null || price == null || net.isZero) {
+      _patch(key, (l) => l.copyWith(tax: const Remote.none()));
+      return;
+    }
+    _patch(key, (l) => l.copyWith(tax: const Remote.loading()));
+    try {
+      final t = await _products.taxPreview(productId: line.product.id, amount: net.toFixed(2), amountIncludesTax: price.pricesIncludeTax);
+      _patch(key, (l) => l.copyWith(tax: Remote.data(t)));
+    } catch (e) {
+      _patch(key, (l) => l.copyWith(tax: Remote.error(e)));
+    }
+  }
+
+  Future<void> _refreshCredit() async {
+    final customer = state.customer;
+    if (customer == null || state.saleType != SaleType.credit) {
+      state = state.copyWith(credit: const Remote.none());
+      return;
+    }
+    final amount = (state.netPreview ?? Dec.zero).toFixed(2);
+    state = state.copyWith(credit: const Remote.loading());
+    try {
+      final c = await ref.read(customerRepositoryProvider).creditCheck(customer.id, amount: amount);
+      state = state.copyWith(credit: Remote.data(c));
+    } catch (e) {
+      state = state.copyWith(credit: Remote.error(e));
+    }
+  }
+
+  /// The exact `sales_invoice` payload of `SalesInvoiceSyncHandler::rules()`.
+  Map<String, dynamic> buildPayload({double? latitude, double? longitude}) {
+    final d = state;
+    return {
+      'customer_id': d.customer!.id,
+      'warehouse_id': d.warehouse!.id,
+      'sale_type': d.saleType.name,
+      'invoice_date': todayColombo(),
+      if (latitude != null && longitude != null) 'latitude': double.parse(latitude.toStringAsFixed(7)),
+      if (latitude != null && longitude != null) 'longitude': double.parse(longitude.toStringAsFixed(7)),
+      if (d.notes.trim().isNotEmpty) 'notes': d.notes.trim(),
+      'items': [
+        for (final l in d.lines)
+          {
+            'product_id': l.product.id,
+            'unit_code': l.product.invoiceUnit?.code,
+            'quantity': l.quantity!.toFixed(4),
+            if (l.hasDiscount) 'discount_percent': l.discountPercent.toFixed(4),
+            'is_free_issue': false,
+          },
+      ],
+    };
+  }
+
+  /// Saves the invoice to the outbox and sends it once. Guarded against double taps.
+  Future<SubmitOutcome?> submit() async {
+    if (state.submitting || !state.canSubmit) return null;
+    state = state.copyWith(submitting: true, clearOutcome: true);
+    try {
+      final fix = ref.read(trackingProvider).recentFix;
+      final payload = buildPayload(latitude: fix?.latitude, longitude: fix?.longitude);
+      final outbox = ref.read(invoiceOutboxProvider);
+      final entry = await outbox.enqueue(payload: payload, summary: {
+        'customer_name': state.customer!.name,
+        'customer_code': state.customer!.code,
+        'warehouse': state.warehouse!.name,
+        'sale_type': state.saleType.name,
+        'line_count': state.lines.length,
+        'net_preview': state.netPreview?.toFixed(2),
+      });
+      final outcome = await outbox.send(entry.clientTransactionId);
+      state = state.copyWith(submitting: false, lastOutcome: outcome);
+      return outcome;
+    } catch (e) {
+      state = state.copyWith(submitting: false);
+      rethrow;
+    }
+  }
+}

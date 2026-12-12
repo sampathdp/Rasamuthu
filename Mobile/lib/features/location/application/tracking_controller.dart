@@ -1,0 +1,261 @@
+import 'dart:async';
+
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:ulid/ulid.dart';
+
+import '../../../core/config/app_config.dart';
+import '../../../core/errors/api_exception.dart';
+import '../../authentication/application/session_controller.dart';
+import '../../authentication/data/auth_models.dart';
+import '../data/gps_store.dart';
+import '../data/location_platform.dart';
+
+enum TrackingStatus { stopped, starting, tracking }
+
+enum NetState { unknown, online, offline }
+
+class TrackingState {
+  const TrackingState({
+    this.status = TrackingStatus.stopped,
+    this.access = LocationAccess.unknown,
+    this.lastFix,
+    this.lastUploadAt,
+    this.pendingCount = 0,
+    this.connection = NetState.unknown,
+    this.message,
+    this.intervalSeconds = AppConfig.defaultGpsIntervalSeconds,
+    this.uploading = false,
+  });
+
+  final TrackingStatus status;
+  final LocationAccess access;
+  final LocationFix? lastFix;
+  final DateTime? lastUploadAt;
+  final int pendingCount;
+  final NetState connection;
+  final String? message;
+  final int intervalSeconds;
+  final bool uploading;
+
+  bool get isTracking => status == TrackingStatus.tracking;
+
+  /// Last fix if it is less than 5 minutes old (attached to invoices).
+  LocationFix? get recentFix {
+    final f = lastFix;
+    if (f == null) return null;
+    return DateTime.now().toUtc().difference(f.timestamp) < const Duration(minutes: 5) ? f : null;
+  }
+
+  TrackingState copyWith({
+    TrackingStatus? status,
+    LocationAccess? access,
+    LocationFix? lastFix,
+    DateTime? lastUploadAt,
+    int? pendingCount,
+    NetState? connection,
+    String? message,
+    bool clearMessage = false,
+    int? intervalSeconds,
+    bool? uploading,
+  }) =>
+      TrackingState(
+        status: status ?? this.status,
+        access: access ?? this.access,
+        lastFix: lastFix ?? this.lastFix,
+        lastUploadAt: lastUploadAt ?? this.lastUploadAt,
+        pendingCount: pendingCount ?? this.pendingCount,
+        connection: connection ?? this.connection,
+        message: clearMessage ? null : (message ?? this.message),
+        intervalSeconds: intervalSeconds ?? this.intervalSeconds,
+        uploading: uploading ?? this.uploading,
+      );
+}
+
+final locationPlatformProvider = Provider<LocationPlatform>((ref) => GeolocatorPlatformImpl());
+
+final trackingProvider = NotifierProvider<TrackingController, TrackingState>(TrackingController.new);
+
+/// Transparent, representative-controlled GPS tracking.
+///
+/// - Nothing is collected until the representative presses Start and permission is granted.
+/// - While tracking, Android shows a persistent notification (foreground service).
+/// - Points are saved locally first, then uploaded; a failed upload never discards them.
+/// - Stop ends collection immediately and tries one last upload of what was already recorded.
+class TrackingController extends Notifier<TrackingState> {
+  StreamSubscription<LocationFix>? _sub;
+  Timer? _uploadTimer;
+  DateTime? _lastRecorded;
+
+  static const _intervalKey = 'gps.interval_seconds';
+
+  LocationPlatform get _platform => ref.read(locationPlatformProvider);
+  GpsStore get _store => ref.read(gpsStoreProvider);
+
+  @override
+  TrackingState build() {
+    ref.onDispose(_teardown);
+    // Stop tracking when the user signs out.
+    ref.listen(sessionProvider.select((s) => s.status), (prev, next) {
+      if (next != SessionStatus.authenticated && state.isTracking) stop();
+    });
+    Future.microtask(_init);
+    return const TrackingState();
+  }
+
+  Future<void> _init() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getInt(_intervalKey);
+      final access = await _platform.check();
+      final pending = await _store.pendingCount();
+      // Read `state` only after every await, so a change made meanwhile (e.g. Start) is kept.
+      state = state.copyWith(access: access, intervalSeconds: saved ?? state.intervalSeconds, pendingCount: pending);
+    } catch (_) {
+      // Platform channels are unavailable in some test environments.
+    }
+  }
+
+  Future<void> refreshAccess() async {
+    final access = await _platform.check();
+    state = state.copyWith(access: access);
+  }
+
+  Future<void> setInterval(int seconds) async {
+    final value = seconds.clamp(15, 900);
+    state = state.copyWith(intervalSeconds: value);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setInt(_intervalKey, value);
+    } catch (_) {}
+    if (state.isTracking) {
+      await _stopStream();
+      _startStream();
+    }
+  }
+
+  /// Requests foreground location permission. Call after the explanation screen.
+  Future<LocationAccess> requestPermission() async {
+    final access = await _platform.requestForeground();
+    state = state.copyWith(access: access);
+    return access;
+  }
+
+  Future<void> openSettings() async {
+    if (state.access == LocationAccess.servicesDisabled) {
+      await _platform.openLocationSettings();
+    } else {
+      await _platform.openAppSettings();
+    }
+  }
+
+  Future<bool> start() async {
+    if (state.isTracking || state.status == TrackingStatus.starting) return state.isTracking;
+    final session = ref.read(sessionProvider);
+    if (!session.can(Perm.mobileSync)) {
+      state = state.copyWith(message: 'Your account is not permitted to send location data.');
+      return false;
+    }
+    if (!session.deviceActive) {
+      state = state.copyWith(message: 'This device must be approved by an administrator before tracking can start.');
+      return false;
+    }
+    state = state.copyWith(status: TrackingStatus.starting, clearMessage: true);
+    final access = await _platform.check();
+    if (access != LocationAccess.whileInUse && access != LocationAccess.always) {
+      state = state.copyWith(status: TrackingStatus.stopped, access: access, message: _accessMessage(access));
+      return false;
+    }
+    // Android 13+: the tracking notification needs notification permission to be visible.
+    await _platform.requestNotifications();
+    state = state.copyWith(access: access);
+    _startStream();
+    _uploadTimer?.cancel();
+    _uploadTimer = Timer.periodic(Duration(seconds: (state.intervalSeconds * 2).clamp(60, 600)), (_) => uploadNow());
+    state = state.copyWith(status: TrackingStatus.tracking);
+    unawaited(uploadNow());
+    return true;
+  }
+
+  void _startStream() {
+    _sub = _platform
+        .positions(interval: Duration(seconds: state.intervalSeconds), distanceFilterMeters: AppConfig.gpsDistanceFilterMeters)
+        .listen(_onFix, onError: (Object e) {
+      state = state.copyWith(message: 'Location error: $e');
+    });
+  }
+
+  Future<void> _stopStream() async {
+    await _sub?.cancel();
+    _sub = null;
+  }
+
+  Future<void> _onFix(LocationFix fix) async {
+    if (!state.isTracking && state.status != TrackingStatus.starting) return;
+    // Enforce the sampling interval even if the platform delivers updates faster.
+    final last = _lastRecorded;
+    final minGap = Duration(seconds: (state.intervalSeconds * 0.8).floor());
+    if (last != null && fix.timestamp.difference(last) < minGap) {
+      state = state.copyWith(lastFix: fix);
+      return;
+    }
+    _lastRecorded = fix.timestamp;
+    await _store.insert(GpsPoint(
+      clientPointId: Ulid().toString(),
+      latitude: fix.latitude,
+      longitude: fix.longitude,
+      accuracyMeters: fix.accuracy,
+      speedMps: fix.speed,
+      headingDegrees: fix.heading == null ? null : fix.heading!.round() % 360,
+      recordedAt: fix.timestamp,
+    ));
+    final pending = await _store.pendingCount();
+    state = state.copyWith(lastFix: fix, pendingCount: pending);
+  }
+
+  Future<void> uploadNow() async {
+    if (state.uploading) return;
+    state = state.copyWith(uploading: true);
+    try {
+      final result = await _store.upload();
+      final err = result.error;
+      state = state.copyWith(
+        uploading: false,
+        pendingCount: result.remaining,
+        lastUploadAt: result.uploaded > 0 ? DateTime.now() : null,
+        connection: err == null
+            ? NetState.online
+            : (err.kind == ApiFailureKind.network ? NetState.offline : NetState.online),
+        message: err == null ? null : 'Upload: ${err.userMessage}',
+        clearMessage: err == null,
+      );
+      await _store.purgeUploaded();
+    } catch (e) {
+      state = state.copyWith(uploading: false, message: 'Upload failed: $e');
+    }
+  }
+
+  Future<void> stop() async {
+    await _stopStream();
+    _uploadTimer?.cancel();
+    _uploadTimer = null;
+    _lastRecorded = null;
+    state = state.copyWith(status: TrackingStatus.stopped);
+    // Points already recorded are sent once more; nothing new is collected.
+    if (ref.read(sessionProvider).status == SessionStatus.authenticated) {
+      await uploadNow();
+    }
+  }
+
+  void _teardown() {
+    _sub?.cancel();
+    _uploadTimer?.cancel();
+  }
+
+  static String _accessMessage(LocationAccess a) => switch (a) {
+        LocationAccess.servicesDisabled => 'Location services are turned off. Turn them on to start tracking.',
+        LocationAccess.denied => 'Location permission is needed to start tracking.',
+        LocationAccess.deniedForever => 'Location permission was denied permanently. Allow it in the app settings.',
+        _ => 'Location permission is not available.',
+      };
+}
