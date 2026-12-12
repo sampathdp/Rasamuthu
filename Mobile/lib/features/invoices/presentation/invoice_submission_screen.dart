@@ -64,7 +64,12 @@ class _InvoiceSubmissionScreenState extends ConsumerState<InvoiceSubmissionScree
                   message: 'The server confirmed and posted this invoice. Figures below are the server\'s.',
                 ),
                 const SizedBox(height: 12),
-                if (e.serverId != null) _ServerInvoice(id: e.serverId!) else const Notice(message: 'The server did not return the invoice id.'),
+                if (e.serverId != null)
+                  _ServerInvoice(id: e.serverId!)
+                else if (e.serverReference != null)
+                  _ServerInvoiceByNumber(number: e.serverReference!)
+                else
+                  const Notice(message: 'The server did not return the invoice id.'),
               ],
             OutboxStatus.pending => [
                 Notice(
@@ -139,6 +144,25 @@ class _ServerInvoice extends ConsumerWidget {
       loading: () => const LoadingView(label: 'Loading invoice from server…'),
       error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(invoiceProvider(id))),
       data: (i) => InvoiceDocument(invoice: i),
+    );
+  }
+}
+
+/// Loads the posted invoice by its number when the acknowledgement had no server id.
+class _ServerInvoiceByNumber extends ConsumerWidget {
+  const _ServerInvoiceByNumber({required this.number});
+
+  final String number;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final inv = ref.watch(invoiceByNumberProvider(number));
+    return inv.when(
+      loading: () => const LoadingView(label: 'Loading invoice from server…'),
+      error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(invoiceByNumberProvider(number))),
+      data: (i) => i == null
+          ? Notice(message: 'Invoice $number is posted. Open it from the invoice list.')
+          : InvoiceDocument(invoice: i),
     );
   }
 }

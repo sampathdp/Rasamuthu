@@ -68,6 +68,11 @@ class GeolocatorPlatformImpl implements LocationPlatform {
       accuracy: LocationAccuracy.high,
       distanceFilter: distanceFilterMeters,
       intervalDuration: interval,
+      // Android's own LocationManager instead of the Google Play Services fused provider.
+      // Found in live testing: when "Google Location Accuracy" is off (or on phones
+      // without Play Services) the fused path reports "location service disabled" even
+      // though location is on, and tracking never receives a fix.
+      forceLocationManager: true,
       foregroundNotificationConfig: const ForegroundNotificationConfig(
         notificationTitle: 'Wellawaya ERP: location tracking on',
         notificationText: 'Your location is shared with the ERP while tracking is on. Stop it in the app.',

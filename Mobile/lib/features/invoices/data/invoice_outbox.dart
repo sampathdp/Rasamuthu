@@ -149,8 +149,25 @@ class InvoiceOutbox {
   Future<List<OutboxEntry>> unconfirmed() async =>
       (await list()).where((e) => e.status != OutboxStatus.synced).toList();
 
+  /// Sends in progress, per client transaction id. A second call for the same entry while
+  /// one is in flight (double tap on Retry, or Retry racing the automatic resume retry)
+  /// joins the running request instead of sending again.
+  final Map<String, Future<SubmitOutcome>> _inFlight = {};
+
   /// Sends one stored entry (first attempt or retry). Rejected entries are not resent.
-  Future<SubmitOutcome> send(String id) async {
+  Future<SubmitOutcome> send(String id) {
+    final running = _inFlight[id];
+    if (running != null) return running;
+    // Block body on purpose: `remove` returns this same future, and returning it from
+    // whenComplete would make the future wait for itself.
+    final future = _send(id).whenComplete(() {
+      _inFlight.remove(id);
+    });
+    _inFlight[id] = future;
+    return future;
+  }
+
+  Future<SubmitOutcome> _send(String id) async {
     final entry = await find(id);
     if (entry == null) throw StateError('Outbox entry $id not found');
     if (entry.status != OutboxStatus.pending) return SubmitOutcome(entry: entry);
@@ -181,8 +198,10 @@ class InvoiceOutbox {
           'status': OutboxStatus.synced.name,
           'attempts': entry.attempts + 1,
           'last_attempt_at': attemptAt,
-          'server_id': ack.serverId,
-          'server_reference': ack.serverReference,
+          // A `duplicate` acknowledgement carries the invoice number but no server id:
+          // never replace a known value with null.
+          'server_id': ack.serverId ?? entry.serverId,
+          'server_reference': ack.serverReference ?? entry.serverReference,
           'error_code': null,
           'error_message': null,
         });

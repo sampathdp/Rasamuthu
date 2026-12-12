@@ -83,4 +83,5 @@ Tests use mocked HTTP responses (`test/support/fake_api.dart`) and a temporary S
 | `docs/INVOICE_WORKFLOW.md` | Invoice steps, payload, exactly-once rules |
 | `docs/GPS_TRACKING_DESIGN.md` | Permissions, sampling, upload, privacy approvals |
 | `docs/TESTING_REPORT.md` | What was tested and what was not |
+| `docs/LOCAL_DEMO_SETUP.md` | Local demo backend (PHP 8.4, MySQL 8.4, demo data) used for live testing |
 | `docs/MOBILE_IMPLEMENTATION_REPORT.md` | Final status |

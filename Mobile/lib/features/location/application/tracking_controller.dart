@@ -85,7 +85,12 @@ final trackingProvider = NotifierProvider<TrackingController, TrackingState>(Tra
 class TrackingController extends Notifier<TrackingState> {
   StreamSubscription<LocationFix>? _sub;
   Timer? _uploadTimer;
+  Timer? _restartTimer;
   DateTime? _lastRecorded;
+  bool _streamError = false;
+
+  /// Wait before re-subscribing after the platform location stream failed or ended.
+  static Duration streamRestartDelay = const Duration(seconds: 15);
 
   static const _intervalKey = 'gps.interval_seconds';
 
@@ -178,14 +183,35 @@ class TrackingController extends Notifier<TrackingState> {
   }
 
   void _startStream() {
+    _restartTimer?.cancel();
     _sub = _platform
         .positions(interval: Duration(seconds: state.intervalSeconds), distanceFilterMeters: AppConfig.gpsDistanceFilterMeters)
-        .listen(_onFix, onError: (Object e) {
-      state = state.copyWith(message: 'Location error: $e');
+        .listen(
+      _onFix,
+      onError: (Object e) {
+        _streamError = true;
+        state = state.copyWith(message: 'Location error: $e Retrying automatically.');
+        _scheduleRestart();
+      },
+      // The platform stream ends after some errors (for example location services turned
+      // off). While the representative still has tracking on, keep trying to resume it.
+      onDone: _scheduleRestart,
+      cancelOnError: true,
+    );
+  }
+
+  void _scheduleRestart() {
+    _sub = null;
+    if (!state.isTracking) return;
+    _restartTimer?.cancel();
+    _restartTimer = Timer(streamRestartDelay, () {
+      if (state.isTracking && _sub == null) _startStream();
     });
   }
 
   Future<void> _stopStream() async {
+    _restartTimer?.cancel();
+    _restartTimer = null;
     await _sub?.cancel();
     _sub = null;
   }
@@ -210,7 +236,9 @@ class TrackingController extends Notifier<TrackingState> {
       recordedAt: fix.timestamp,
     ));
     final pending = await _store.pendingCount();
-    state = state.copyWith(lastFix: fix, pendingCount: pending);
+    final recovered = _streamError;
+    _streamError = false;
+    state = state.copyWith(lastFix: fix, pendingCount: pending, clearMessage: recovered);
   }
 
   Future<void> uploadNow() async {
@@ -248,6 +276,7 @@ class TrackingController extends Notifier<TrackingState> {
   }
 
   void _teardown() {
+    _restartTimer?.cancel();
     _sub?.cancel();
     _uploadTimer?.cancel();
   }

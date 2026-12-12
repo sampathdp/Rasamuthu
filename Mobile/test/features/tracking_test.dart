@@ -173,4 +173,31 @@ void main() {
     await settle();
     expect(c.read(trackingProvider).isTracking, isFalse);
   });
+
+  test('a location stream error does not end tracking: the stream is resumed and recovers', () async {
+    TrackingController.streamRestartDelay = const Duration(milliseconds: 20);
+    addTearDown(() => TrackingController.streamRestartDelay = const Duration(seconds: 15));
+    final platform = FakeLocationPlatform();
+    final api = FakeApi();
+    api.on('POST', 'mobile/sync', (_) => const FakeReply.network());
+    final c = _container(api, platform);
+    final ctrl = c.read(trackingProvider.notifier);
+    await ctrl.start();
+    await waitFor(() => !c.read(trackingProvider).uploading);
+    expect(platform.streamsStarted, 1);
+
+    // Seen on a real emulator: location services off -> the platform stream errors and ends.
+    platform.controller.addError(Exception('The location service on the device is disabled.'));
+    await waitFor(() => (c.read(trackingProvider).message ?? '').contains('Retrying'));
+    expect(c.read(trackingProvider).isTracking, isTrue);
+    await waitFor(() => platform.streamsStarted == 2);
+
+    platform.controller.add(_fix(DateTime.now().toUtc()));
+    await waitFor(() => c.read(trackingProvider).pendingCount == 1);
+    expect(c.read(trackingProvider).message, isNull);
+
+    await ctrl.stop();
+    await Future<void>.delayed(const Duration(milliseconds: 60));
+    expect(platform.streamsStarted, 2, reason: 'no restart after stop');
+  });
 }

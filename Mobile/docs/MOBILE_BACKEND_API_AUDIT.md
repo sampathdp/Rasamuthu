@@ -3,7 +3,7 @@
 Audit date: 2026-12-12
 Backend inspected: `D:\React\Rasamuthu\backend` (Laravel, routes in `routes/api.php`, modules in `app/Modules/*`)
 Documentation inspected: `docs/COMPLETION_REPORT.md`, `docs/PHASE2_1_COMPLETION_REPORT.md`, `docs/PHASE2_2_COMPLETION_REPORT.md`, `docs/api/API_STANDARDS.md`, `docs/api/PRICING_TAX_API.md`, `docs/api/MASTER_DATA_API.md`, `docs/api/openapi.json`, `docs/mobile/OFFLINE_SYNC_DESIGN.md`, `docs/security/SECURITY.md`, `docs/inventory/INVENTORY_DESIGN.md`, `docs/accounting/ACCOUNTING_DESIGN.md`.
-Mobile project: `D:\React\Wellawaya-ERP-Mobile` (separate folder, outside the Laravel project).
+Mobile project: `D:\React\Rasamuthu\Mobile` (moved there by the owner; separate from the `backend` folder).
 
 No backend file was changed for this audit or for the mobile app.
 
@@ -246,3 +246,15 @@ Client rules implemented: one ULID per user action reused on every retry; `proce
 9. Apply the representative row scope to `GET /sales/invoices/{id}`.
 10. Remove `standard_cost`, `average_unit_cost` and `total_value` from responses for users without a cost permission.
 11. Master-data delta download endpoints for offline use.
+
+## 6. Findings from live testing against a local backend (2026-12-12)
+
+The app was run against the real backend on a local, isolated MySQL 8.4 database with demo data (see `LOCAL_DEMO_SETUP.md`). These additional points were found:
+
+- **G15. A `duplicate` sync acknowledgement has no `server_id`.** `SyncBatchProcessor::acknowledge()` sets `server_id` only for a fresh `processed` result. A duplicate carries `server_reference` (the invoice number) but not the invoice ULID. The app now keeps any id it already stored and otherwise finds the invoice by its number (`GET /sales/invoices?search=`). Requirement: store the server public id on `sync_transactions` and return it in duplicate acknowledgements too.
+- **G16. No API or command creates the company record.** `POST /master-data/branches` returns `COMPANY_NOT_CONFIGURED` until a `companies` row exists, but there is no endpoint, seeder or `erp:` command to create one. Locally it was created with tinker, using the same fields as the backend's own test fixtures. Requirement: an `erp:create-company` command or an admin endpoint.
+- **IDOR confirmed live.** `demo_rep2` received HTTP 200 for `GET /sales/invoices/{id}` of an invoice that belongs to `demo_rep` (the list endpoint correctly returns 0 rows). See requirement 9.
+- **Cost exposure confirmed live.** `GET /inventory/balances` returns `average_unit_cost` and `total_value` to the sales representative role. See requirement 10. The app does not display them.
+- **Cash invoices are posted as `unpaid`.** A `cash` sale through `/mobile/sync` is posted with balance due equal to the total until a receipt is recorded. Because representatives cannot record receipts yet (G9–G11), cash invoices count as outstanding on the dashboard. This needs a business decision: either the cash sale creates the receipt, or collections are enabled.
+- **Tax base for VAT.** On a standard-rated line the backend calculated SSCL 2.5% and VAT 18% on the same net amount (net 4,275.00: SSCL 106.88, VAT 769.50). The demo tax types come from `ReferenceDataSeeder` with `is_compound = false`. The company accountant should confirm whether VAT must be charged on the SSCL-inclusive value. The app only displays the server's figures.
+- **Database setup.** The audit triggers created by the migrations require `log_bin_trust_function_creators=1` or binary logging disabled on a development MySQL server. Otherwise `migrate` fails with error 1419.

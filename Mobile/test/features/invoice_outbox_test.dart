@@ -3,6 +3,9 @@ import 'dart:convert';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:wellawaya_erp_mobile/features/invoices/data/invoice_outbox.dart';
 
+import 'package:wellawaya_erp_mobile/core/providers.dart';
+import 'package:wellawaya_erp_mobile/features/invoices/data/invoice_repository.dart';
+
 import '../support/fake_api.dart';
 
 Map<String, dynamic> _payload() => {
@@ -25,7 +28,8 @@ Map<String, dynamic> _ack(String id, String status, {String? code, String? messa
             'status': status,
             if (status == 'processed' || status == 'duplicate') 'server_entity_type': 'sales_invoice',
             if (status == 'processed' || status == 'duplicate') 'server_reference': 'INV-2026-000042',
-            if (status == 'processed' || status == 'duplicate') 'server_id': '01JINV00000000000000000001',
+            // Like the real backend: a duplicate acknowledgement has no server_id.
+            if (status == 'processed') 'server_id': '01JINV00000000000000000001',
             if (code != null) 'error_code': code,
             if (message != null) 'error_message': message,
           }
@@ -138,5 +142,65 @@ void main() {
 
     await outbox.discardRejected(entry.clientTransactionId);
     expect(await outbox.find(entry.clientTransactionId), isNotNull);
+  });
+
+  test('a double tap on Retry sends one request; both callers get the same outcome', () async {
+    final api = FakeApi();
+    api.on('POST', 'mobile/sync', (r) {
+      final id = ((r.json['items'] as List).single as Map)['client_transaction_id'] as String;
+      return FakeReply(200, _ack(id, 'processed'));
+    });
+    final outbox = makeContainer(api).read(invoiceOutboxProvider);
+    final entry = await outbox.enqueue(payload: _payload(), summary: {});
+
+    final results = await Future.wait([outbox.send(entry.clientTransactionId), outbox.send(entry.clientTransactionId)]);
+
+    expect(api.calls('POST', 'mobile/sync'), hasLength(1));
+    expect(results.every((o) => o.confirmed), isTrue);
+    expect(results.last.entry.serverId, '01JINV00000000000000000001');
+  });
+
+  test('a later duplicate acknowledgement keeps the server id stored from processed', () async {
+    final api = FakeApi();
+    var attempt = 0;
+    api.on('POST', 'mobile/sync', (r) {
+      attempt++;
+      final id = ((r.json['items'] as List).single as Map)['client_transaction_id'] as String;
+      return FakeReply(200, _ack(id, attempt == 1 ? 'processed' : 'duplicate'));
+    });
+    final c = makeContainer(api);
+    final outbox = c.read(invoiceOutboxProvider);
+    final entry = await outbox.enqueue(payload: _payload(), summary: {});
+    await outbox.send(entry.clientTransactionId);
+
+    // Force a resend of the same entry (as an older app build without the in-flight guard did).
+    final db = await c.read(localDbProvider).db;
+    await db.update('outbox', {'status': 'pending'}, where: 'client_transaction_id = ?', whereArgs: [entry.clientTransactionId]);
+    final again = await outbox.send(entry.clientTransactionId);
+
+    expect(again.confirmed, isTrue);
+    expect(again.entry.serverId, '01JINV00000000000000000001');
+    expect(again.entry.serverReference, 'INV-2026-000042');
+  });
+
+  test('a duplicate-only confirmation keeps the invoice number; the invoice is found by number', () async {
+    final api = FakeApi();
+    api.on('POST', 'mobile/sync', (r) {
+      final id = ((r.json['items'] as List).single as Map)['client_transaction_id'] as String;
+      return FakeReply(200, _ack(id, 'duplicate'));
+    });
+    api.on('GET', 'sales/invoices', (r) => FakeReply(200, page([invoiceJson(number: 'INV-2026-000042')])));
+    final c = makeContainer(api);
+    final outbox = c.read(invoiceOutboxProvider);
+    final entry = await outbox.enqueue(payload: _payload(), summary: {});
+
+    final outcome = await outbox.send(entry.clientTransactionId);
+    expect(outcome.confirmed, isTrue);
+    expect(outcome.entry.serverId, isNull);
+    expect(outcome.entry.serverReference, 'INV-2026-000042');
+
+    final found = await c.read(invoiceRepositoryProvider).findByNumber('INV-2026-000042');
+    expect(found?.id, '01JINV00000000000000000001');
+    expect(api.calls('GET', 'sales/invoices').single.query['search'], 'INV-2026-000042');
   });
 }
