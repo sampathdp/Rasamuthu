@@ -28,6 +28,7 @@ use App\Modules\Products\Http\Controllers\UnitOfMeasureController;
 use App\Modules\Purchasing\Http\Controllers\GoodsReceivedNoteController;
 use App\Modules\Reporting\Http\Controllers\ReportController;
 use App\Modules\Representatives\Http\Controllers\SalesRepresentativeController;
+use App\Modules\Representatives\Http\Controllers\SalesRouteController;
 use App\Modules\Sales\Http\Controllers\CommercialController;
 use App\Modules\Sales\Http\Controllers\SalesInvoiceController;
 use App\Modules\Suppliers\Http\Controllers\SupplierController;
@@ -306,6 +307,34 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         Route::post('mobile/sync', [MobileSyncController::class, 'sync'])->middleware(['can:mobile.sync', 'throttle:sync'])->name('mobile.sync');
         Route::get('mobile/sync/{batch}', [MobileSyncController::class, 'batch'])->middleware('can:mobile.sync')->name('mobile.sync.show');
         Route::get('gps/route-history', [GpsController::class, 'routeHistory'])->middleware('can:gps.view')->name('gps.route-history');
+        Route::get('gps/latest', [GpsController::class, 'latest'])->middleware('can:gps.view')->name('gps.latest');
+        Route::get('gps/history', [GpsController::class, 'history'])->middleware('can:gps.view')->name('gps.history');
+
+        // Distribution: route management (no customer coordinates). References are public ULIDs.
+        Route::prefix('distribution')->name('distribution.')->group(function (): void {
+            Route::middleware('can:distribution.routes.view')->group(function (): void {
+                Route::get('routes', [SalesRouteController::class, 'index'])->name('routes.index');
+                Route::get('routes/{salesRoute}', [SalesRouteController::class, 'show'])->name('routes.show');
+                Route::get('routes/{salesRoute}/schedules', [SalesRouteController::class, 'schedules'])->name('routes.schedules');
+                Route::get('routes/{salesRoute}/customers', [SalesRouteController::class, 'customers'])->name('routes.customers');
+                Route::get('routes/{salesRoute}/customer-history', [SalesRouteController::class, 'customerHistory'])->name('routes.customer-history');
+                Route::get('route-schedules', [SalesRouteController::class, 'scheduleBoard'])->name('route-schedules.index');
+                Route::get('route-customers', [SalesRouteController::class, 'customerSearch'])->name('route-customers.index');
+                Route::get('route-customers/cities', [SalesRouteController::class, 'customerCities'])->name('route-customers.cities');
+                Route::get('customers/{customer}/route-history', [SalesRouteController::class, 'customerRouteHistory'])->name('customers.route-history');
+            });
+            Route::middleware('can:distribution.routes.manage')->group(function (): void {
+                Route::post('routes', [SalesRouteController::class, 'store'])->middleware('idempotent')->name('routes.store');
+                Route::patch('routes/{salesRoute}', [SalesRouteController::class, 'update'])->name('routes.update');
+                Route::post('routes/{salesRoute}/activate', [SalesRouteController::class, 'activate'])->name('routes.activate');
+                Route::post('routes/{salesRoute}/deactivate', [SalesRouteController::class, 'deactivate'])->name('routes.deactivate');
+                Route::post('routes/{salesRoute}/schedules', [SalesRouteController::class, 'addSchedule'])->middleware('idempotent')->name('routes.schedules.store');
+                Route::post('route-schedules/{routeSchedule}/end', [SalesRouteController::class, 'endSchedule'])->name('route-schedules.end');
+                Route::post('routes/{salesRoute}/customers', [SalesRouteController::class, 'assignCustomers'])->name('routes.customers.assign');
+                Route::put('routes/{salesRoute}/customers/sequence', [SalesRouteController::class, 'reorderCustomers'])->name('routes.customers.sequence');
+                Route::delete('routes/{salesRoute}/customers/{customer}', [SalesRouteController::class, 'removeCustomer'])->name('routes.customers.remove');
+            });
+        });
 
         // Reports
         Route::get('reports/sales-summary', [ReportController::class, 'salesSummary'])->middleware('can:reports.sales.view')->name('reports.sales-summary');

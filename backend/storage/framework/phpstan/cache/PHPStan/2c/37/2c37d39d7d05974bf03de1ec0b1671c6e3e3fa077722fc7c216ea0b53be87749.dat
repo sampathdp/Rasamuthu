@@ -1,0 +1,1 @@
+O:23:"PHPStan\Cache\CacheItem":2:{s:11:"variableKey";s:74:"v2-a9136925c76aa808328bac0beac5011b3c5e14493ccdb4d6dd9651accee9cb01-8.4.28";s:4:"data";a:3:{s:7:"classes";a:1:{s:48:"illuminate\database\concerns\managestransactions";b:1;}s:9:"functions";a:0:{}s:9:"constants";a:0:{}}}

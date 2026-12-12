@@ -29,6 +29,8 @@ function readEnvFile(file) {
 
 const fileEnv = { ...readEnvFile(join(root, ".env")), ...readEnvFile(join(root, ".env.local")) };
 const apiBase = process.env.API_BASE_URL || fileEnv.API_BASE_URL || DEFAULT_API;
+// PHP used for the API (needs 8.4+). Set PHP_BINARY when the `php` on PATH is older, e.g. XAMPP 8.2.
+const phpBinary = process.env.PHP_BINARY || fileEnv.PHP_BINARY || "php";
 const api = new URL(apiBase);
 const apiPort = api.port || (api.protocol === "https:" ? "443" : "80");
 const isLocal = ["127.0.0.1", "localhost", "[::1]"].includes(api.hostname);
@@ -46,7 +48,7 @@ function prefix(stream, label, color) {
 }
 
 function run(label, color, command, args, cwd, env = process.env) {
-  // No shell: arguments are passed as-is. `php` must be on PATH (WAMP: C:\wamp64\bin\php\php8.x).
+  // No shell: arguments are passed as-is. The API uses PHP_BINARY, else `php` on PATH (8.4+ needed).
   const child = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
   child.on("error", (err) => {
     process.stdout.write(`\x1b[${color}m[${label}]\x1b[0m could not start ${command}: ${err.message}\n`);
@@ -108,7 +110,7 @@ if (!isLocal) {
 } else if (!existsSync(join(backendDir, "artisan"))) {
   console.log(`No Laravel backend found at ${backendDir}; start the API yourself at ${apiBase}.`);
 } else {
-  run("api", "35", "php", ["artisan", "serve", `--host=${api.hostname.replace(/^\[|\]$/g, "")}`, `--port=${apiPort}`, "--no-reload"], backendDir);
+  run("api", "35", phpBinary, ["artisan", "serve", `--host=${api.hostname.replace(/^\[|\]$/g, "")}`, `--port=${apiPort}`, "--no-reload"], backendDir);
   waitForApi().then((ok) =>
     console.log(ok ? `\x1b[35m[api]\x1b[0m ready at ${apiBase}` : `\x1b[35m[api]\x1b[0m did not answer at ${apiBase} after 30 s; check the output above.`),
   );

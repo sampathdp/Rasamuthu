@@ -53,6 +53,7 @@ final class PermissionRegistry
 
             // Inventory
             'inventory.view' => 'View stock balances and movements',
+            'inventory.costs.view' => 'View product costs, stock valuation and movement costs (withheld from sales representatives)',
             'inventory.adjust' => 'Create stock adjustments',
             'inventory.adjust.post' => 'Approve and post stock adjustments',
             'inventory.transfer' => 'Create and post stock transfers / vehicle loading',
@@ -107,7 +108,11 @@ final class PermissionRegistry
             // Mobile & GPS
             'mobile.devices.manage' => 'Approve, block and assign mobile devices',
             'mobile.sync' => 'Synchronise transactions from a registered mobile device',
-            'gps.view' => 'View GPS route history',
+            'gps.view' => 'View GPS monitoring: latest representative locations and route history',
+
+            // Distribution - route management
+            'distribution.routes.view' => 'View sales routes, visiting-day schedules and customer route assignments',
+            'distribution.routes.manage' => 'Create and update routes, plan representatives/vehicles by weekday and assign customers to routes',
 
             // Reports
             'reports.sales.view' => 'View sales reports',
@@ -153,13 +158,14 @@ final class PermissionRegistry
             'accountant' => [
                 'name' => 'Accountant',
                 'permissions' => [...$byPrefix('accounting.', 'tax.', 'expenses.', 'collections.', 'reports.', 'purchasing.'),
-                    ...$masterDataViewAll, 'inventory.view', 'sales.invoices.view', 'sales.invoices.view_all', 'audit.view', 'pricing.view'],
+                    ...$masterDataViewAll, 'inventory.view', 'inventory.costs.view', 'sales.invoices.view', 'sales.invoices.view_all', 'audit.view', 'pricing.view'],
             ],
             'sales_manager' => [
                 'name' => 'Sales Manager',
                 'permissions' => [...array_diff($byPrefix('sales.', 'collections.', 'reports.sales', 'reports.receivables'), ['sales.discounts.override']),
                     ...$masterDataViewAll, 'pricing.view', 'master_data.customers.create', 'master_data.customers.update',
-                    'inventory.view', 'inventory.transfer', 'gps.view', 'expenses.view', 'expenses.approve'],
+                    'inventory.view', 'inventory.costs.view', 'inventory.transfer', 'gps.view', 'expenses.view', 'expenses.approve',
+                    'distribution.routes.view', 'distribution.routes.manage'],
             ],
             'sales_representative' => [
                 'name' => 'Sales Representative',
@@ -171,14 +177,14 @@ final class PermissionRegistry
             'storekeeper' => [
                 'name' => 'Storekeeper',
                 'permissions' => ['master_data.lookups.view', 'master_data.products.view', 'master_data.warehouses.view',
-                    'master_data.vehicles.view', 'inventory.view', 'inventory.adjust', 'inventory.transfer',
+                    'master_data.vehicles.view', 'inventory.view', 'inventory.costs.view', 'inventory.adjust', 'inventory.transfer',
                     'inventory.count', 'purchasing.view', 'reports.inventory.view'],
             ],
             'purchasing_officer' => [
                 'name' => 'Purchasing Officer',
                 'permissions' => [...$byPrefix('purchasing.'), 'master_data.lookups.view', 'master_data.products.view',
                     'master_data.products.create', 'master_data.products.update', 'master_data.suppliers.view',
-                    'master_data.suppliers.create', 'master_data.suppliers.update', 'master_data.warehouses.view', 'inventory.view'],
+                    'master_data.suppliers.create', 'master_data.suppliers.update', 'master_data.warehouses.view', 'inventory.view', 'inventory.costs.view'],
             ],
             'viewer' => [
                 'name' => 'Read-only Viewer',

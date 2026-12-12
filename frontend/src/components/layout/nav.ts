@@ -1,5 +1,9 @@
 import {
   ArrowLeftRight,
+  CalendarDays,
+  MapPinned,
+  Route,
+  UserPlus,
   Boxes,
   Building2,
   Car,
@@ -67,6 +71,15 @@ export const NAV: NavSection[] = [
     items: [
       { href: "/sales/invoices", label: "Sales Invoices", icon: Receipt, permission: "sales.invoices.view" },
       { href: "/sales/history", label: "Invoice History", icon: FileText, permission: "sales.invoices.view" },
+    ],
+  },
+  {
+    title: "Sales & Distribution",
+    items: [
+      { href: "/distribution/routes", label: "Route Management", icon: Route, permission: "distribution.routes.view" },
+      { href: "/distribution/route-customers", label: "Customer Route Assignment", icon: UserPlus, permission: "distribution.routes.view" },
+      { href: "/distribution/schedules", label: "Rep & Vehicle Assignment", icon: CalendarDays, permission: "distribution.routes.view" },
+      { href: "/gps", label: "GPS Tracking & History", icon: MapPinned, permission: "gps.view" },
     ],
   },
   {

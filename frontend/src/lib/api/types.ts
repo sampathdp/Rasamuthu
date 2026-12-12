@@ -377,3 +377,110 @@ export interface AgingRow {
   days_61_90: string;
   days_over_90: string;
 }
+
+/* ---------- Distribution: route management (no customer coordinates) ---------- */
+
+export interface RouteSchedule {
+  id: Ulid;
+  sales_route?: Ref | null;
+  /** ISO weekday: 1 = Monday … 7 = Sunday. */
+  day_of_week: number;
+  day_name: string;
+  sales_representative?: Ref | null;
+  vehicle?: Ref | null;
+  effective_from: DateString;
+  effective_to: DateString | null;
+  notes: string | null;
+  ended_at: Timestamp | null;
+}
+
+export interface SalesRoute {
+  id: Ulid;
+  code: string;
+  name: string;
+  area: string | null;
+  description: string | null;
+  status: "active" | "inactive";
+  branch?: Ref | null;
+  customer_count?: number;
+  schedules?: RouteSchedule[];
+  created_at: Timestamp | null;
+  updated_at: Timestamp | null;
+}
+
+export interface RouteCustomerSummary {
+  id: Ulid;
+  code: string;
+  name: string;
+  phone: string | null;
+  address: string | null;
+  city: string | null;
+  status: string;
+}
+
+export interface RouteCustomer {
+  visit_sequence: number;
+  customer: RouteCustomerSummary;
+  sales_route?: Ref | null;
+  previous_sales_route?: Ref | null;
+  assigned_from: Timestamp;
+  assigned_to: Timestamp | null;
+  assigned_by?: string | null;
+  ended_by?: string | null;
+  end_reason: string | null;
+}
+
+export interface RouteCustomerSearchRow extends RouteCustomerSummary {
+  sales_route: Ref | null;
+}
+
+/* ---------- GPS monitoring (uploaded device points; not real-time) ---------- */
+
+export interface GpsPoint {
+  latitude: string;
+  longitude: string;
+  accuracy_meters: string | null;
+  speed_mps: string | null;
+  heading_degrees: number | null;
+  event_type: string;
+  recorded_at: Timestamp;
+  received_at: Timestamp;
+}
+
+export interface GpsLatestRow {
+  sales_representative: Ref;
+  todays_route: Ref | null;
+  todays_vehicle: { id: Ulid; code: string; registration_number: string } | null;
+  latest_point: GpsPoint | null;
+  last_received_at: Timestamp | null;
+  minutes_since_last_point: number | null;
+  tracking_status: "reporting" | "stale" | "no_data";
+}
+
+export interface GpsGap {
+  from: Timestamp;
+  to: Timestamp;
+  minutes: number;
+}
+
+export interface GpsHistory {
+  date: DateString;
+  timezone: string;
+  sales_representative: Ref;
+  summary: {
+    point_count: number;
+    first_recorded_at: Timestamp | null;
+    last_recorded_at: Timestamp | null;
+    distance_km: number;
+    average_accuracy_meters: number | null;
+    gap_threshold_minutes: number;
+    gaps: GpsGap[];
+    truncated: boolean;
+  };
+  points: GpsPoint[];
+  planned: {
+    sales_route: Ref & { area: string | null };
+    vehicle: { id: Ulid; code: string; registration_number: string } | null;
+    customers: (RouteCustomerSummary & { visit_sequence: number })[];
+  }[];
+}

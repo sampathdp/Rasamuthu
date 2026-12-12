@@ -1,0 +1,1 @@
+O:23:"PHPStan\Cache\CacheItem":2:{s:11:"variableKey";s:74:"v2-2684e0e8ba70714d1fe4bc3ff7c8086d535f38b1a1dd9a1a56781da5ad482c9f-8.4.28";s:4:"data";a:3:{s:7:"classes";a:1:{s:31:"illuminate\contracts\auth\guard";b:1;}s:9:"functions";a:0:{}s:9:"constants";a:0:{}}}

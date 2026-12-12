@@ -3,12 +3,14 @@
 namespace App\Modules\Sales\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Http\ApiResponse;
 use App\Modules\Core\Http\PublicIdInput;
 use App\Modules\Identity\Models\User;
 use App\Modules\Sales\Http\Requests\StoreSalesInvoiceRequest;
 use App\Modules\Sales\Http\Resources\SalesInvoiceResource;
 use App\Modules\Sales\Models\SalesInvoice;
+use App\Modules\Sales\Services\InvoiceVisibility;
 use App\Modules\Sales\Services\SalesInvoiceService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -21,7 +23,10 @@ use Illuminate\Support\Facades\Gate;
  */
 class SalesInvoiceController extends Controller
 {
-    public function __construct(private readonly SalesInvoiceService $invoices) {}
+    public function __construct(
+        private readonly SalesInvoiceService $invoices,
+        private readonly InvoiceVisibility $visibility,
+    ) {}
 
     /**
      * List invoices. Filtering by sales representative includes web and mobile invoices alike.
@@ -44,17 +49,12 @@ class SalesInvoiceController extends Controller
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
-        /** @var User $user */
-        $user = $request->user();
-        $ownRepresentativeId = $user->hasPermission('sales.invoices.view_all')
-            ? null
-            : (int) (DB::table('sales_representatives')->where('user_id', $user->id)->value('id') ?? 0);
-
         $sort = $validated['sort'] ?? '-invoice_date';
 
-        $invoices = SalesInvoice::query()
-            ->with(['customer', 'salesRepresentative', 'warehouse'])
-            ->when($ownRepresentativeId !== null, fn ($q) => $q->where('sales_representative_id', $ownRepresentativeId))
+        $query = SalesInvoice::query()->with(['customer', 'salesRepresentative', 'warehouse']);
+        $this->visibility->apply($query, $this->user($request));
+
+        $invoices = $query
             ->when($validated['date_from'] ?? null, fn ($q, $d) => $q->where('invoice_date', '>=', $d))
             ->when($validated['date_to'] ?? null, fn ($q, $d) => $q->where('invoice_date', '<=', $d))
             ->when($validated['customer_id'] ?? null, fn ($q, $id) => $q->where('customer_id', $id))
@@ -87,18 +87,23 @@ class SalesInvoiceController extends Controller
         return ApiResponse::success(new SalesInvoiceResource($invoice->load(['customer', 'salesRepresentative', 'items.product', 'items.taxes', 'warehouse'])), 201);
     }
 
-    public function show(SalesInvoice $salesInvoice): SalesInvoiceResource
+    public function show(Request $request, SalesInvoice $salesInvoice): SalesInvoiceResource
     {
+        $this->ensureVisible($request, $salesInvoice);
+
         return new SalesInvoiceResource($salesInvoice->load(['customer', 'salesRepresentative', 'items.product', 'items.taxes', 'warehouse']));
     }
 
-    public function post(SalesInvoice $salesInvoice): SalesInvoiceResource
+    public function post(Request $request, SalesInvoice $salesInvoice): SalesInvoiceResource
     {
+        $this->ensureVisible($request, $salesInvoice);
+
         return new SalesInvoiceResource($this->invoices->post($salesInvoice)->load(['customer', 'salesRepresentative', 'items.product', 'warehouse']));
     }
 
     public function cancel(Request $request, SalesInvoice $salesInvoice): SalesInvoiceResource
     {
+        $this->ensureVisible($request, $salesInvoice);
         $validated = $request->validate(['reason' => ['required', 'string', 'max:500']]);
 
         return new SalesInvoiceResource($this->invoices->cancelDraft($salesInvoice, $validated['reason']));
@@ -106,8 +111,27 @@ class SalesInvoiceController extends Controller
 
     public function reverse(Request $request, SalesInvoice $salesInvoice): SalesInvoiceResource
     {
+        $this->ensureVisible($request, $salesInvoice);
         $validated = $request->validate(['reason' => ['required', 'string', 'max:500']]);
 
         return new SalesInvoiceResource($this->invoices->reverse($salesInvoice, $validated['reason']));
+    }
+
+    /**
+     * Out-of-scope invoices answer 404 so another representative's invoice ids cannot be probed.
+     */
+    private function ensureVisible(Request $request, SalesInvoice $invoice): void
+    {
+        if (! $this->visibility->canSee($this->user($request), $invoice)) {
+            throw new BusinessRuleException('NOT_FOUND', 'The requested resource was not found.', status: 404);
+        }
+    }
+
+    private function user(Request $request): User
+    {
+        /** @var User $user */
+        $user = $request->user();
+
+        return $user;
     }
 }

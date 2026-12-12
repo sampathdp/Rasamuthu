@@ -10,6 +10,7 @@ use App\Modules\Customers\Models\CustomerAddress;
 use App\Modules\Customers\Models\CustomerContact;
 use App\Modules\MasterData\Enums\MasterDataStatus;
 use App\Modules\MasterData\Models\PaymentTerm;
+use App\Modules\Representatives\Services\SalesRouteService;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -27,6 +28,7 @@ class CustomerService
     public function __construct(
         private readonly AuditLogger $auditLogger,
         private readonly CustomerLedgerService $ledger,
+        private readonly SalesRouteService $routes,
     ) {}
 
     /**
@@ -40,6 +42,7 @@ class CustomerService
 
             $customer = Customer::query()->create($data + ['status' => MasterDataStatus::Active->value])->refresh();
             $this->replaceChildren($customer, $contacts, $addresses);
+            $this->routes->syncCustomerRoute($customer, null, $customer->sales_route_id !== null ? (int) $customer->sales_route_id : null);
 
             $this->auditLogger->record('customer_created', 'master_data', $customer, newValues: $customer->only(array_keys($data))
                 + array_filter(['contacts' => $contacts, 'addresses' => $addresses], fn ($value) => $value !== null));
@@ -57,11 +60,14 @@ class CustomerService
             [$contacts, $addresses] = [$data['contacts'] ?? null, $data['addresses'] ?? null];
             unset($data['contacts'], $data['addresses']);
 
+            $previousRouteId = $customer->sales_route_id !== null ? (int) $customer->sales_route_id : null;
             $customer->fill($data);
             if ($customer->isDirty()) {
                 $this->auditLogger->recordModelChanges('customer_updated', 'master_data', $customer);
                 $customer->save();
             }
+            $newRouteId = $customer->sales_route_id !== null ? (int) $customer->sales_route_id : null;
+            $this->routes->syncCustomerRoute($customer, $previousRouteId, $newRouteId);
 
             if ($contacts !== null || $addresses !== null) {
                 $before = $this->childSnapshot($customer, $contacts !== null, $addresses !== null);

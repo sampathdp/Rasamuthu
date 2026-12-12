@@ -2,6 +2,7 @@
 
 namespace App\Modules\Inventory\Http\Resources;
 
+use App\Modules\Core\Support\CostVisibility;
 use App\Modules\Inventory\Models\StockTransfer;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -18,6 +19,8 @@ class StockTransferResource extends JsonResource
     {
         $warehouse = fn ($w): array => ['id' => $w->ulid, 'code' => $w->code, 'name' => $w->name];
 
+        $showCosts = CostVisibility::allows($request);
+
         return [
             'id' => $this->ulid,
             'transfer_number' => $this->transfer_number,
@@ -33,8 +36,7 @@ class StockTransferResource extends JsonResource
                 'product' => ['id' => $item->product->ulid, 'code' => $item->product->code, 'name' => $item->product->name],
                 'quantity' => (string) $item->quantity,
                 'base_quantity' => (string) $item->base_quantity,
-                'unit_cost' => (string) $item->unit_cost,
-                'total_cost' => (string) $item->total_cost,
+                ...($showCosts ? ['unit_cost' => (string) $item->unit_cost, 'total_cost' => (string) $item->total_cost] : []),
             ])),
         ];
     }

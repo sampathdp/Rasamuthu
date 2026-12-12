@@ -3,6 +3,7 @@
 namespace App\Modules\Products\Http\Resources;
 
 use App\Modules\Core\Http\PublicReference;
+use App\Modules\Core\Support\CostVisibility;
 use App\Modules\Products\Models\Product;
 use App\Modules\Products\Models\ProductUnit;
 use Illuminate\Http\Request;
@@ -41,7 +42,7 @@ class ProductResource extends JsonResource
             'shelf_life_days' => $this->shelf_life_days,
             'reorder_level' => (string) $this->reorder_level,
             'reorder_quantity' => (string) $this->reorder_quantity,
-            'standard_cost' => (string) $this->standard_cost,
+            'standard_cost' => $this->when(CostVisibility::allows($request), fn (): string => (string) $this->standard_cost),
             'status' => $this->status,
             'units' => $this->whenLoaded('units', fn () => $this->units->map(fn (ProductUnit $unit): array => [
                 'unit' => PublicReference::of($unit->unit),
