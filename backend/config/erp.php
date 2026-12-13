@@ -113,4 +113,10 @@ return [
         'username' => env('ERP_ADMIN_USERNAME'),
         'email' => env('ERP_ADMIN_EMAIL'),
     ],
+
+    /*
+    | Shared secret for public/ops.php, the deploy-time maintenance endpoint used on hosting
+    | without SSH (migrations, cache clearing). Empty or shorter than 32 characters disables it.
+    */
+    'ops_token' => env('OPS_TOKEN', ''),
 ];
