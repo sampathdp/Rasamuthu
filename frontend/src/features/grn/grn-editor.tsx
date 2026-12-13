@@ -3,6 +3,7 @@
 import { AlertTriangle, ArrowLeft, Plus, Save, Send, Trash2 } from "lucide-react";
 import { useMemo, useState } from "react";
 import { ProductPicker } from "@/components/erp/product-picker";
+import { SupplierPicker } from "@/components/erp/supplier-picker";
 import { TotalsTable } from "@/components/erp/document";
 import { Button, IconButton } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -225,16 +226,14 @@ export function GrnEditor({ grn, onExit, onSaved }: { grn: GoodsReceivedNote | n
             <CardBody className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="Supplier" required error={errors.supplierId}>
                 {(p) => (
-                  <Select {...p} value={v.supplierId} onChange={(e) => set("supplierId", e.target.value)} invalid={!!errors.supplierId}>
-                    <option value="">Select supplier…</option>
-                    {(suppliers.data ?? [])
-                      .filter((s) => s.status === "active" || s.id === v.supplierId)
-                      .map((s) => (
-                        <option key={s.id} value={s.id}>
-                          {s.name}
-                        </option>
-                      ))}
-                  </Select>
+                  <SupplierPicker
+                    id={p.id}
+                    invalid={!!errors.supplierId}
+                    describedBy={p["aria-describedby"]}
+                    suppliers={(suppliers.data ?? []).filter((s) => s.status === "active" || s.id === v.supplierId)}
+                    value={v.supplierId}
+                    onChange={(id) => set("supplierId", id)}
+                  />
                 )}
               </Field>
               <Field label="Receiving warehouse" required error={errors.warehouseId}>

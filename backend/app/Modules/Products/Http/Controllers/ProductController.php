@@ -5,12 +5,14 @@ namespace App\Modules\Products\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\Core\Http\ApiResponse;
 use App\Modules\Core\Http\ListQuery;
+use App\Modules\Core\Services\SpreadsheetImporter;
 use App\Modules\MasterData\Enums\MasterDataStatus;
 use App\Modules\Products\Enums\ProductType;
 use App\Modules\Products\Http\Requests\StoreProductRequest;
 use App\Modules\Products\Http\Requests\UpdateProductRequest;
 use App\Modules\Products\Http\Resources\ProductResource;
 use App\Modules\Products\Models\Product;
+use App\Modules\Products\Services\ProductImportService;
 use App\Modules\Products\Services\ProductService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -61,6 +63,21 @@ class ProductController extends Controller
         $product = $this->products->create($request->payload());
 
         return ApiResponse::success(new ProductResource($product->load(self::RELATIONS)), 201);
+    }
+
+    /**
+     * Import products from spreadsheet rows (one object per row, keyed by column header).
+     * Existing codes are updated when the user may update products. All or nothing: any
+     * invalid row answers IMPORT_FAILED with the errors per row and nothing is written.
+     */
+    public function import(Request $request, ProductImportService $import): JsonResponse
+    {
+        $validated = $request->validate([
+            'rows' => ['required', 'array', 'list', 'min:1', 'max:'.SpreadsheetImporter::MAX_ROWS],
+            'rows.*' => ['array'],
+        ]);
+
+        return ApiResponse::success($import->import($validated['rows'], (bool) $request->user()?->can('master_data.products.update')));
     }
 
     public function show(Product $product): ProductResource

@@ -4,6 +4,7 @@ import { AlertTriangle, ArrowLeft, CreditCard, Plus, Save, Send, ShieldAlert, Tr
 import { useMemo, useState } from "react";
 import { Meter } from "@/components/charts/charts";
 import { TotalsTable } from "@/components/erp/document";
+import { CustomerPicker } from "@/components/erp/customer-picker";
 import { ProductPicker } from "@/components/erp/product-picker";
 import { Badge } from "@/components/ui/badge";
 import { Button, IconButton } from "@/components/ui/button";
@@ -28,6 +29,8 @@ interface Line {
   key: string;
   productId: string;
   qty: number;
+  /** Manual selling price; NaN means use the price list price. */
+  unitPrice: number;
   discountPct: number;
 }
 
@@ -44,7 +47,7 @@ interface Draft {
 type Errors = Record<string, string>;
 
 let lineSeq = 0;
-const newLine = (): Line => ({ key: `l${++lineSeq}`, productId: "", qty: NaN, discountPct: 0 });
+const newLine = (): Line => ({ key: `l${++lineSeq}`, productId: "", qty: NaN, unitPrice: NaN, discountPct: 0 });
 const decimal = (n: number, places: number) => String(Number(n.toFixed(places)));
 
 /** Price lookups are cached per product, customer and date for the life of the page. */
@@ -72,6 +75,7 @@ function validate(v: Draft): Errors {
   v.lines.forEach((l, i) => {
     if (!l.productId) return;
     if (!(l.qty > 0)) e[`line.${i}.qty`] = "Enter a quantity above zero.";
+    if (Number.isFinite(l.unitPrice) && l.unitPrice < 0) e[`line.${i}.unitPrice`] = "Price cannot be negative.";
     if (!(l.discountPct >= 0 && l.discountPct <= 100)) e[`line.${i}.discountPct`] = "Between 0 and 100.";
   });
   return e;
@@ -89,7 +93,7 @@ function mapServerErrors(fields: Record<string, string>, v: Draft): Errors {
     notes: "notes",
     items: "lines",
   };
-  const item: Record<string, string> = { product_id: "productId", unit_id: "productId", quantity: "qty", discount_percent: "discountPct" };
+  const item: Record<string, string> = { product_id: "productId", unit_id: "productId", quantity: "qty", unit_price: "unitPrice", discount_percent: "discountPct" };
   const out: Errors = {};
   for (const [field, message] of Object.entries(fields)) {
     if (top[field]) out[top[field]] = message;
@@ -140,14 +144,20 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
     can("pricing.view") && invoiceDate && productIds.length ? `pricing/price-lookup:${v.customerId}:${invoiceDate}:${productIds.join(",")}` : null,
     async () => new Map(await Promise.all(productIds.map(async (id) => [id, await lookupPrice(id, v.customerId, invoiceDate)] as const))),
   );
-  const priceOf = (productId: string): number | null => {
+  const listPriceOf = (productId: string): number | null => {
     const p = prices.data?.get(productId);
     return p?.found && p.price ? num(p.price.price) : null;
   };
+  const minPriceOf = (productId: string): number | null => {
+    const p = prices.data?.get(productId);
+    return p?.found && p.price ? num(p.price.minimum_price) : null;
+  };
+  /** Effective price for a line: the manual price when entered, else the price list price. */
+  const linePrice = (l: Line): number | null => (Number.isFinite(l.unitPrice) ? l.unitPrice : l.productId ? listPriceOf(l.productId) : null);
 
   const estimate = filled.reduce(
     (acc, l) => {
-      const price = priceOf(l.productId);
+      const price = linePrice(l);
       if (price == null || !(l.qty > 0)) return acc;
       const gross = price * l.qty;
       const discount = (gross * (l.discountPct || 0)) / 100;
@@ -156,7 +166,7 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
     { gross: 0, discount: 0 },
   );
   const estimatedNet = estimate.gross - estimate.discount;
-  const unpriced = filled.filter((l) => priceOf(l.productId) == null).length;
+  const unpriced = filled.filter((l) => linePrice(l) == null).length;
 
   const credit = useQuery<CreditCheck>(
     customer && saleType === "credit" ? `commercial/credit-check:${customer.id}:${estimatedNet.toFixed(2)}` : null,
@@ -194,6 +204,7 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
           product_id: l.productId,
           unit_id: products.get(l.productId)?.base_unit?.id,
           quantity: decimal(l.qty, 4),
+          unit_price: Number.isFinite(l.unitPrice) ? decimal(l.unitPrice, 4) : null,
           discount_percent: l.discountPct ? decimal(l.discountPct, 4) : null,
         })),
     };
@@ -216,6 +227,10 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
   const check = (then: () => void) => {
     setSubmitted(true);
     const e = validate(current());
+    v.lines.forEach((l, i) => {
+      const min = l.productId ? minPriceOf(l.productId) : null;
+      if (Number.isFinite(l.unitPrice) && min != null && l.unitPrice < min && !e[`line.${i}.unitPrice`]) e[`line.${i}.unitPrice`] = `Minimum price is ${amount(min)}.`;
+    });
     setErrors(e);
     if (Object.keys(e).length) {
       toast.error("Check the invoice", "Complete the highlighted fields.");
@@ -235,7 +250,7 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
       <PageHeader
         crumbs={[{ label: "Sales" }, { label: "Sales Invoices", href: "/sales/invoices" }, { label: "New invoice" }]}
         title="New sales invoice"
-        description="Prices, discounts limits and taxes are applied by the server from the customer's price list and the tax configuration. Posting deducts stock."
+        description="Prices come from the customer's price list unless you enter a price, which cannot be below the minimum selling price. The server applies discount limits and taxes. Posting deducts stock."
         actions={
           <Button icon={ArrowLeft} variant="ghost" onClick={exit}>
             Back
@@ -256,14 +271,14 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
             <CardBody className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <Field label="Customer" required error={errors.customerId} className="sm:col-span-2">
                 {(p) => (
-                  <Select {...p} value={v.customerId} onChange={(e) => changeCustomer(e.target.value)}>
-                    <option value="">Select customer…</option>
-                    {activeCustomers.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name} ({c.code})
-                      </option>
-                    ))}
-                  </Select>
+                  <CustomerPicker
+                    id={p.id}
+                    invalid={p["aria-invalid"]}
+                    describedBy={p["aria-describedby"]}
+                    customers={activeCustomers}
+                    value={v.customerId}
+                    onChange={changeCustomer}
+                  />
                 )}
               </Field>
               <Field label="Dispatch warehouse" required error={errors.warehouseId}>
@@ -352,7 +367,12 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
                 <tbody>
                   {v.lines.map((l, i) => {
                     const p = products.get(l.productId);
-                    const price = l.productId ? priceOf(l.productId) : null;
+                    const listPrice = l.productId ? listPriceOf(l.productId) : null;
+                    const minPrice = l.productId ? minPriceOf(l.productId) : null;
+                    const price = linePrice(l);
+                    const overridden = Number.isFinite(l.unitPrice);
+                    const belowMin = overridden && minPrice != null && l.unitPrice < minPrice;
+                    const priceErr = errors[`line.${i}.unitPrice`] ?? (belowMin ? `Below minimum ${amount(minPrice)}.` : undefined);
                     const lookup = prices.data?.get(l.productId);
                     const onHand = p ? (stock.get(p.id) ?? 0) : 0;
                     const short = !!p && p.is_stock_tracked && !!balances.data && l.qty > onHand;
@@ -369,7 +389,7 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
                             usedIds={new Set(v.lines.map((x) => x.productId).filter(Boolean))}
                             invalid={!!errors[`line.${i}.productId`]}
                             stockFor={balances.data ? (pp) => stock.get(pp.id) ?? 0 : undefined}
-                            onChange={(pid) => setLine(i, { productId: pid })}
+                            onChange={(pid) => setLine(i, { productId: pid, unitPrice: NaN })}
                           />
                           {errors[`line.${i}.productId`] && <p className="mt-1 text-[12px] text-danger">{errors[`line.${i}.productId`]}</p>}
                           {p && balances.data && (
@@ -389,17 +409,32 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
                           />
                           {qtyErr && <p className={cn("mt-1 text-[12px]", errors[`line.${i}.qty`] ? "text-danger" : "text-warning")}>{qtyErr}</p>}
                         </td>
-                        <td className="px-3 py-3 text-right tnum">
-                          {price != null ? (
-                            amount(price)
-                          ) : l.productId && lookup === null ? (
-                            <span className="text-fg-subtle">—</span>
-                          ) : l.productId && lookup && !lookup.found ? (
-                            <span className="text-[12px] text-danger" title={lookup.explanation}>
-                              No price
-                            </span>
+                        <td className="px-3 py-2">
+                          {l.productId ? (
+                            <>
+                              <NumberInput
+                                aria-label={`Unit price for line ${i + 1}`}
+                                value={l.unitPrice}
+                                placeholder={listPrice != null ? amount(listPrice) : "Price"}
+                                onValueChange={(n) => setLine(i, { unitPrice: n })}
+                                invalid={!!priceErr || (!overridden && !!lookup && !lookup.found)}
+                                min={0}
+                                step={0.01}
+                              />
+                              {priceErr ? (
+                                <p className={cn("mt-1 text-[12px]", errors[`line.${i}.unitPrice`] ? "text-danger" : "text-warning")}>{priceErr}</p>
+                              ) : overridden && listPrice != null && l.unitPrice !== listPrice ? (
+                                <button type="button" className="mt-1 text-[11px] text-fg-subtle underline hover:text-fg" onClick={() => setLine(i, { unitPrice: NaN })}>
+                                  List {amount(listPrice)} · reset
+                                </button>
+                              ) : !overridden && lookup && !lookup.found ? (
+                                <p className="mt-1 text-[12px] text-danger" title={lookup.explanation}>
+                                  No price set, enter one
+                                </p>
+                              ) : null}
+                            </>
                           ) : (
-                            <span className="text-fg-subtle">—</span>
+                            <p className="py-1.5 text-right text-fg-subtle">—</p>
                           )}
                         </td>
                         <td className="px-3 py-2">

@@ -59,6 +59,22 @@ class CustomerApiTest extends TestCase
         $this->assertAudited('customer_created', $customer->id);
     }
 
+    public function test_empty_code_is_assigned_from_the_sequence_and_skips_codes_entered_by_hand(): void
+    {
+        $this->actingWithPermissions(self::MANAGE);
+        $this->customer(['code' => 'CUS-00002']);
+
+        $codes = [];
+        foreach (['', null, ''] as $code) {
+            $codes[] = $this->postJson('/api/v1/master-data/customers', ['code' => $code, 'name' => 'Auto', 'branch_id' => $this->branch->ulid])
+                ->assertCreated()->json('data.code');
+        }
+        $this->postJson('/api/v1/master-data/customers', ['name' => 'No code key', 'branch_id' => $this->branch->ulid])
+            ->assertCreated()->assertJsonPath('data.code', 'CUS-00005');
+
+        $this->assertSame(['CUS-00001', 'CUS-00003', 'CUS-00004'], $codes);
+    }
+
     public function test_validation_rejects_duplicates_bad_references_and_bad_children(): void
     {
         $this->actingWithPermissions(self::MANAGE);

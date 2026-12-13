@@ -1,7 +1,8 @@
 "use client";
 
-import { AlertTriangle, Boxes, Download, Package, PackageX, Pencil, Plus, Power, Wallet } from "lucide-react";
+import { AlertTriangle, Boxes, Download, FileUp, Package, PackageX, Pencil, Plus, Power, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
+import { ImportDialog, type ImportColumn } from "@/components/erp/import-dialog";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -35,6 +36,36 @@ export function StockLevelBadge({ level }: { level: StockLevel }) {
   return <StatusBadge status={LEVEL_LABEL[level]} />;
 }
 
+const IMPORT_COLUMNS: ImportColumn[] = [
+  { header: "Code", required: true, example: "FG-CHILLI-100", note: "updates the product if it exists" },
+  { header: "Name", required: true, example: "Chilli powder 100g" },
+  { header: "Category Code", required: true, example: "SPICES" },
+  { header: "Product Type", required: true, example: "Finished good", note: "e.g. Raw material, Finished good, Trading good" },
+  { header: "Base Unit Code", required: true, example: "PKT" },
+  { header: "Sales Unit Code" },
+  { header: "Purchase Unit Code" },
+  { header: "Tax Category Code" },
+  { header: "Barcode" },
+  { header: "Short Name" },
+  { header: "Description" },
+  { header: "Standard Cost", example: "85.50" },
+  { header: "Reorder Level", example: "20" },
+  { header: "Reorder Quantity" },
+  { header: "Net Weight Grams", example: "100" },
+  { header: "Shelf Life Days" },
+  { header: "Is Stock Tracked", note: "Yes / No" },
+  { header: "Is Batch Tracked", note: "Yes / No" },
+  { header: "Is Sellable", note: "Yes / No" },
+  { header: "Is Purchasable", note: "Yes / No" },
+  { header: "Is Manufactured", note: "Yes / No" },
+];
+
+const IMPORT_NOTES = [
+  "Category, units and tax category are given by their code.",
+  "Empty cells leave an existing product's value unchanged. Selling prices and alternative units are not imported.",
+  "Sales and purchase units must convert to the base unit.",
+];
+
 export function ProductsView() {
   const products = useProducts();
   const categories = useCategories();
@@ -52,6 +83,7 @@ export function ProductsView() {
   const [level, setLevel] = useState("");
   const [status, setStatus] = useState("");
   const [formOpen, setFormOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<Product | null>(null);
   const [viewId, setViewId] = useState<string | null>(null);
   const [confirmStatus, setConfirmStatus] = useState(false);
@@ -211,6 +243,11 @@ export function ProductsView() {
               Export CSV
             </Button>
             {can("master_data.products.create") && (
+              <Button icon={FileUp} onClick={() => setImportOpen(true)}>
+                Import Excel
+              </Button>
+            )}
+            {can("master_data.products.create") && (
               <Button
                 variant="primary"
                 icon={Plus}
@@ -292,6 +329,16 @@ export function ProductsView() {
       </QueryGate>
 
       <ProductFormDialog open={formOpen} product={editing} onClose={() => setFormOpen(false)} onSaved={(p) => !editing && setViewId(p.id)} />
+      <ImportDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        title="Import products"
+        entity="products"
+        path={PATHS.products}
+        columns={IMPORT_COLUMNS}
+        notes={IMPORT_NOTES}
+        onImported={() => invalidate(PATHS.products)}
+      />
 
       <Drawer
         open={!!viewing}

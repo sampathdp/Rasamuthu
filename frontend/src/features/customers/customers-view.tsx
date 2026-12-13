@@ -1,9 +1,10 @@
 "use client";
 
-import { CreditCard, Download, Pencil, Plus, Power, Receipt, UserCheck, Users, Wallet } from "lucide-react";
+import { CreditCard, Download, FileUp, Pencil, Plus, Power, Receipt, UserCheck, Users, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Meter } from "@/components/charts/charts";
+import { ImportDialog, type ImportColumn } from "@/components/erp/import-dialog";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
@@ -27,6 +28,40 @@ import { CustomerFormDialog } from "./customer-form";
 const cityOf = (c: Customer) => c.addresses?.find((a) => a.is_default)?.city ?? c.addresses?.[0]?.city ?? "";
 const contactOf = (c: Customer) => c.contacts?.find((x) => x.is_primary)?.name ?? c.contacts?.[0]?.name ?? "";
 
+const IMPORT_COLUMNS: ImportColumn[] = [
+  { header: "Code", required: true, example: "C-0001", note: "updates the customer if it exists" },
+  { header: "Name", required: true, example: "Lakmal Stores" },
+  { header: "Branch Code", required: true, example: "HO" },
+  { header: "Business Name" },
+  { header: "Category Code" },
+  { header: "Sales Route Code" },
+  { header: "Sales Representative Code" },
+  { header: "Price List Code", example: "RETAIL" },
+  { header: "Tax Category Code" },
+  { header: "Phone", example: "0771234567" },
+  { header: "Email" },
+  { header: "Business Registration Number" },
+  { header: "VAT Registration Number" },
+  { header: "NIC Number" },
+  { header: "Address Line1", example: "12 Main Street", note: "new customers only" },
+  { header: "Address Line2" },
+  { header: "City", example: "Wellawaya" },
+  { header: "District" },
+  { header: "Province" },
+  { header: "Postal Code" },
+  { header: "Contact Name", note: "new customers only" },
+  { header: "Contact Mobile" },
+  { header: "Latitude" },
+  { header: "Longitude" },
+  { header: "Notes" },
+];
+
+const IMPORT_NOTES = [
+  "Branch, category, route, representative, price list and tax category are given by their code.",
+  "Empty cells leave an existing customer's value unchanged. Credit terms are not imported; set them on the customer.",
+  "Address and contact columns are used only when a customer is created.",
+];
+
 export function CustomersView() {
   const customers = useCustomers();
   const categories = useCustomerCategories();
@@ -40,6 +75,7 @@ export function CustomersView() {
   const [status, setStatus] = useState("");
   const [terms, setTerms] = useState("");
   const [formOpen, setFormOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
   const [editing, setEditing] = useState<Customer | null>(null);
   const [viewId, setViewId] = useState<string | null>(null);
   const [confirmStatus, setConfirmStatus] = useState(false);
@@ -216,6 +252,11 @@ export function CustomersView() {
               Export CSV
             </Button>
             {can("master_data.customers.create") && (
+              <Button icon={FileUp} onClick={() => setImportOpen(true)}>
+                Import Excel
+              </Button>
+            )}
+            {can("master_data.customers.create") && (
               <Button
                 variant="primary"
                 icon={Plus}
@@ -306,6 +347,16 @@ export function CustomersView() {
       </QueryGate>
 
       <CustomerFormDialog open={formOpen} customer={editing} onClose={() => setFormOpen(false)} onSaved={(c) => !editing && setViewId(c.id)} />
+      <ImportDialog
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        title="Import customers"
+        entity="customers"
+        path={PATHS.customers}
+        columns={IMPORT_COLUMNS}
+        notes={IMPORT_NOTES}
+        onImported={() => invalidate(PATHS.customers)}
+      />
 
       <Drawer
         open={!!viewing}

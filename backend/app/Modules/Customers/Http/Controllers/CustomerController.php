@@ -6,11 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Http\ApiResponse;
 use App\Modules\Core\Http\ListQuery;
+use App\Modules\Core\Services\SpreadsheetImporter;
 use App\Modules\Customers\Http\Requests\StoreCustomerRequest;
 use App\Modules\Customers\Http\Requests\UpdateCustomerCreditRequest;
 use App\Modules\Customers\Http\Requests\UpdateCustomerRequest;
 use App\Modules\Customers\Http\Resources\CustomerResource;
 use App\Modules\Customers\Models\Customer;
+use App\Modules\Customers\Services\CustomerImportService;
 use App\Modules\Customers\Services\CustomerService;
 use App\Modules\Customers\Services\CustomerVisibility;
 use App\Modules\Identity\Models\User;
@@ -69,6 +71,25 @@ class CustomerController extends Controller
         $data = $this->withOwnRepresentative($request, $request->payload());
 
         return ApiResponse::success(new CustomerResource($this->customers->create($data)->load(self::RELATIONS)), 201);
+    }
+
+    /**
+     * Import customers from spreadsheet rows (one object per row, keyed by column header).
+     * Existing codes are updated when the user may update customers. All or nothing: any
+     * invalid row answers IMPORT_FAILED with the errors per row and nothing is written.
+     * Only users who see every customer may import.
+     */
+    public function import(Request $request, CustomerImportService $import): JsonResponse
+    {
+        $validated = $request->validate([
+            'rows' => ['required', 'array', 'list', 'min:1', 'max:'.SpreadsheetImporter::MAX_ROWS],
+            'rows.*' => ['array'],
+        ]);
+        if ($this->visibility->restrictedRepresentativeId($this->user($request)) !== null) {
+            throw new BusinessRuleException('FORBIDDEN', 'Only users who can see all customers can import customers.', status: 403);
+        }
+
+        return ApiResponse::success($import->import($validated['rows'], $this->user($request)->can('master_data.customers.update')));
     }
 
     public function show(Request $request, Customer $customer): CustomerResource

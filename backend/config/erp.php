@@ -43,6 +43,15 @@ return [
     ],
 
     /*
+    | Master-data codes assigned when the user leaves the code empty (e.g. CUS-00001).
+    | One sequence for all time and all branches; numbers already taken by a manually
+    | entered code are skipped.
+    */
+    'master_codes' => [
+        'customer' => ['prefix' => 'CUS', 'padding' => 5],
+    ],
+
+    /*
     | Selling-price resolution (PriceResolutionService). The fixed order is: the price list on
     | the document, the customer's price list, the default price list. The two optional steps
     | below are OFF until the business confirms them (docs/PHASE2_2_COMPLETION_REPORT.md):

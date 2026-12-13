@@ -26,7 +26,8 @@ class StoreCustomerRequest extends FormRequest
         $required = $customerId === null ? 'required' : 'sometimes';
 
         return [
-            'code' => [$required, 'string', 'max:30', 'regex:/^[A-Za-z0-9][A-Za-z0-9._\/-]*$/', Rule::unique('customers', 'code')->ignore($customerId)],
+            // Optional on create: CustomerService assigns the next code when it is empty.
+            'code' => [$customerId === null ? 'nullable' : 'sometimes', 'string', 'max:30', 'regex:/^[A-Za-z0-9][A-Za-z0-9._\/-]*$/', Rule::unique('customers', 'code')->ignore($customerId)],
             'name' => [$required, 'string', 'max:200'],
             'business_name' => ['sometimes', 'nullable', 'string', 'max:200'],
             'branch_id' => [$required, ...$this->publicIdRule('branches', 'is_active')],

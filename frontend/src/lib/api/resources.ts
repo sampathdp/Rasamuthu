@@ -73,6 +73,7 @@ export const useTaxCategories = () => useList<Lookup>(PATHS.taxCategories);
 export const usePaymentTerms = () => useList<Lookup>(PATHS.paymentTerms);
 export const useCustomerCategories = () => useList<Lookup>(PATHS.customerCategories);
 export const usePriceLists = () => useList<Lookup>(PATHS.priceLists);
+export const useSalesRoutes = () => useList<Lookup>(PATHS.salesRoutes);
 
 /** Current stock and weighted-average value per product and warehouse. */
 export function useBalances(enabled = true) {

@@ -137,6 +137,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
 
             Route::get('products', [ProductController::class, 'index'])->middleware('can:master_data.products.view')->name('products.index');
             Route::post('products', [ProductController::class, 'store'])->middleware(['can:master_data.products.create', 'idempotent'])->name('products.store');
+            Route::post('products/import', [ProductController::class, 'import'])->middleware(['can:master_data.products.create', 'idempotent'])->name('products.import');
             Route::get('products/{product}', [ProductController::class, 'show'])->middleware('can:master_data.products.view')->name('products.show');
             Route::patch('products/{product}', [ProductController::class, 'update'])->middleware('can:master_data.products.update')->name('products.update');
             Route::post('products/{product}/activate', [ProductController::class, 'activate'])->middleware('can:master_data.products.deactivate')->name('products.activate');
@@ -145,6 +146,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
 
             Route::get('customers', [CustomerController::class, 'index'])->middleware('can:master_data.customers.view')->name('customers.index');
             Route::post('customers', [CustomerController::class, 'store'])->middleware(['can:master_data.customers.create', 'idempotent'])->name('customers.store');
+            Route::post('customers/import', [CustomerController::class, 'import'])->middleware(['can:master_data.customers.create', 'idempotent'])->name('customers.import');
             Route::get('customers/{customer}', [CustomerController::class, 'show'])->middleware('can:master_data.customers.view')->name('customers.show');
             Route::get('customers/{customer}/transactions', [CustomerController::class, 'transactions'])->middleware('can:master_data.customers.view')->name('customers.transactions');
             Route::patch('customers/{customer}', [CustomerController::class, 'update'])->middleware('can:master_data.customers.update')->name('customers.update');

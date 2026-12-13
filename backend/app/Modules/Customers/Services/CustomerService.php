@@ -5,6 +5,7 @@ namespace App\Modules\Customers\Services;
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Collections\Services\CustomerLedgerService;
 use App\Modules\Core\Exceptions\BusinessRuleException;
+use App\Modules\Core\Services\DocumentNumberService;
 use App\Modules\Customers\Models\Customer;
 use App\Modules\Customers\Models\CustomerAddress;
 use App\Modules\Customers\Models\CustomerContact;
@@ -29,9 +30,12 @@ class CustomerService
         private readonly AuditLogger $auditLogger,
         private readonly CustomerLedgerService $ledger,
         private readonly SalesRouteService $routes,
+        private readonly DocumentNumberService $numbers,
     ) {}
 
     /**
+     * An empty or missing "code" is replaced by the next customer code (CUS-00001, ...).
+     *
      * @param  array<string, mixed>  $data  customer columns plus optional "contacts" and "addresses"
      */
     public function create(array $data): Customer
@@ -39,6 +43,11 @@ class CustomerService
         return DB::transaction(function () use ($data): Customer {
             [$contacts, $addresses] = [$data['contacts'] ?? null, $data['addresses'] ?? null];
             unset($data['contacts'], $data['addresses']);
+
+            if (! is_string($data['code'] ?? null) || trim($data['code']) === '') {
+                $data['code'] = $this->numbers->nextMasterCode('customer',
+                    fn (string $code): bool => DB::table('customers')->where('code', $code)->exists());
+            }
 
             $customer = Customer::query()->create($data + ['status' => MasterDataStatus::Active->value])->refresh();
             $this->replaceChildren($customer, $contacts, $addresses);

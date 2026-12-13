@@ -9,7 +9,7 @@ import { Notice } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, api, errorMessage } from "@/lib/api/client";
 import { invalidate } from "@/lib/api/query";
-import { PATHS, useBranches, useCustomerCategories, usePaymentTerms, usePriceLists, useReps } from "@/lib/api/resources";
+import { PATHS, useBranches, useCustomerCategories, usePaymentTerms, usePriceLists, useReps, useSalesRoutes } from "@/lib/api/resources";
 import type { Customer } from "@/lib/api/types";
 import { useSession } from "@/lib/session";
 
@@ -19,6 +19,7 @@ interface FormValues {
   business_name: string;
   branch_id: string;
   category_id: string;
+  sales_route_id: string;
   sales_representative_id: string;
   price_list_id: string;
   contact_name: string;
@@ -42,6 +43,7 @@ function toValues(c: Customer | null): FormValues {
     business_name: c?.business_name ?? "",
     branch_id: c?.branch?.id ?? "",
     category_id: c?.category?.id ?? "",
+    sales_route_id: c?.sales_route?.id ?? "",
     sales_representative_id: c?.sales_representative?.id ?? "",
     price_list_id: c?.price_list?.id ?? "",
     contact_name: contact?.name ?? "",
@@ -99,6 +101,7 @@ function CustomerForm({ customer, onClose, onSaved }: { customer: Customer | nul
   const categories = useCustomerCategories();
   const reps = useReps();
   const priceLists = usePriceLists();
+  const routes = useSalesRoutes();
   const terms = usePaymentTerms();
   const [v, setV] = useState<FormValues>(() => toValues(customer));
   const [errors, setErrors] = useState<Partial<Record<keyof FormValues, string>>>({});
@@ -113,8 +116,9 @@ function CustomerForm({ customer, onClose, onSaved }: { customer: Customer | nul
 
   const validate = (): boolean => {
     const e: Partial<Record<keyof FormValues, string>> = {};
-    if (!v.code.trim()) e.code = "Enter a customer code.";
-    else if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(v.code.trim())) e.code = "Use letters, numbers and . _ / - only.";
+    if (!v.code.trim()) {
+      if (customer) e.code = "Enter a customer code.";
+    } else if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(v.code.trim())) e.code = "Use letters, numbers and . _ / - only.";
     if (!v.name.trim()) e.name = "Enter the customer name.";
     if (!v.branch_id) e.branch_id = "Select a branch.";
     if (v.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email)) e.email = "Enter a valid e-mail address.";
@@ -131,11 +135,12 @@ function CustomerForm({ customer, onClose, onSaved }: { customer: Customer | nul
     if (!validate()) return;
     setSaving(true);
     const body = {
-      code: v.code.trim(),
+      code: v.code.trim() || null,
       name: v.name.trim(),
       business_name: v.business_name.trim() || null,
       branch_id: v.branch_id,
       category_id: v.category_id || null,
+      sales_route_id: v.sales_route_id || null,
       sales_representative_id: v.sales_representative_id || null,
       price_list_id: v.price_list_id || null,
       phone: v.phone.trim() || null,
@@ -166,7 +171,7 @@ function CustomerForm({ customer, onClose, onSaved }: { customer: Customer | nul
         ).data;
       }
 
-      invalidate(PATHS.customers);
+      invalidate(PATHS.customers, PATHS.routes, PATHS.routeCustomers);
       toast.success(customer ? "Customer updated" : "Customer created", `${saved.code} · ${saved.name}`);
       onSaved?.(saved);
       onClose();
@@ -194,11 +199,11 @@ function CustomerForm({ customer, onClose, onSaved }: { customer: Customer | nul
       {formError && <Notice tone="danger">{formError}</Notice>}
 
       <FormSection title="Account" description="How the customer is identified and who looks after them." icon={UserRound} columns={3}>
-        <Field label="Customer code" required error={errors.code}>
-          {(p) => <Input {...p} value={v.code} onChange={(e) => set("code", e.target.value)} maxLength={30} autoFocus={!customer} />}
+        <Field label="Customer code" required={!!customer} error={errors.code} hint={customer ? undefined : "Leave empty to assign the next code."}>
+          {(p) => <Input {...p} value={v.code} onChange={(e) => set("code", e.target.value)} maxLength={30} placeholder={customer ? undefined : "Auto (CUS-00001…)"} />}
         </Field>
         <Field label="Customer name" required error={errors.name} span={2}>
-          {(p) => <Input {...p} value={v.name} onChange={(e) => set("name", e.target.value)} maxLength={200} />}
+          {(p) => <Input {...p} value={v.name} onChange={(e) => set("name", e.target.value)} maxLength={200} autoFocus={!customer} />}
         </Field>
         <Field label="Business name" error={errors.business_name} span={2}>
           {(p) => <Input {...p} value={v.business_name} onChange={(e) => set("business_name", e.target.value)} maxLength={200} />}
@@ -222,6 +227,18 @@ function CustomerForm({ customer, onClose, onSaved }: { customer: Customer | nul
               {categories.data?.filter((c) => c.is_active || c.id === v.category_id).map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
+                </option>
+              ))}
+            </Select>
+          )}
+        </Field>
+        <Field label="Route" error={errors.sales_route_id} hint="Added at the end of the route's visit order.">
+          {(p) => (
+            <Select {...p} value={v.sales_route_id} onChange={(e) => set("sales_route_id", e.target.value)}>
+              <option value="">Not assigned</option>
+              {routes.data?.filter((r) => r.is_active || r.id === v.sales_route_id).map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.code} · {r.name}
                 </option>
               ))}
             </Select>

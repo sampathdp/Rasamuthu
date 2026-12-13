@@ -6,6 +6,7 @@ use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Models\Branch;
 use App\Modules\Core\Models\DocumentSequence;
 use Carbon\CarbonInterface;
+use Closure;
 use Illuminate\Database\ConnectionInterface;
 use Illuminate\Support\Facades\DB;
 use LogicException;
@@ -52,6 +53,36 @@ class DocumentNumberService
         $parts = array_filter([$sequence->prefix, $branchCode, (string) $year]);
 
         return implode('-', $parts).'-'.str_pad((string) $number, $sequence->padding, '0', STR_PAD_LEFT);
+    }
+
+    /**
+     * Next master-data code such as CUS-00001: one sequence that never resets, under the same
+     * row lock as document numbers. Codes for which $isTaken returns true (entered by hand)
+     * are skipped.
+     *
+     * @param  Closure(string): bool  $isTaken
+     */
+    public function nextMasterCode(string $codeType, Closure $isTaken): string
+    {
+        if (DB::transactionLevel() === 0) {
+            throw new LogicException('Master codes must be allocated inside a database transaction.');
+        }
+
+        $config = config("erp.master_codes.{$codeType}");
+        if (! is_array($config)) {
+            throw new BusinessRuleException('UNKNOWN_CODE_TYPE', "No code rule is configured for [{$codeType}].");
+        }
+
+        $sequence = $this->lockSequence("code:{$codeType}", 'ALL', $config, null);
+
+        do {
+            $code = $sequence->prefix.'-'.str_pad((string) $sequence->next_number, $sequence->padding, '0', STR_PAD_LEFT);
+            $sequence->next_number++;
+        } while ($isTaken($code));
+
+        $sequence->save();
+
+        return $code;
     }
 
     /**
