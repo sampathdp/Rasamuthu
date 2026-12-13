@@ -138,7 +138,7 @@ class AuthenticationTest extends TestCase
         ])->assertOk();
 
         $this->assertFalse($user->fresh()->must_change_password);
-        $this->withToken($token)->getJson('/api/v1/customers')->assertOk();
+        $this->withToken($token)->getJson('/api/v1/master-data/customers')->assertOk();
     }
 
     public function test_user_created_by_an_administrator_must_change_the_password_on_first_sign_in(): void
