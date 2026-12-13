@@ -103,7 +103,8 @@ jobs:
           echo "public -> app: $rel"
           for f in deploy/public/index.php deploy/public/ops.php; do
             sed -i "s#__DIR__\.'/\.\./#__DIR__.'/${rel}/#g" "$f"
-            if grep -q "__DIR__.'/\.\./" "$f"; then echo "::error::unrewritten path in $f"; exit 1; fi
+            # rel itself starts with ../, so look for __DIR__ paths that do not carry the new prefix.
+            if grep "__DIR__\.'/" "$f" | grep -vqF "__DIR__.'/${rel}/"; then echo "::error::unrewritten path in $f"; exit 1; fi
           done
           grep -n "__DIR__" deploy/public/index.php
           # The Node.js app owns the domain root through Passenger; hand /backend back to Apache + PHP.
