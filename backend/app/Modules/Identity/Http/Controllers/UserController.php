@@ -4,6 +4,7 @@ namespace App\Modules\Identity\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Core\Http\ApiResponse;
+use App\Modules\Core\Http\ListQuery;
 use App\Modules\Identity\Http\Requests\StoreUserRequest;
 use App\Modules\Identity\Http\Requests\UpdateUserRequest;
 use App\Modules\Identity\Http\Resources\UserResource;
@@ -21,24 +22,24 @@ class UserController extends Controller
 {
     public function __construct(private readonly UserService $users) {}
 
+    /**
+     * List users. `search` matches name, username, email or phone; `role` takes a role code.
+     */
     public function index(Request $request): AnonymousResourceCollection
     {
-        $validated = $request->validate([
-            'search' => ['nullable', 'string', 'max:100'],
+        $validated = $request->validate(ListQuery::rules(['name', 'username', 'last_login_at', 'created_at'], [
             'status' => ['nullable', 'string', 'max:20'],
-            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
-        ]);
+            'role' => ['nullable', 'string', 'max:50'],
+        ]));
 
-        $users = User::query()
+        $query = User::query()
             ->with('roles')
-            ->when($validated['search'] ?? null, fn ($query, string $search) => $query->where(
-                fn ($inner) => $inner->where('name', 'like', "%{$search}%")->orWhere('username', 'like', "%{$search}%"),
-            ))
-            ->when($validated['status'] ?? null, fn ($query, string $status) => $query->where('status', $status))
-            ->orderBy('name')
-            ->paginate($validated['per_page'] ?? 25);
+            ->when($validated['status'] ?? null, fn ($q, string $status) => $q->where('status', $status))
+            ->when($validated['role'] ?? null, fn ($q, string $role) => $q->whereHas('roles', fn ($r) => $r->where('code', $role)));
+        ListQuery::search($query, $validated['search'] ?? null, ['name', 'username', 'email', 'phone']);
+        ListQuery::sort($query, $validated['sort'] ?? null, 'name');
 
-        return UserResource::collection($users);
+        return UserResource::collection($query->paginate(ListQuery::perPage($validated)));
     }
 
     public function store(StoreUserRequest $request): JsonResponse

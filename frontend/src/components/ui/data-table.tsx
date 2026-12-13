@@ -36,6 +36,7 @@ export function DataTable<T>({
   footer,
   dense,
   caption,
+  paginate = true,
 }: {
   rows: T[];
   columns: Column<T>[];
@@ -47,6 +48,8 @@ export function DataTable<T>({
   footer?: ReactNode;
   dense?: boolean;
   caption?: string;
+  /** Set false when the rows are already one server page; hides the built-in pager. */
+  paginate?: boolean;
 }) {
   const [sort, setSort] = useState(initialSort ?? null);
   const [page, setPage] = useState(1);
@@ -65,9 +68,9 @@ export function DataTable<T>({
     });
   }, [rows, sort, columns]);
 
-  const pages = Math.max(1, Math.ceil(sorted.length / pageSize));
+  const pages = paginate ? Math.max(1, Math.ceil(sorted.length / pageSize)) : 1;
   const current = Math.min(page, pages);
-  const visible = sorted.slice((current - 1) * pageSize, current * pageSize);
+  const visible = paginate ? sorted.slice((current - 1) * pageSize, current * pageSize) : sorted;
 
   const toggleSort = (key: string) => {
     setSort((s) => (s?.key !== key ? { key, dir: "asc" } : s.dir === "asc" ? { key, dir: "desc" } : null));
@@ -157,7 +160,7 @@ export function DataTable<T>({
           {footer && <tfoot>{footer}</tfoot>}
         </table>
       </div>
-      {sorted.length > 0 && (
+      {paginate && sorted.length > 0 && (
         <Pagination
           page={current}
           pages={pages}

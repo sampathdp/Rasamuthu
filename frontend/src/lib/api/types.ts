@@ -173,6 +173,10 @@ export interface UnitOfMeasure {
   id: Ulid;
   code: string;
   name: string;
+  description?: string | null;
+  uom_category?: string;
+  ratio_to_category_base?: string;
+  is_category_base?: boolean;
   decimal_places: number;
   is_active: boolean;
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { Car, Tags, Truck, UserCheck, Warehouse as WarehouseIcon } from "lucide-react";
+import { Car, Ruler, Tags, Truck, UserCheck, Warehouse as WarehouseIcon } from "lucide-react";
 import Link from "next/link";
 import { useMemo } from "react";
 import { Badge, StatusBadge } from "@/components/ui/badge";
@@ -17,10 +17,11 @@ import {
   useReps,
   useSuppliers,
   useTaxCategories,
+  useUnits,
   useVehicles,
   useWarehouses,
 } from "@/lib/api/resources";
-import type { GoodsReceivedNote, ProductCategory, SalesRepresentative, Supplier, Vehicle, Warehouse } from "@/lib/api/types";
+import type { GoodsReceivedNote, ProductCategory, SalesRepresentative, Supplier, UnitOfMeasure, Vehicle, Warehouse } from "@/lib/api/types";
 import { addDays, amount, date, int, label, money, moneyShort, num, qty } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { useToday } from "@/lib/use-today";
@@ -589,6 +590,87 @@ export function SalesRepsView() {
                 ["Sales this month", money(mtd.get(r.code)?.total ?? 0)],
               ] as [string, string][])
             : []),
+        ],
+      })}
+    />
+  );
+}
+
+export function UnitsView() {
+  const units = useUnits();
+  const products = useProducts();
+  const unitFields: MasterField[] = [
+    { key: "code", label: "Code", required: true, hint: "Letters, digits, dot, dash or underscore, e.g. KG or BTL-1L" },
+    { key: "name", label: "Name", required: true },
+    { key: "uom_category", label: "Category", required: true, hint: "Lower case, e.g. weight, volume, count" },
+    { key: "ratio_to_category_base", label: "Ratio to category base", type: "number", required: true, hint: "How many base units one of this unit holds; 1 for the base unit" },
+    { key: "decimal_places", label: "Decimal places", type: "number", hint: "0 to 4" },
+    { key: "is_category_base", label: "Base unit of its category", type: "checkbox" },
+    { key: "description", label: "Description", type: "textarea" },
+  ];
+
+  const productCount = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const p of products.data ?? []) {
+      if (p.base_unit) m.set(p.base_unit.id, (m.get(p.base_unit.id) ?? 0) + 1);
+    }
+    return m;
+  }, [products.data]);
+
+  return (
+    <MasterList<UnitOfMeasure>
+      title="Units of Measure"
+      description="Units products are stocked and sold in, grouped by category with a conversion ratio to the category's base unit."
+      icon={Ruler}
+      query={units}
+      manage={{
+        permission: "master_data.units.manage",
+        path: PATHS.units,
+        noun: "Unit",
+        fields: unitFields,
+        values: (u) => ({
+          code: u.code,
+          name: u.name,
+          uom_category: str(u.uom_category),
+          ratio_to_category_base: str(u.ratio_to_category_base),
+          decimal_places: str(u.decimal_places),
+          is_category_base: Boolean(u.is_category_base),
+          description: str(u.description),
+        }),
+        isActive: (u) => u.is_active,
+        nameOf: (u) => u.name,
+      }}
+      rows={units.data ?? []}
+      statusOf={(u) => activeOf(u.is_active)}
+      searchText={(u) => `${u.code} ${u.name} ${u.uom_category ?? ""}`}
+      searchPlaceholder="Search units…"
+      initialSort={{ key: "code", dir: "asc" }}
+      columns={[
+        { key: "code", header: "Code", sortValue: (u) => u.code, cell: (u) => <span className="font-mono text-[12px] text-fg-muted">{u.code}</span>, width: "110px" },
+        { key: "name", header: "Unit", sortValue: (u) => u.name, cell: (u) => <span className="font-medium">{u.name}</span> },
+        { key: "category", header: "Category", sortValue: (u) => u.uom_category ?? "", cell: (u) => label(u.uom_category ?? "—"), hideBelow: "sm" },
+        {
+          key: "ratio",
+          header: "Ratio to base",
+          align: "right",
+          sortValue: (u) => num(u.ratio_to_category_base ?? "0"),
+          cell: (u) => (u.is_category_base ? <Badge>Base</Badge> : <span className="tnum">{str(u.ratio_to_category_base)}</span>),
+          hideBelow: "md",
+        },
+        { key: "decimals", header: "Decimals", align: "right", sortValue: (u) => u.decimal_places, cell: (u) => int(u.decimal_places), hideBelow: "md" },
+        { key: "products", header: "Products", align: "right", sortValue: (u) => productCount.get(u.id) ?? 0, cell: (u) => int(productCount.get(u.id) ?? 0) },
+        { key: "status", header: "Status", cell: (u) => <StatusBadge status={activeOf(u.is_active)} /> },
+      ]}
+      detailTitle={(u) => u.name}
+      detailSubtitle={(u) => u.code}
+      detailBadges={(u) => <StatusBadge status={activeOf(u.is_active)} />}
+      detail={(u) => ({
+        items: [
+          ["Category", label(u.uom_category ?? "—")],
+          ["Ratio to category base", u.is_category_base ? "Base unit (1)" : str(u.ratio_to_category_base)],
+          ["Decimal places", int(u.decimal_places)],
+          ["Products using it as base unit", int(productCount.get(u.id) ?? 0)],
+          ["Description", u.description || "—"],
         ],
       })}
     />

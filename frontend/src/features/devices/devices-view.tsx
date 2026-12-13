@@ -6,9 +6,9 @@ import { Badge, type Tone } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { DataTable, type Column } from "@/components/ui/data-table";
-import { Field, Select, Textarea } from "@/components/ui/form";
-import { Dialog } from "@/components/ui/overlay";
-import { PageHeader, StatCard } from "@/components/ui/page";
+import { Field, SearchInput, Select, Textarea } from "@/components/ui/form";
+import { Dialog, Drawer } from "@/components/ui/overlay";
+import { DetailList, PageHeader, StatCard } from "@/components/ui/page";
 import { QueryGate } from "@/components/ui/query-gate";
 import { EmptyState, Notice } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
@@ -37,9 +37,22 @@ export function MobileDevicesView() {
   const [statusFilter, setStatusFilter] = useState<"" | MobileDeviceStatus>("");
   const [approving, setApproving] = useState<MobileDevice | null>(null);
   const [blocking, setBlocking] = useState<MobileDevice | null>(null);
+  const [viewingId, setViewingId] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
 
   const all = useMemo(() => devices.data ?? [], [devices.data]);
-  const rows = statusFilter ? all.filter((d) => d.status === statusFilter) : all;
+  const term = search.trim().toLowerCase();
+  const rows = all.filter(
+    (d) =>
+      (!statusFilter || d.status === statusFilter) &&
+      (!term ||
+        [d.id, d.device_identifier, d.model, d.platform, d.app_version, d.sales_representative?.name, d.sales_representative?.code, d.registered_by?.name, d.registered_by?.username]
+          .filter(Boolean)
+          .join(" ")
+          .toLowerCase()
+          .includes(term)),
+  );
+  const viewing = viewingId ? all.find((d) => d.id === viewingId) : undefined;
   const count = (s: MobileDeviceStatus) => all.filter((d) => d.status === s).length;
   const latestApp = useLatestMobileRelease().data;
 
@@ -107,11 +120,19 @@ export function MobileDevicesView() {
       cell: (d) => (d.last_seen_at ? dateTime(d.last_seen_at) : <span className="text-fg-subtle">Never</span>),
     },
     {
+      key: "synced",
+      header: "Last synced",
+      hideBelow: "xl",
+      sortValue: (d) => d.last_synced_at ?? "",
+      cell: (d) => (d.last_synced_at ? dateTime(d.last_synced_at) : <span className="text-fg-subtle">Never</span>),
+    },
+    {
       key: "actions",
       header: <span className="sr-only">Actions</span>,
       align: "right",
       cell: (d) => (
-        <div className="flex justify-end gap-1.5">
+        // Buttons act on the device; keep the click from also opening the details drawer.
+        <div className="flex justify-end gap-1.5" onClick={(e) => e.stopPropagation()}>
           {d.status === "pending" && (
             <Button size="sm" variant="primary" icon={CheckCircle2} onClick={() => setApproving(d)}>
               Approve
@@ -163,7 +184,9 @@ export function MobileDevicesView() {
             description="Pending devices are listed first. The device ID matches the one shown on the phone's waiting screen."
           />
           <CardBody>
-            <div className="mb-3 max-w-xs">
+            <div className="mb-3 flex flex-col gap-2 sm:flex-row">
+              <SearchInput value={search} onChange={setSearch} placeholder="Search device, model or representative…" className="sm:w-80" label="Search devices" />
+              <div className="sm:w-52">
               <Select aria-label="Status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value as "" | MobileDeviceStatus)}>
                 <option value="">Any status</option>
                 {(Object.keys(STATUS) as MobileDeviceStatus[]).map((s) => (
@@ -172,24 +195,27 @@ export function MobileDevicesView() {
                   </option>
                 ))}
               </Select>
+              </div>
             </div>
             <DataTable
               rows={rows}
               columns={columns}
               rowKey={(d) => d.id}
+              onRowClick={(d) => setViewingId(d.id)}
               pageSize={25}
               empty={<EmptyState icon={Smartphone} title="No devices" description="A phone appears here after a representative signs in to the mobile app." />}
             />
           </CardBody>
         </Card>
       </QueryGate>
-      <ApproveDialog device={approving} onClose={() => setApproving(null)} />
+      <DeviceDrawer device={viewing} onClose={() => setViewingId(null)} />
+      <ApproveDialog device={approving} devices={all} onClose={() => setApproving(null)} />
       <BlockDialog device={blocking} onClose={() => setBlocking(null)} />
     </>
   );
 }
 
-function ApproveDialog({ device, onClose }: { device: MobileDevice | null; onClose: () => void }) {
+function ApproveDialog({ device, devices, onClose }: { device: MobileDevice | null; devices: MobileDevice[]; onClose: () => void }) {
   const reps = useReps();
   const toast = useToast();
   const [repId, setRepId] = useState("");
@@ -206,6 +232,7 @@ function ApproveDialog({ device, onClose }: { device: MobileDevice | null; onClo
 
   const activeReps = (reps.data ?? []).filter((r) => r.status === "active");
   const chosen = activeReps.find((r) => r.id === repId);
+  const otherDevices = devices.filter((d) => d.id !== device?.id && d.status === "active" && d.sales_representative?.id === repId);
   const isApproval = device?.status !== "active";
 
   async function submit() {
@@ -263,6 +290,11 @@ function ApproveDialog({ device, onClose }: { device: MobileDevice | null; onClo
             </Select>
           )}
         </Field>
+        {otherDevices.length > 0 && (
+          <Notice tone="info" title="This representative already has an active phone">
+            {otherDevices.map((d) => `${d.model ?? "Unknown model"} (${d.id})`).join(", ")} stays active. Block it if this phone replaces it.
+          </Notice>
+        )}
         {chosen && !chosen.user && (
           <Notice tone="warning" title="This representative has no user login">
             Give them a login before they use the phone, otherwise they cannot sign in to the app.
@@ -331,5 +363,39 @@ function BlockDialog({ device, onClose }: { device: MobileDevice | null; onClose
         </Field>
       </div>
     </Dialog>
+  );
+}
+
+/** Read-only details of one device: identity, assignment and activity. */
+function DeviceDrawer({ device, onClose }: { device: MobileDevice | undefined; onClose: () => void }) {
+  return (
+    <Drawer
+      open={!!device}
+      onClose={onClose}
+      title={device ? device.model ?? "Unknown model" : ""}
+      subtitle={device ? device.id : undefined}
+      badges={
+        device ? (
+          <Badge tone={STATUS[device.status].tone} dot>
+            {STATUS[device.status].label}
+          </Badge>
+        ) : undefined
+      }
+    >
+      {device && (
+        <DetailList
+          items={[
+            ["Device identifier", <span key="i" className="break-all font-mono text-[12px]">{device.device_identifier}</span>],
+            ["Platform", [device.platform, device.os_version].filter(Boolean).join(" ") || "—"],
+            ["App version", device.app_version ?? "—"],
+            ["Assigned representative", device.sales_representative ? `${device.sales_representative.name} (${device.sales_representative.code})` : "Not assigned"],
+            ["Registered", device.registered_at ? `${dateTime(device.registered_at)}${device.registered_by ? ` by ${device.registered_by.name}` : ""}` : "—"],
+            ["Approved", device.approved_at ? `${dateTime(device.approved_at)}${device.approved_by ? ` by ${device.approved_by.name}` : ""}` : "Not approved"],
+            ["Last seen", device.last_seen_at ? dateTime(device.last_seen_at) : "Never"],
+            ["Last synced", device.last_synced_at ? dateTime(device.last_synced_at) : "Never"],
+          ]}
+        />
+      )}
+    </Drawer>
   );
 }
