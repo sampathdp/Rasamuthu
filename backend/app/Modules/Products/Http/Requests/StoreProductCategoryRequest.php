@@ -39,7 +39,7 @@ class StoreProductCategoryRequest extends FormRequest
         $required = $categoryId === null ? 'required' : 'sometimes';
 
         return [
-            'code' => [$required, 'string', 'max:30', 'regex:/^[A-Za-z0-9][A-Za-z0-9._-]*$/', Rule::unique('product_categories', 'code')->ignore($categoryId)],
+            'code' => [$categoryId === null ? 'nullable' : 'sometimes', 'string', 'max:30', 'regex:/^[A-Za-z0-9][A-Za-z0-9._-]*$/', Rule::unique('product_categories', 'code')->ignore($categoryId)],
             'name' => [$required, 'string', 'max:150'],
             'description' => ['sometimes', 'nullable', 'string', 'max:500'],
             'parent_id' => ['sometimes', 'nullable', ...$this->publicIdRule('product_categories')],

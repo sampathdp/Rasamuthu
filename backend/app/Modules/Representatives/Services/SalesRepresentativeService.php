@@ -4,6 +4,7 @@ namespace App\Modules\Representatives\Services;
 
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Core\Exceptions\BusinessRuleException;
+use App\Modules\Core\Services\DocumentNumberService;
 use App\Modules\MasterData\Enums\MasterDataStatus;
 use App\Modules\Representatives\Models\SalesRepresentative;
 use Illuminate\Support\Facades\DB;
@@ -18,7 +19,10 @@ use Illuminate\Support\Facades\DB;
  */
 class SalesRepresentativeService
 {
-    public function __construct(private readonly AuditLogger $auditLogger) {}
+    public function __construct(
+        private readonly AuditLogger $auditLogger,
+        private readonly DocumentNumberService $numbers,
+    ) {}
 
     /**
      * @param  array<string, mixed>  $data
@@ -26,6 +30,7 @@ class SalesRepresentativeService
     public function create(array $data): SalesRepresentative
     {
         return DB::transaction(function () use ($data): SalesRepresentative {
+            $data = $this->numbers->withMasterCode($data, 'sales_representative', 'sales_representatives');
             $representative = SalesRepresentative::query()->create($data + ['status' => MasterDataStatus::Active->value])->refresh();
             $this->auditLogger->record('representative_created', 'master_data', $representative, newValues: $representative->only(array_keys($data)));
 

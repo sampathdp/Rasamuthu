@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
@@ -20,81 +21,273 @@ class DashboardScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final session = ref.watch(sessionProvider);
     final user = session.user;
-    return Scaffold(
-      body: RefreshIndicator(
-        onRefresh: () async {
-          ref.invalidate(todaySalesProvider);
-          ref.invalidate(assignedCustomerCountProvider);
-          ref.invalidate(outstandingProvider);
-          ref.invalidate(unconfirmedInvoicesProvider);
-          await ref.read(sessionProvider.notifier).refreshDevice();
-        },
-        child: CustomScrollView(slivers: [
-          SliverToBoxAdapter(child: _Header(name: user?.name ?? '', initials: user?.initials ?? '?')),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-            sliver: SliverList.list(children: [
-              if (!session.deviceActive) ...[
-                Notice(
-                  tone: NoticeTone.warning,
-                  title: 'Device awaiting approval',
-                  message: 'Invoices and location cannot be sent until an administrator approves this device. '
-                      'Device id: ${session.deviceId ?? 'unknown'}',
-                  action: TextButton(
-                    onPressed: () => ref.read(sessionProvider.notifier).refreshDevice(),
-                    child: const Text('Check again'),
-                  ),
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(statusBarColor: Colors.transparent),
+      child: Scaffold(
+        body: RefreshIndicator(
+          onRefresh: () async {
+            ref.invalidate(todaySalesProvider);
+            ref.invalidate(assignedCustomerCountProvider);
+            ref.invalidate(outstandingProvider);
+            ref.invalidate(unconfirmedInvoicesProvider);
+            await ref.read(sessionProvider.notifier).refreshDevice();
+          },
+          child: CustomScrollView(
+            slivers: [
+              SliverToBoxAdapter(
+                child: _Header(name: user?.name ?? '', initials: user?.initials ?? '?'),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+                sliver: SliverList.list(
+                  children: [
+                    if (!session.deviceActive) ...[
+                      Notice(
+                        tone: NoticeTone.warning,
+                        title: 'Device awaiting approval',
+                        message:
+                            'Invoices and location cannot be sent until an administrator approves this device. '
+                            'Device id: ${session.deviceId ?? 'unknown'}',
+                        action: TextButton(
+                          onPressed: () => ref.read(sessionProvider.notifier).refreshDevice(),
+                          child: const Text('Check again'),
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                    ],
+                    const _UnconfirmedBanner(),
+                    _QuickActions(session: session),
+                    const SizedBox(height: 16),
+                    const _TrackingTile(),
+                    const SizedBox(height: 16),
+                    const _SectionTitle('Overview'),
+                    const _StatsRow(),
+                    const SizedBox(height: 16),
+                    const _RecentInvoices(),
+                  ],
                 ),
-                const SizedBox(height: 12),
-              ],
-              const _UnconfirmedBanner(),
-              const _KpiGrid(),
-              const SizedBox(height: 16),
-              Text('Quick actions', style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 10),
-              _QuickActions(session: session),
-              const SizedBox(height: 16),
-              const _TrackingTile(),
-              const SizedBox(height: 16),
-              const _RecentInvoices(),
-            ]),
+              ),
+            ],
           ),
-        ]),
+        ),
       ),
     );
   }
 }
 
-class _Header extends StatelessWidget {
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 2, bottom: 10),
+    child: Text(text, style: Theme.of(context).textTheme.titleMedium),
+  );
+}
+
+/// Navy header: greeting, date and today's sales summary.
+class _Header extends ConsumerWidget {
   const _Header({required this.name, required this.initials});
 
   final String name;
   final String initials;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final hour = DateTime.now().hour;
     final greet = hour < 12 ? 'Good morning' : (hour < 17 ? 'Good afternoon' : 'Good evening');
+    final firstName = name.trim().split(RegExp(r'\s+')).first;
+    final sales = ref.watch(todaySalesProvider);
+    final outstanding = ref.watch(outstandingProvider);
+
     return Container(
-      padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 18, 20, 22),
       decoration: const BoxDecoration(
-        color: AppColors.navy,
-        borderRadius: BorderRadius.vertical(bottom: Radius.circular(22)),
-      ),
-      child: Row(children: [
-        Expanded(
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(greet, style: const TextStyle(color: Color(0xFFAEB7CC), fontSize: 14)),
-            const SizedBox(height: 4),
-            Text(name, style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.w700, letterSpacing: -0.3)),
-            const SizedBox(height: 4),
-            Text(businessDate(todayColombo()), style: const TextStyle(color: Color(0xFFAEB7CC), fontSize: 13)),
-          ]),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(28)),
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [Color(0xFF0E1426), AppColors.navy, Color(0xFF22306A)],
         ),
-        InitialsAvatar(initials, size: 48, color: const Color(0xFF8FB0FF)),
-      ]),
+      ),
+      child: ClipRRect(
+        borderRadius: const BorderRadius.vertical(bottom: Radius.circular(28)),
+        child: Stack(
+          children: [
+            Positioned(
+              top: -80,
+              right: -60,
+              child: Container(
+                width: 240,
+                height: 240,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: RadialGradient(colors: [AppColors.accent.withValues(alpha: 0.4), AppColors.accent.withValues(alpha: 0)]),
+                ),
+              ),
+            ),
+            Padding(
+              padding: EdgeInsets.fromLTRB(20, MediaQuery.paddingOf(context).top + 16, 20, 20),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              businessDate(todayColombo()).toUpperCase(),
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.55),
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 1.2,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Text('$greet,', style: TextStyle(color: Colors.white.withValues(alpha: 0.75), fontSize: 15)),
+                            Text(
+                              firstName.isEmpty ? 'Welcome' : firstName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w800, letterSpacing: -0.5),
+                            ),
+                          ],
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () => context.go('/more'),
+                        child: Container(
+                          padding: const EdgeInsets.all(2.5),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            border: Border.all(color: Colors.white.withValues(alpha: 0.25), width: 1.5),
+                          ),
+                          child: InitialsAvatar(initials, size: 46, color: const Color(0xFF8FB0FF)),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 20),
+                  // Today's sales summary
+                  Container(
+                    padding: const EdgeInsets.all(18),
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.07),
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(color: Colors.white.withValues(alpha: 0.1)),
+                    ),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Icon(Icons.trending_up_rounded, size: 16, color: Colors.white.withValues(alpha: 0.65)),
+                            const SizedBox(width: 6),
+                            Text("Today's sales", style: TextStyle(color: Colors.white.withValues(alpha: 0.7), fontSize: 13)),
+                            const Spacer(),
+                            Text('Posted invoices', style: TextStyle(color: Colors.white.withValues(alpha: 0.45), fontSize: 11.5)),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        SizedBox(
+                          height: 38,
+                          child: sales.when(
+                            loading: () => const Align(
+                              alignment: Alignment.centerLeft,
+                              child: SizedBox(width: 22, height: 22, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white)),
+                            ),
+                            error: (_, _) => Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text('Unavailable', style: TextStyle(color: Colors.white.withValues(alpha: 0.6), fontSize: 18)),
+                            ),
+                            data: (s) => FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                moneyDec(s.postedTotal),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 32,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.6,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Container(height: 1, color: Colors.white.withValues(alpha: 0.1)),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: _HeaderStat(label: 'Invoices today', value: sales.whenData((s) => '${s.invoiceCount}')),
+                            ),
+                            Container(width: 1, height: 34, color: Colors.white.withValues(alpha: 0.1)),
+                            const SizedBox(width: 16),
+                            Expanded(
+                              flex: 2,
+                              child: _HeaderStat(
+                                label: outstanding.valueOrNull == null
+                                    ? 'Outstanding'
+                                    : 'Outstanding · ${outstanding.value!.invoiceCount} open',
+                                value: outstanding.whenData((o) => moneyDec(o.total)),
+                                highlight: true,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
+}
+
+class _HeaderStat extends StatelessWidget {
+  const _HeaderStat({required this.label, required this.value, this.highlight = false});
+
+  final String label;
+  final AsyncValue<String> value;
+  final bool highlight;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Text(
+        label,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(color: Colors.white.withValues(alpha: 0.55), fontSize: 12),
+      ),
+      const SizedBox(height: 3),
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(
+          value.when(data: (v) => v, loading: () => '…', error: (_, _) => '—'),
+          style: TextStyle(
+            color: highlight ? const Color(0xFFFFC978) : Colors.white,
+            fontSize: 17,
+            fontWeight: FontWeight.w700,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
+    ],
+  );
 }
 
 class _UnconfirmedBanner extends ConsumerWidget {
@@ -116,98 +309,7 @@ class _UnconfirmedBanner extends ConsumerWidget {
   }
 }
 
-class _KpiGrid extends ConsumerWidget {
-  const _KpiGrid();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final sales = ref.watch(todaySalesProvider);
-    final customers = ref.watch(assignedCustomerCountProvider);
-    final outstanding = ref.watch(outstandingProvider);
-    final width = MediaQuery.sizeOf(context).width;
-    final columns = width > 600 ? 4 : 2;
-    return GridView.count(
-      crossAxisCount: columns,
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      mainAxisSpacing: 10,
-      crossAxisSpacing: 10,
-      childAspectRatio: 1.45,
-      children: [
-        _Kpi(
-          label: "Today's sales",
-          icon: Icons.trending_up_rounded,
-          value: sales.whenData((s) => moneyDec(s.postedTotal)),
-          caption: 'Posted invoices',
-        ),
-        _Kpi(
-          label: "Today's invoices",
-          icon: Icons.receipt_long_outlined,
-          value: sales.whenData((s) => '${s.invoiceCount}'),
-        ),
-        _Kpi(
-          label: 'Customers',
-          icon: Icons.storefront_outlined,
-          value: customers.whenData((c) => '$c'),
-          caption: 'Assigned to you',
-        ),
-        _Kpi(
-          label: 'Outstanding',
-          icon: Icons.account_balance_wallet_outlined,
-          value: outstanding.whenData((o) => moneyDec(o.total)),
-          caption: outstanding.valueOrNull == null ? 'Your invoices' : '${outstanding.value!.invoiceCount} open invoices',
-        ),
-        const _Kpi(
-          label: "Today's collections",
-          icon: Icons.payments_outlined,
-          value: AsyncValue.data('—'),
-          caption: 'Not available from the ERP yet',
-          muted: true,
-        ),
-      ],
-    );
-  }
-}
-
-class _Kpi extends StatelessWidget {
-  const _Kpi({required this.label, required this.icon, required this.value, this.caption, this.muted = false});
-
-  final String label;
-  final IconData icon;
-  final AsyncValue<String> value;
-  final String? caption;
-  final bool muted;
-
-  @override
-  Widget build(BuildContext context) => Card(
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            Row(children: [
-              Icon(icon, size: 18, color: muted ? AppColors.fgSubtle : AppColors.accent),
-              const SizedBox(width: 6),
-              Expanded(child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.fgMuted, fontSize: 12.5))),
-            ]),
-            value.when(
-              loading: () => const SizedBox(height: 22, width: 22, child: CircularProgressIndicator(strokeWidth: 2)),
-              error: (e, _) => const Text('Unavailable', style: TextStyle(color: AppColors.fgSubtle, fontWeight: FontWeight.w600)),
-              data: (v) => FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(v,
-                    style: TextStyle(
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                        color: muted ? AppColors.fgSubtle : AppColors.fg,
-                        fontFeatures: const [FontFeature.tabularFigures()])),
-              ),
-            ),
-            Text(caption ?? '', maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.fgSubtle, fontSize: 11.5)),
-          ]),
-        ),
-      );
-}
-
+/// Primary "new invoice" action plus a row of shortcuts.
 class _QuickActions extends StatelessWidget {
   const _QuickActions({required this.session});
 
@@ -215,37 +317,123 @@ class _QuickActions extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final actions = <(IconData, String, VoidCallback?)>[
-      (Icons.add_card_rounded, 'Create invoice', session.can(Perm.invoicesCreate) ? () => context.push('/invoices/new') : null),
-      (Icons.storefront_outlined, 'Customers', () => context.go('/customers')),
-      (Icons.inventory_2_outlined, 'Products', () => context.push('/products')),
-      (Icons.my_location_rounded, 'Tracking', () => context.go('/location')),
-      (Icons.payments_outlined, 'Collection', () => context.push('/collections')),
+    final canCreate = session.can(Perm.invoicesCreate);
+    final shortcuts = <(IconData, String, Color, VoidCallback)>[
+      (Icons.storefront_rounded, 'Customers', const Color(0xFF7C4DDB), () => context.go('/customers')),
+      (Icons.inventory_2_rounded, 'Products', const Color(0xFFD9822B), () => context.push('/products')),
+      (Icons.payments_rounded, 'Collection', AppColors.success, () => context.push('/collections')),
+      (Icons.my_location_rounded, 'Tracking', AppColors.info, () => context.go('/location')),
     ];
-    return Wrap(spacing: 10, runSpacing: 10, children: [
-      for (final (icon, label, onTap) in actions)
-        SizedBox(
-          width: (MediaQuery.sizeOf(context).width - 32 - 20) / 3,
-          child: Card(
-            child: InkWell(
-              borderRadius: BorderRadius.circular(14),
-              onTap: onTap,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 6),
-                child: Column(children: [
-                  Container(
-                    padding: const EdgeInsets.all(10),
-                    decoration: BoxDecoration(color: onTap == null ? AppColors.surface3 : AppColors.accentSoft, borderRadius: BorderRadius.circular(12)),
-                    child: Icon(icon, color: onTap == null ? AppColors.fgSubtle : AppColors.accent),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Shadow outside the Material so it is not clipped to a rectangle.
+        DecoratedBox(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            boxShadow: canCreate
+                ? [BoxShadow(color: AppColors.accent.withValues(alpha: 0.3), blurRadius: 16, offset: const Offset(0, 6))]
+                : null,
+          ),
+          child: Material(
+            type: MaterialType.transparency,
+            borderRadius: BorderRadius.circular(18),
+            clipBehavior: Clip.antiAlias,
+            child: Ink(
+              decoration: BoxDecoration(
+                gradient: canCreate ? const LinearGradient(colors: [Color(0xFF3D6CF0), AppColors.accent, AppColors.accentHover]) : null,
+                color: canCreate ? null : AppColors.surface3,
+              ),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(18),
+                onTap: canCreate ? () => context.push('/invoices/new') : null,
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 46,
+                        height: 46,
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: canCreate ? 0.18 : 0.6),
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                        child: Icon(Icons.add_rounded, color: canCreate ? Colors.white : AppColors.fgSubtle, size: 28),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'New invoice',
+                              style: TextStyle(
+                                color: canCreate ? Colors.white : AppColors.fgSubtle,
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              canCreate ? 'Bill a customer on your route' : 'Your role cannot create invoices',
+                              style: TextStyle(color: canCreate ? Colors.white.withValues(alpha: 0.75) : AppColors.fgSubtle, fontSize: 13),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Icon(Icons.arrow_forward_rounded, color: canCreate ? Colors.white : AppColors.fgSubtle),
+                    ],
                   ),
-                  const SizedBox(height: 8),
-                  Text(label, textAlign: TextAlign.center, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600)),
-                ]),
+                ),
               ),
             ),
           ),
         ),
-    ]);
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            for (final (icon, label, color, onTap) in shortcuts)
+              Expanded(
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(14),
+                  onTap: onTap,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 6),
+                    child: Column(
+                      children: [
+                        Container(
+                          width: 54,
+                          height: 54,
+                          decoration: BoxDecoration(
+                            color: AppColors.surface,
+                            borderRadius: BorderRadius.circular(16),
+                            border: Border.all(color: AppColors.border),
+                          ),
+                          child: Center(
+                            child: Container(
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                              child: Icon(icon, color: color, size: 20),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 7),
+                        Text(
+                          label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+    );
   }
 }
 
@@ -255,18 +443,150 @@ class _TrackingTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final t = ref.watch(trackingProvider);
+    final color = t.isTracking ? AppColors.success : AppColors.fgMuted;
     return Card(
-      child: ListTile(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
         onTap: () => context.go('/location'),
-        leading: Icon(t.isTracking ? Icons.gps_fixed_rounded : Icons.gps_off_rounded, color: t.isTracking ? AppColors.success : AppColors.fgMuted),
-        title: Text(t.isTracking ? 'Location tracking on' : 'Location tracking off', style: const TextStyle(fontWeight: FontWeight.w600)),
-        subtitle: Text(t.lastUploadAt == null
-            ? '${t.pendingCount} point${t.pendingCount == 1 ? '' : 's'} waiting to upload'
-            : 'Last upload ${timeOfDay(t.lastUploadAt)} · ${t.pendingCount} waiting'),
-        trailing: const Icon(Icons.chevron_right_rounded),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+          child: Row(
+            children: [
+              Container(
+                width: 40,
+                height: 40,
+                decoration: BoxDecoration(color: color.withValues(alpha: 0.12), shape: BoxShape.circle),
+                child: Icon(t.isTracking ? Icons.gps_fixed_rounded : Icons.gps_off_rounded, color: color, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      t.isTracking ? 'Location tracking on' : 'Location tracking off',
+                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      t.lastUploadAt == null
+                          ? '${t.pendingCount} point${t.pendingCount == 1 ? '' : 's'} waiting to upload'
+                          : 'Last upload ${timeOfDay(t.lastUploadAt)} · ${t.pendingCount} waiting',
+                      style: const TextStyle(color: AppColors.fgMuted, fontSize: 12.5),
+                    ),
+                  ],
+                ),
+              ),
+              StatusChip(t.isTracking ? 'Live' : 'Off', tone: color),
+              const Icon(Icons.chevron_right_rounded, color: AppColors.fgSubtle),
+            ],
+          ),
+        ),
       ),
     );
   }
+}
+
+/// Customers and collections tiles.
+class _StatsRow extends ConsumerWidget {
+  const _StatsRow();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final customers = ref.watch(assignedCustomerCountProvider);
+    return Row(
+      children: [
+        Expanded(
+          child: _StatTile(
+            icon: Icons.storefront_rounded,
+            color: const Color(0xFF7C4DDB),
+            label: 'Customers',
+            value: customers.whenData((c) => '$c'),
+            caption: 'Assigned to you',
+            onTap: () => context.go('/customers'),
+          ),
+        ),
+        const SizedBox(width: 10),
+        const Expanded(
+          child: _StatTile(
+            icon: Icons.payments_rounded,
+            color: AppColors.fgSubtle,
+            label: "Today's collections",
+            value: AsyncValue.data('—'),
+            caption: 'Not available from the ERP yet',
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _StatTile extends StatelessWidget {
+  const _StatTile({required this.icon, required this.color, required this.label, required this.value, this.caption, this.onTap});
+
+  final IconData icon;
+  final Color color;
+  final String label;
+  final AsyncValue<String> value;
+  final String? caption;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) => Card(
+    child: InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+              child: Icon(icon, color: color, size: 18),
+            ),
+            const SizedBox(height: 12),
+            SizedBox(
+              height: 28,
+              child: value.when(
+                loading: () => const Align(
+                  alignment: Alignment.centerLeft,
+                  child: SizedBox(height: 18, width: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                ),
+                error: (_, _) => const Text(
+                  'Unavailable',
+                  style: TextStyle(color: AppColors.fgSubtle, fontWeight: FontWeight.w600),
+                ),
+                data: (v) => FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    v,
+                    style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, fontFeatures: [FontFeature.tabularFigures()]),
+                  ),
+                ),
+              ),
+            ),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              caption ?? '',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(color: AppColors.fgSubtle, fontSize: 11.5),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
 }
 
 class _RecentInvoices extends ConsumerWidget {

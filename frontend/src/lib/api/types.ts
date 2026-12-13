@@ -49,6 +49,30 @@ export interface Branch {
   [extra: string]: unknown;
 }
 
+/** The single legal company (ADR-0003). */
+export interface Company {
+  id: Ulid;
+  code: string;
+  legal_name: string;
+  trading_name: string | null;
+  business_registration_number: string | null;
+  taxpayer_identification_number: string | null;
+  address_line1: string | null;
+  address_line2: string | null;
+  city: string | null;
+  district: string | null;
+  province: string | null;
+  postal_code: string | null;
+  country_code: string;
+  phone: string | null;
+  email: string | null;
+  website: string | null;
+  base_currency_code: string;
+  timezone: string;
+  financial_year_start_month: number;
+  is_active: boolean;
+}
+
 export type MasterStatus = "active" | "inactive";
 
 export interface Contact {
@@ -483,4 +507,23 @@ export interface GpsHistory {
     vehicle: { id: Ulid; code: string; registration_number: string } | null;
     customers: (RouteCustomerSummary & { visit_sequence: number })[];
   }[];
+}
+
+export type MobileDeviceStatus = "pending" | "active" | "blocked" | "retired";
+
+export interface MobileDevice {
+  id: Ulid;
+  device_identifier: string;
+  platform: string;
+  model: string | null;
+  os_version: string | null;
+  app_version: string | null;
+  status: MobileDeviceStatus;
+  registered_by: { id: Ulid; username: string; name: string } | null;
+  approved_by: { id: Ulid; username: string; name: string } | null;
+  approved_at: Timestamp | null;
+  last_seen_at: Timestamp | null;
+  last_synced_at: Timestamp | null;
+  registered_at: Timestamp | null;
+  sales_representative: { id: Ulid; code: string; name: string } | null;
 }

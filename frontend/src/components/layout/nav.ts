@@ -1,5 +1,6 @@
 import {
   ArrowLeftRight,
+  Smartphone,
   CalendarDays,
   MapPinned,
   Route,
@@ -80,6 +81,7 @@ export const NAV: NavSection[] = [
       { href: "/distribution/route-customers", label: "Customer Route Assignment", icon: UserPlus, permission: "distribution.routes.view" },
       { href: "/distribution/schedules", label: "Rep & Vehicle Assignment", icon: CalendarDays, permission: "distribution.routes.view" },
       { href: "/gps", label: "GPS Tracking & History", icon: MapPinned, permission: "gps.view" },
+      { href: "/mobile-devices", label: "Mobile Devices", icon: Smartphone, permission: "mobile.devices.manage" },
     ],
   },
   {

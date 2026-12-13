@@ -49,14 +49,23 @@ class LocationScreen extends ConsumerWidget {
     final ctrl = ref.read(trackingProvider.notifier);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Location')),
+      appBar: AppBar(
+        title: const Text('Location'),
+        actions: [
+          Padding(padding: const EdgeInsets.only(right: 16), child: _ConnectionPill(state: t.connection)),
+        ],
+      ),
       body: RefreshIndicator(
         onRefresh: () async {
           await ctrl.refreshAccess();
           ref.invalidate(todayLocalPointsProvider);
         },
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
-          _StatusCard(state: t),
+          _HeroCard(
+            state: t,
+            onStart: () => _start(context, ref),
+            onStop: ctrl.stop,
+          ),
           const SizedBox(height: 12),
           if (!session.deviceActive)
             const Padding(
@@ -72,74 +81,325 @@ class LocationScreen extends ConsumerWidget {
             const SizedBox(height: 12),
             Notice(tone: NoticeTone.warning, message: t.message!),
           ],
+          _FixCard(state: t),
           const SizedBox(height: 12),
-          if (t.status == TrackingStatus.stopped)
-            FilledButton.icon(
-              onPressed: () => _start(context, ref),
-              icon: const Icon(Icons.play_arrow_rounded),
-              label: const Text('Start tracking'),
-            )
-          else
-            FilledButton.icon(
-              style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
-              onPressed: t.status == TrackingStatus.starting ? null : ctrl.stop,
-              icon: const Icon(Icons.stop_rounded),
-              label: Text(t.status == TrackingStatus.starting ? 'Starting…' : 'Stop tracking'),
-            ),
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            onPressed: t.uploading || t.pendingCount == 0 ? null : ctrl.uploadNow,
-            icon: const Icon(Icons.cloud_upload_outlined),
-            label: Text(t.uploading ? 'Uploading…' : 'Upload ${t.pendingCount} waiting point${t.pendingCount == 1 ? '' : 's'}'),
-          ),
+          _SyncCard(state: t, onUpload: ctrl.uploadNow),
           const SizedBox(height: 12),
           _IntervalCard(seconds: t.intervalSeconds, onChanged: ctrl.setInterval),
           const SizedBox(height: 12),
           const _LocalRouteCard(),
-          const SizedBox(height: 12),
-          const Notice(
-            message: 'Tracking runs only while you have started it. A notification stays visible the whole time. '
+          const SizedBox(height: 16),
+          const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Padding(
+              padding: EdgeInsets.only(top: 1),
+              child: Icon(Icons.shield_outlined, size: 16, color: AppColors.fgSubtle),
+            ),
+            SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Tracking runs only while you have started it. A notification stays visible the whole time. '
                 'Points are stored on this phone until the server confirms them.',
-          ),
+                style: TextStyle(color: AppColors.fgSubtle, fontSize: 12.5, height: 1.45),
+              ),
+            ),
+          ]),
         ]),
       ),
     );
   }
 }
 
-class _StatusCard extends StatelessWidget {
-  const _StatusCard({required this.state});
+String _intervalLabel(int s) => s < 60 ? '${s}s' : '${s ~/ 60} min${s % 60 == 0 ? '' : ' ${s % 60}s'}';
+
+class _ConnectionPill extends StatelessWidget {
+  const _ConnectionPill({required this.state});
+
+  final NetState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final (label, icon, color) = switch (state) {
+      NetState.online => ('Online', Icons.wifi_rounded, AppColors.success),
+      NetState.offline => ('Offline', Icons.wifi_off_rounded, AppColors.danger),
+      NetState.unknown => ('Not checked', Icons.wifi_find_rounded, AppColors.fgMuted),
+    };
+    return Center(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(color: color.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(999)),
+        child: Row(mainAxisSize: MainAxisSize.min, children: [
+          Icon(icon, size: 14, color: color),
+          const SizedBox(width: 5),
+          Text(label, style: TextStyle(color: color, fontSize: 12, fontWeight: FontWeight.w600)),
+        ]),
+      ),
+    );
+  }
+}
+
+/// Gradient status card with the start / stop action.
+class _HeroCard extends StatelessWidget {
+  const _HeroCard({required this.state, required this.onStart, required this.onStop});
+
+  final TrackingState state;
+  final VoidCallback onStart;
+  final VoidCallback onStop;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = state;
+    final (title, subtitle, colors) = switch (t.status) {
+      TrackingStatus.tracking => (
+          'Tracking is on',
+          'Recording your location every ${_intervalLabel(t.intervalSeconds)}',
+          const [Color(0xFF15885A), Color(0xFF0E6B45)],
+        ),
+      TrackingStatus.starting => (
+          'Starting…',
+          'Waiting for the first GPS fix',
+          const [Color(0xFFB7791F), Color(0xFF8C5A12)],
+        ),
+      TrackingStatus.stopped => (
+          'Tracking is off',
+          'Start tracking when you begin your route',
+          const [AppColors.navy2, AppColors.navy],
+        ),
+    };
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 400),
+      curve: Curves.easeOut,
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(20),
+        gradient: LinearGradient(begin: Alignment.topLeft, end: Alignment.bottomRight, colors: colors),
+        boxShadow: [BoxShadow(color: colors.last.withValues(alpha: 0.3), blurRadius: 20, offset: const Offset(0, 8))],
+      ),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        Row(children: [
+          _Beacon(active: t.status != TrackingStatus.stopped),
+          const SizedBox(width: 16),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(title,
+                  style: const TextStyle(color: Colors.white, fontSize: 21, fontWeight: FontWeight.w700, letterSpacing: -0.3)),
+              const SizedBox(height: 3),
+              Text(subtitle, style: TextStyle(color: Colors.white.withValues(alpha: 0.72), fontSize: 13.5)),
+            ]),
+          ),
+        ]),
+        const SizedBox(height: 20),
+        if (t.status == TrackingStatus.stopped)
+          FilledButton.icon(
+            style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: AppColors.navy),
+            onPressed: onStart,
+            icon: const Icon(Icons.play_arrow_rounded),
+            label: const Text('Start tracking'),
+          )
+        else
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: Colors.white.withValues(alpha: 0.16),
+              foregroundColor: Colors.white,
+              disabledBackgroundColor: Colors.white.withValues(alpha: 0.1),
+              disabledForegroundColor: Colors.white70,
+              side: BorderSide(color: Colors.white.withValues(alpha: 0.35)),
+            ),
+            onPressed: t.status == TrackingStatus.starting ? null : onStop,
+            icon: const Icon(Icons.stop_rounded),
+            label: Text(t.status == TrackingStatus.starting ? 'Starting…' : 'Stop tracking'),
+          ),
+      ]),
+    );
+  }
+}
+
+/// Location icon with a radiating ring while tracking.
+class _Beacon extends StatefulWidget {
+  const _Beacon({required this.active});
+
+  final bool active;
+
+  @override
+  State<_Beacon> createState() => _BeaconState();
+}
+
+class _BeaconState extends State<_Beacon> with SingleTickerProviderStateMixin {
+  late final AnimationController _c = AnimationController(vsync: this, duration: const Duration(milliseconds: 1800));
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.active) _c.repeat();
+  }
+
+  @override
+  void didUpdateWidget(covariant _Beacon old) {
+    super.didUpdateWidget(old);
+    if (widget.active && !_c.isAnimating) _c.repeat();
+    if (!widget.active && _c.isAnimating) _c.reset();
+  }
+
+  @override
+  void dispose() {
+    _c.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+        width: 56,
+        height: 56,
+        child: Stack(alignment: Alignment.center, children: [
+          AnimatedBuilder(
+            animation: _c,
+            builder: (_, _) => widget.active
+                ? Container(
+                    width: 36 + 20 * _c.value,
+                    height: 36 + 20 * _c.value,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: Colors.white.withValues(alpha: 0.25 * (1 - _c.value)),
+                    ),
+                  )
+                : const SizedBox.shrink(),
+          ),
+          Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(shape: BoxShape.circle, color: Colors.white.withValues(alpha: 0.16)),
+            child: Icon(widget.active ? Icons.my_location_rounded : Icons.location_disabled_rounded, color: Colors.white, size: 22),
+          ),
+        ]),
+      );
+}
+
+/// Latest GPS fix: coordinates plus accuracy and time tiles.
+class _FixCard extends StatelessWidget {
+  const _FixCard({required this.state});
 
   final TrackingState state;
 
   @override
   Widget build(BuildContext context) {
-    final t = state;
-    final f = t.lastFix;
-    final (label, color) = switch (t.status) {
-      TrackingStatus.tracking => ('Tracking on', AppColors.success),
-      TrackingStatus.starting => ('Starting', AppColors.warning),
-      TrackingStatus.stopped => ('Tracking off', AppColors.fgMuted),
-    };
-    return SectionCard(
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Container(width: 12, height: 12, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
-          const SizedBox(width: 10),
-          Expanded(child: Text(label, style: Theme.of(context).textTheme.titleMedium)),
-          StatusChip(switch (t.connection) {
-            NetState.online => 'online',
-            NetState.offline => 'offline',
-            NetState.unknown => 'not checked',
-          }, tone: t.connection == NetState.offline ? AppColors.danger : (t.connection == NetState.online ? AppColors.success : AppColors.fgMuted)),
+    final f = state.lastFix;
+    final coords = f == null ? null : '${f.latitude.toStringAsFixed(6)}, ${f.longitude.toStringAsFixed(6)}';
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: SectionCard(
+        title: 'Last position',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(color: AppColors.surface2, borderRadius: BorderRadius.circular(12)),
+            child: Row(children: [
+              Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(color: AppColors.accentSoft, borderRadius: BorderRadius.circular(10)),
+                child: const Icon(Icons.place_rounded, color: AppColors.accent, size: 20),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  const Text('Latitude, longitude', style: TextStyle(color: AppColors.fgMuted, fontSize: 12)),
+                  const SizedBox(height: 2),
+                  Text(
+                    coords ?? 'No fix yet',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 15,
+                      color: coords == null ? AppColors.fgSubtle : AppColors.fg,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ]),
+              ),
+            ]),
+          ),
+          const SizedBox(height: 10),
+          Row(children: [
+            Expanded(
+              child: _StatTile(
+                icon: Icons.gps_fixed_rounded,
+                label: 'Accuracy',
+                value: f?.accuracy == null ? '—' : '± ${f!.accuracy!.toStringAsFixed(0)} m',
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _StatTile(icon: Icons.schedule_rounded, label: 'Last fix', value: f == null ? '—' : timeOfDay(f.timestamp)),
+            ),
+          ]),
         ]),
-        const SizedBox(height: 12),
-        InfoRow('Latitude', f?.latitude.toStringAsFixed(6)),
-        InfoRow('Longitude', f?.longitude.toStringAsFixed(6)),
-        InfoRow('Accuracy', f?.accuracy == null ? null : '± ${f!.accuracy!.toStringAsFixed(0)} m'),
-        InfoRow('Last fix', f == null ? null : timeOfDay(f.timestamp)),
-        InfoRow('Last upload', t.lastUploadAt == null ? 'Not yet' : timeOfDay(t.lastUploadAt)),
-        InfoRow('Waiting to upload', '${t.pendingCount}'),
+      ),
+    );
+  }
+}
+
+class _StatTile extends StatelessWidget {
+  const _StatTile({required this.icon, required this.label, required this.value});
+
+  final IconData icon;
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(border: Border.all(color: AppColors.border), borderRadius: BorderRadius.circular(12)),
+        child: Row(children: [
+          Icon(icon, size: 18, color: AppColors.fgSubtle),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text(label, style: const TextStyle(color: AppColors.fgMuted, fontSize: 12)),
+              const SizedBox(height: 2),
+              Text(value,
+                  style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14.5, fontFeatures: [FontFeature.tabularFigures()])),
+            ]),
+          ),
+        ]),
+      );
+}
+
+/// Upload queue: waiting count, last upload and the manual upload action.
+class _SyncCard extends StatelessWidget {
+  const _SyncCard({required this.state, required this.onUpload});
+
+  final TrackingState state;
+  final Future<void> Function() onUpload;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = state;
+    final waiting = t.pendingCount;
+    final color = waiting == 0 ? AppColors.success : AppColors.warning;
+    return SectionCard(
+      child: Row(children: [
+        Container(
+          width: 44,
+          height: 44,
+          decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
+          child: Icon(waiting == 0 ? Icons.cloud_done_outlined : Icons.cloud_upload_outlined, color: color),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(waiting == 0 ? 'All points uploaded' : '$waiting point${waiting == 1 ? '' : 's'} waiting',
+                style: Theme.of(context).textTheme.titleSmall),
+            const SizedBox(height: 2),
+            Text('Last upload: ${t.lastUploadAt == null ? 'not yet' : timeOfDay(t.lastUploadAt)}',
+                style: const TextStyle(color: AppColors.fgMuted, fontSize: 12.5)),
+          ]),
+        ),
+        if (waiting > 0 || t.uploading)
+          FilledButton.tonal(
+            style: FilledButton.styleFrom(minimumSize: const Size(0, 40), padding: const EdgeInsets.symmetric(horizontal: 14)),
+            onPressed: t.uploading ? null : onUpload,
+            child: t.uploading
+                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2))
+                : const Text('Upload'),
+          ),
       ]),
     );
   }
@@ -170,10 +430,12 @@ class _AccessNotice extends StatelessWidget {
             title: 'Permission needed',
             message: 'You will be asked for location permission when you start tracking.',
           ),
-        LocationAccess.whileInUse || LocationAccess.always => const Notice(
-            tone: NoticeTone.success,
-            message: 'Location permission granted.',
-          ),
+        // Granted: a compact confirmation instead of a full notice.
+        LocationAccess.whileInUse || LocationAccess.always => const Row(children: [
+            Icon(Icons.check_circle_rounded, size: 16, color: AppColors.success),
+            SizedBox(width: 6),
+            Text('Location permission granted', style: TextStyle(color: AppColors.success, fontSize: 13, fontWeight: FontWeight.w500)),
+          ]),
         LocationAccess.unknown => const SizedBox.shrink(),
       };
 }
@@ -187,17 +449,43 @@ class _IntervalCard extends StatelessWidget {
   static const _options = [30, 60, 120, 300];
 
   @override
-  Widget build(BuildContext context) => SectionCard(
-        title: 'Sampling interval',
-        child: Wrap(spacing: 8, runSpacing: 8, children: [
-          for (final s in {..._options, seconds}.toList()..sort())
-            ChoiceChip(
-              label: Text(s < 60 ? '${s}s' : '${s ~/ 60} min${s % 60 == 0 ? '' : ' ${s % 60}s'}'),
-              selected: seconds == s,
-              onSelected: (_) => onChanged(s),
+  Widget build(BuildContext context) {
+    final options = {..._options, seconds}.toList()..sort();
+    return SectionCard(
+      title: 'Sampling interval',
+      trailing: const Text('How often a point is saved', style: TextStyle(color: AppColors.fgSubtle, fontSize: 12)),
+      child: Container(
+        padding: const EdgeInsets.all(4),
+        decoration: BoxDecoration(color: AppColors.surface2, borderRadius: BorderRadius.circular(12)),
+        child: Row(children: [
+          for (final s in options)
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => onChanged(s),
+                child: AnimatedContainer(
+                  duration: const Duration(milliseconds: 200),
+                  padding: const EdgeInsets.symmetric(vertical: 10),
+                  decoration: BoxDecoration(
+                    color: seconds == s ? AppColors.surface : Colors.transparent,
+                    borderRadius: BorderRadius.circular(9),
+                    boxShadow: seconds == s ? const [BoxShadow(color: Color(0x14000000), blurRadius: 6, offset: Offset(0, 2))] : null,
+                  ),
+                  child: Text(
+                    _intervalLabel(s),
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontWeight: seconds == s ? FontWeight.w700 : FontWeight.w500,
+                      color: seconds == s ? AppColors.accent : AppColors.fgMuted,
+                    ),
+                  ),
+                ),
+              ),
             ),
         ]),
-      );
+      ),
+    );
+  }
 }
 
 class _LocalRouteCard extends ConsumerWidget {
@@ -207,14 +495,24 @@ class _LocalRouteCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final points = ref.watch(todayLocalPointsProvider);
     return SectionCard(
-      title: "Today's points recorded on this phone",
+      title: "Today's route on this phone",
       child: points.when(
         loading: () => const LinearProgressIndicator(),
         error: (e, _) => ErrorView(error: e, compact: true),
         data: (list) {
           if (list.isEmpty) {
-            return const Text('No points recorded today. The map appears once tracking has recorded a location.',
-                style: TextStyle(color: AppColors.fgMuted));
+            return Container(
+              padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 16),
+              decoration: BoxDecoration(color: AppColors.surface2, borderRadius: BorderRadius.circular(12)),
+              child: const Column(children: [
+                Icon(Icons.map_outlined, size: 36, color: AppColors.fgSubtle),
+                SizedBox(height: 10),
+                Text('No points recorded today', style: TextStyle(fontWeight: FontWeight.w600)),
+                SizedBox(height: 4),
+                Text('The map appears once tracking has recorded a location.',
+                    textAlign: TextAlign.center, style: TextStyle(color: AppColors.fgMuted, fontSize: 13)),
+              ]),
+            );
           }
           final latLngs = list.map((p) => LatLng(p.latitude, p.longitude)).toList();
           final uploaded = list.where((p) => p.uploaded == 1).length;

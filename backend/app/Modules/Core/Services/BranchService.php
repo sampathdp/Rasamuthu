@@ -14,7 +14,10 @@ use Illuminate\Support\Facades\DB;
  */
 class BranchService
 {
-    public function __construct(private readonly AuditLogger $auditLogger) {}
+    public function __construct(
+        private readonly AuditLogger $auditLogger,
+        private readonly DocumentNumberService $numbers,
+    ) {}
 
     /**
      * @param  array<string, mixed>  $data
@@ -22,6 +25,7 @@ class BranchService
     public function create(array $data): Branch
     {
         return DB::transaction(function () use ($data): Branch {
+            $data = $this->numbers->withMasterCode($data, 'branch', 'branches');
             $companyId = Company::query()->value('id');
             if ($companyId === null) {
                 throw new BusinessRuleException('COMPANY_NOT_CONFIGURED', 'Create the company record before adding branches.');

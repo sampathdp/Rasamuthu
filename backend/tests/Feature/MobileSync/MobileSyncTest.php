@@ -153,6 +153,33 @@ class MobileSyncTest extends TestCase
         $this->assertSame(0, DB::table('sales_invoices')->count());
     }
 
+    public function test_device_list_shows_pending_first_and_approval_accepts_representative_ulid(): void
+    {
+        $this->postJson('/api/v1/mobile/devices', ['device_identifier' => 'second-device', 'platform' => 'android', 'model' => 'Pixel 7'])->assertCreated();
+        $this->getJson('/api/v1/mobile/devices')->assertForbidden();
+
+        Sanctum::actingAs($this->userWithPermissions(['mobile.devices.manage']));
+        $this->getJson('/api/v1/mobile/devices')
+            ->assertOk()
+            ->assertJsonCount(2, 'data')
+            ->assertJsonPath('data.0.status', 'pending')
+            ->assertJsonPath('data.0.model', 'Pixel 7')
+            ->assertJsonPath('data.0.sales_representative', null)
+            ->assertJsonPath('data.1.status', 'active')
+            ->assertJsonPath('data.1.sales_representative.code', 'REP01');
+
+        $pendingUlid = DB::table('mobile_devices')->where('device_identifier', 'second-device')->value('ulid');
+        $representativeUlid = DB::table('sales_representatives')->where('code', 'REP01')->value('ulid');
+
+        $this->postJson("/api/v1/mobile/devices/{$pendingUlid}/approve", ['sales_representative_id' => (string) Str::ulid()])
+            ->assertUnprocessable();
+        $this->postJson("/api/v1/mobile/devices/{$pendingUlid}/approve", ['sales_representative_id' => $representativeUlid])
+            ->assertOk()
+            ->assertJsonPath('data.status', 'active');
+
+        $this->getJson('/api/v1/mobile/devices?status=pending')->assertOk()->assertJsonCount(0, 'data');
+    }
+
     public function test_gps_points_are_ingested_idempotently(): void
     {
         $points = [

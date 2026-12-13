@@ -7,6 +7,7 @@ import { useQuery } from "./query";
 import type {
   AgingRow,
   Branch,
+  Company,
   Customer,
   Lookup,
   Product,
@@ -26,6 +27,7 @@ import type {
  */
 
 export const PATHS = {
+  company: "master-data/company",
   branches: "master-data/branches",
   customers: "master-data/customers",
   products: "master-data/products",
@@ -43,6 +45,7 @@ export const PATHS = {
   routes: "distribution/routes",
   routeSchedules: "distribution/route-schedules",
   routeCustomers: "distribution/route-customers",
+  mobileDevices: "mobile/devices",
   gpsLatest: "gps/latest",
   gpsHistory: "gps/history",
   balances: "inventory/balances",
@@ -61,6 +64,11 @@ export function useList<T>(path: string, query?: Query, enabled = true) {
 }
 
 export const useBranches = () => useList<Branch>(PATHS.branches);
+
+/** The company record, or null until it has been set up. */
+export function useCompany() {
+  return useQuery<Company | null>(`${PATHS.company}:one`, async () => (await api.get<{ data: Company | null }>(PATHS.company)).data);
+}
 export const useCustomers = () => useList<Customer>(PATHS.customers);
 export const useProducts = () => useList<Product>(PATHS.products);
 export const useCategories = () => useList<ProductCategory>(PATHS.categories);
@@ -93,12 +101,14 @@ export function stockIndex(balances: StockBalance[] | undefined, warehouseId?: s
 /** Document header: company name plus the head-office branch address and phone. */
 export function useIssuer(): DocumentIssuer {
   const { data } = useBranches();
+  const { data: company } = useCompany();
+  const name = company?.trading_name || company?.legal_name || COMPANY_NAME;
   const head = data?.find((b) => b.is_head_office) ?? data?.[0];
   const address = head
     ? [head.address_line1, head.address_line2, head.city].filter((part): part is string => typeof part === "string" && part.length > 0).join(", ")
     : "";
   const phone = typeof head?.phone === "string" && head.phone ? `Tel ${head.phone}` : "";
-  return { name: COMPANY_NAME, lines: [head ? `${head.name} branch` : "", address, phone].filter(Boolean) };
+  return { name, lines: [head ? `${head.name} branch` : "", address, phone].filter(Boolean) };
 }
 
 /** Lookup by id for cross-referencing lists. */

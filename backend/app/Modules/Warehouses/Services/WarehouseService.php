@@ -4,6 +4,7 @@ namespace App\Modules\Warehouses\Services;
 
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Core\Exceptions\BusinessRuleException;
+use App\Modules\Core\Services\DocumentNumberService;
 use App\Modules\Vehicles\Models\Vehicle;
 use App\Modules\Warehouses\Enums\WarehouseType;
 use App\Modules\Warehouses\Models\Warehouse;
@@ -23,7 +24,10 @@ class WarehouseService
     /** Fields locked once the warehouse has stock movements. */
     private const LEDGER_LOCKED_FIELDS = ['branch_id', 'warehouse_type', 'vehicle_id', 'inventory_account_id'];
 
-    public function __construct(private readonly AuditLogger $auditLogger) {}
+    public function __construct(
+        private readonly AuditLogger $auditLogger,
+        private readonly DocumentNumberService $numbers,
+    ) {}
 
     /**
      * @param  array<string, mixed>  $data
@@ -31,6 +35,7 @@ class WarehouseService
     public function create(array $data): Warehouse
     {
         return DB::transaction(function () use ($data): Warehouse {
+            $data = $this->numbers->withMasterCode($data, 'warehouse', 'warehouses');
             $warehouse = new Warehouse($data + ['is_active' => true]);
             $this->assertVehicleRules($warehouse);
             $warehouse->save();

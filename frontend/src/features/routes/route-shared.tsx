@@ -50,13 +50,12 @@ export function RouteFormDialog({ route, onClose, onSaved }: { route: SalesRoute
 
   const save = async () => {
     const e: Record<string, string> = {};
-    if (!v.code.trim()) e.code = "Enter a route code.";
     if (!v.name.trim()) e.name = "Enter a route name.";
     if (!v.branch_id) e.branch_id = "Choose a branch.";
     setErrors(e);
     if (Object.keys(e).length) return;
     setBusy(true);
-    const body = { code: v.code.trim(), name: v.name.trim(), area: v.area.trim() || null, branch_id: v.branch_id, description: v.description.trim() || null };
+    const body = { name: v.name.trim(), area: v.area.trim() || null, branch_id: v.branch_id, description: v.description.trim() || null };
     try {
       const res = route
         ? await api.patch<{ data: SalesRoute }>(`${PATHS.routes}/${route.id}`, body)
@@ -91,9 +90,11 @@ export function RouteFormDialog({ route, onClose, onSaved }: { route: SalesRoute
       }
     >
       <FormSection title="Route" columns={2}>
-        <Field label="Route code" required error={errors.code}>
-          {(p) => <Input {...p} value={v.code} maxLength={20} placeholder="e.g. PND-01" onChange={(e) => set("code", e.target.value)} />}
-        </Field>
+        {route && (
+          <Field label="Route code" hint="Assigned by the ERP.">
+            {(p) => <Input {...p} value={v.code} readOnly disabled className="font-mono" />}
+          </Field>
+        )}
         <Field label="Route name" required error={errors.name}>
           {(p) => <Input {...p} value={v.name} maxLength={150} placeholder="e.g. Panadura Town" onChange={(e) => set("name", e.target.value)} />}
         </Field>

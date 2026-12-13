@@ -4,6 +4,7 @@ namespace App\Modules\Vehicles\Services;
 
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Core\Exceptions\BusinessRuleException;
+use App\Modules\Core\Services\DocumentNumberService;
 use App\Modules\MasterData\Enums\MasterDataStatus;
 use App\Modules\Vehicles\Models\Vehicle;
 use App\Modules\Vehicles\Models\VehicleAssignment;
@@ -19,7 +20,10 @@ use Illuminate\Support\Facades\DB;
  */
 class VehicleService
 {
-    public function __construct(private readonly AuditLogger $auditLogger) {}
+    public function __construct(
+        private readonly AuditLogger $auditLogger,
+        private readonly DocumentNumberService $numbers,
+    ) {}
 
     /**
      * @param  array<string, mixed>  $data
@@ -27,6 +31,7 @@ class VehicleService
     public function create(array $data): Vehicle
     {
         return DB::transaction(function () use ($data): Vehicle {
+            $data = $this->numbers->withMasterCode($data, 'vehicle', 'vehicles');
             $vehicle = Vehicle::query()->create($data + ['status' => MasterDataStatus::Active->value])->refresh();
             $this->auditLogger->record('vehicle_created', 'master_data', $vehicle, newValues: $vehicle->only(array_keys($data)));
 

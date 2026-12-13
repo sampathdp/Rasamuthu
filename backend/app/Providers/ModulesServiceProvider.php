@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Modules\Accounting\Services\AccountResolver;
+use App\Modules\Core\Console\CreateCompanyCommand;
 use App\Modules\Core\Console\GenerateSchemaDocsCommand;
 use App\Modules\Identity\Console\CreateAdministratorCommand;
 use App\Modules\Inventory\Console\ReconcileInventoryCommand;
@@ -41,6 +42,7 @@ class ModulesServiceProvider extends ServiceProvider
         if ($this->app->runningInConsole()) {
             $this->commands([
                 CreateAdministratorCommand::class,
+                CreateCompanyCommand::class,
                 ReconcileInventoryCommand::class,
                 GenerateSchemaDocsCommand::class,
             ]);

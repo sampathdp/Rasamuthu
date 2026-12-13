@@ -4,6 +4,7 @@ namespace App\Modules\Representatives\Services;
 
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Core\Exceptions\BusinessRuleException;
+use App\Modules\Core\Services\DocumentNumberService;
 use App\Modules\Core\Support\BusinessClock;
 use App\Modules\Customers\Models\Customer;
 use App\Modules\MasterData\Enums\MasterDataStatus;
@@ -32,14 +33,18 @@ use Illuminate\Support\Facades\DB;
  */
 class SalesRouteService
 {
-    public function __construct(private readonly AuditLogger $auditLogger) {}
+    public function __construct(
+        private readonly AuditLogger $auditLogger,
+        private readonly DocumentNumberService $numbers,
+    ) {}
 
     /**
-     * @param  array{branch_id: int, code: string, name: string, area?: string|null, description?: string|null}  $data
+     * @param  array{branch_id: int, code?: string|null, name: string, area?: string|null, description?: string|null}  $data
      */
     public function create(array $data): SalesRoute
     {
         return DB::transaction(function () use ($data): SalesRoute {
+            $data = $this->numbers->withMasterCode($data, 'sales_route', 'sales_routes');
             $route = SalesRoute::query()->create($data + ['is_active' => true])->refresh();
             $this->auditLogger->record('sales_route_created', 'distribution', $route, newValues: $route->only(array_keys($data)));
 

@@ -38,7 +38,7 @@ class StoreWarehouseRequest extends FormRequest
         $required = $warehouseId === null ? 'required' : 'sometimes';
 
         return [
-            'code' => [$required, 'string', 'max:20', 'regex:/^[A-Za-z0-9][A-Za-z0-9._-]*$/', Rule::unique('warehouses', 'code')->ignore($warehouseId)],
+            'code' => [$warehouseId === null ? 'nullable' : 'sometimes', 'string', 'max:20', 'regex:/^[A-Za-z0-9][A-Za-z0-9._-]*$/', Rule::unique('warehouses', 'code')->ignore($warehouseId)],
             'name' => [$required, 'string', 'max:150'],
             'branch_id' => [$required, ...$this->publicIdRule('branches', 'is_active')],
             'warehouse_type' => [$required, Rule::enum(WarehouseType::class)],

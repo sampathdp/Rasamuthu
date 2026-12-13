@@ -1,12 +1,12 @@
 "use client";
 
-import { Building2, KeyRound, Pencil, ShieldCheck } from "lucide-react";
+import { Building2, KeyRound, Pencil, Plus, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { DataTable, type Column } from "@/components/ui/data-table";
-import { Field, Input } from "@/components/ui/form";
+import { Field, Input, Select } from "@/components/ui/form";
 import { Dialog } from "@/components/ui/overlay";
 import { DetailList, PageHeader } from "@/components/ui/page";
 import { QueryGate } from "@/components/ui/query-gate";
@@ -14,8 +14,8 @@ import { Notice, PageSkeleton } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, api, errorMessage } from "@/lib/api/client";
 import { invalidate } from "@/lib/api/query";
-import { PATHS, useBranches, useIssuer } from "@/lib/api/resources";
-import type { Branch } from "@/lib/api/types";
+import { PATHS, useBranches, useCompany, useIssuer } from "@/lib/api/resources";
+import type { Branch, Company } from "@/lib/api/types";
 import { COMPANY_NAME } from "@/lib/config";
 import { dateTime, label } from "@/lib/format";
 import { useSession } from "@/lib/session";
@@ -32,14 +32,45 @@ const BRANCH_FIELDS: [BranchFields, string, boolean][] = [
   ["phone", "Phone", false],
 ];
 
+type CompanyFields =
+  | "legal_name"
+  | "trading_name"
+  | "business_registration_number"
+  | "taxpayer_identification_number"
+  | "address_line1"
+  | "address_line2"
+  | "city"
+  | "district"
+  | "phone"
+  | "email"
+  | "website";
+const COMPANY_FIELDS: [CompanyFields, string, boolean][] = [
+  ["legal_name", "Legal name", true],
+  ["trading_name", "Trading name", false],
+  ["business_registration_number", "Business registration no.", false],
+  ["taxpayer_identification_number", "Taxpayer ID (TIN)", false],
+  ["address_line1", "Address line 1", false],
+  ["address_line2", "Address line 2", false],
+  ["city", "City", false],
+  ["district", "District", false],
+  ["phone", "Phone", false],
+  ["email", "Email", false],
+  ["website", "Website", false],
+];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
 const text = (v: unknown) => (typeof v === "string" ? v : "");
 
 export function BusinessSettingsView() {
   const branches = useBranches();
+  const company = useCompany();
   const issuer = useIssuer();
   const { can } = useSession();
-  const [editing, setEditing] = useState<Branch | null>(null);
+  const [editing, setEditing] = useState<Branch | "new" | null>(null);
+  const [editingCompany, setEditingCompany] = useState(false);
   const canManage = can("settings.manage");
+  const hasCompany = !!company.data;
+  const noHeadOffice = !(branches.data ?? []).some((b) => b.is_head_office);
 
   const columns: Column<Branch>[] = [
     { key: "code", header: "Code", sortValue: (b) => b.code, cell: (b) => <span className="font-mono text-[12px] text-fg-muted">{b.code}</span>, width: "100px" },
@@ -73,21 +104,73 @@ export function BusinessSettingsView() {
       : []),
   ];
 
+  const c = company.data;
+  const companyAddress = c ? [c.address_line1, c.address_line2, c.city, c.district].filter(Boolean).join(", ") : "";
+
   return (
     <>
       <PageHeader
         crumbs={[{ label: "Settings" }, { label: "Business & Branches" }]}
         title="Business & Branches"
-        description="The head-office branch address and phone are printed on GRNs and invoices."
+        description="The company name and the head-office branch address and phone are printed on GRNs and invoices."
       />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_340px]">
-        <Card>
-          <CardHeader title="Branches" />
-          <QueryGate query={branches}>
-            <DataTable rows={branches.data ?? []} columns={columns} rowKey={(b) => b.id} initialSort={{ key: "code", dir: "asc" }} caption="Branches" />
-          </QueryGate>
-        </Card>
-        <Card>
+        <div className="space-y-4">
+          <Card>
+            <CardHeader
+              title="Company"
+              description="The legal entity this ERP runs for"
+              actions={
+                canManage && company.data !== undefined ? (
+                  <Button size="sm" variant={hasCompany ? "ghost" : "primary"} icon={hasCompany ? Pencil : Plus} onClick={() => setEditingCompany(true)}>
+                    {hasCompany ? "Edit company" : "Set up company"}
+                  </Button>
+                ) : undefined
+              }
+            />
+            <QueryGate query={company}>
+              <CardBody>
+                {c ? (
+                  <DetailList
+                    items={[
+                      ["Code", <span key="code" className="font-mono text-[12px]">{c.code}</span>],
+                      ["Legal name", c.legal_name],
+                      ["Trading name", c.trading_name || "—"],
+                      ["Business registration no.", c.business_registration_number || "—"],
+                      ["Taxpayer ID", c.taxpayer_identification_number || "—"],
+                      ["Address", companyAddress || "—"],
+                      ["Phone", c.phone || "—"],
+                      ["Email", c.email || "—"],
+                      ["Base currency", c.base_currency_code],
+                      ["Financial year starts", MONTHS[c.financial_year_start_month - 1] ?? "—"],
+                    ]}
+                  />
+                ) : (
+                  <Notice tone="warning" icon={Building2} title="Company not set up">
+                    Branches belong to the company, so set up the company record before adding branches.
+                    {!canManage && " Ask an administrator with the Manage settings permission to do this."}
+                  </Notice>
+                )}
+              </CardBody>
+            </QueryGate>
+          </Card>
+          <Card>
+            <CardHeader
+              title="Branches"
+              actions={
+                canManage ? (
+                  <Button size="sm" variant="primary" icon={Plus} disabled={!hasCompany} title={hasCompany ? undefined : "Set up the company first"} onClick={() => setEditing("new")}>
+                    Add branch
+                  </Button>
+                ) : undefined
+              }
+            />
+            <QueryGate query={branches}>
+              <DataTable rows={branches.data ?? []} columns={columns} rowKey={(b) => b.id} initialSort={{ key: "code", dir: "asc" }} caption="Branches" />
+            </QueryGate>
+          </Card>
+        </div>
+        <Card className="self-start">
           <CardHeader title="Document header" description="As printed on documents" />
           <CardBody className="space-y-3">
             <div className="rounded-lg border border-border p-3 text-[13px]">
@@ -99,41 +182,57 @@ export function BusinessSettingsView() {
               ))}
             </div>
             <Notice tone="info" icon={Building2}>
-              The company name ({COMPANY_NAME}) is set in the web app configuration. Branch details come from the ERP{canManage ? " and can be edited here" : ""}.
+              The name comes from the company&apos;s trading name (or legal name), and the address and phone from the head-office branch.
+              {!hasCompany && ` Until the company is set up, ${COMPANY_NAME} from the web app configuration is used.`}
             </Notice>
           </CardBody>
         </Card>
       </div>
-      {editing && <BranchDialog key={editing.id} branch={editing} onClose={() => setEditing(null)} />}
+      {editing && (
+        <BranchDialog
+          key={editing === "new" ? "new" : editing.id}
+          branch={editing === "new" ? null : editing}
+          suggestHeadOffice={noHeadOffice}
+          onClose={() => setEditing(null)}
+        />
+      )}
+      {editingCompany && <CompanyDialog company={c ?? null} onClose={() => setEditingCompany(false)} />}
     </>
   );
 }
 
-function BranchDialog({ branch, onClose }: { branch: Branch; onClose: () => void }) {
+function BranchDialog({ branch, suggestHeadOffice, onClose }: { branch: Branch | null; suggestHeadOffice: boolean; onClose: () => void }) {
   const toast = useToast();
+  const creating = branch === null;
+  const fields = BRANCH_FIELDS;
   const [v, setV] = useState<Record<BranchFields, string>>(() => {
     const out = {} as Record<BranchFields, string>;
-    for (const [k] of BRANCH_FIELDS) out[k] = text(branch[k]);
+    for (const [k] of BRANCH_FIELDS) out[k] = branch ? text(branch[k]) : "";
     return out;
   });
+  const [headOffice, setHeadOffice] = useState(branch ? !!branch.is_head_office : suggestHeadOffice);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
 
   const save = async () => {
-    if (!v.name.trim()) {
-      setErrors({ name: "Enter the branch name." });
+    const missing: Record<string, string> = {};
+    if (!v.name.trim()) missing.name = "Enter the branch name.";
+    if (Object.keys(missing).length > 0) {
+      setErrors(missing);
       return;
     }
     setBusy(true);
     try {
-      const body = Object.fromEntries(BRANCH_FIELDS.map(([k]) => [k, v[k].trim() || null]));
-      await api.patch(`${PATHS.branches}/${branch.id}`, body);
+      const body: Record<string, unknown> = Object.fromEntries(fields.map(([k]) => [k, v[k].trim() || null]));
+      if (creating || headOffice !== !!branch?.is_head_office) body.is_head_office = headOffice;
+      if (creating) await api.post(PATHS.branches, body);
+      else await api.patch(`${PATHS.branches}/${branch.id}`, body);
       invalidate(PATHS.branches);
-      toast.success("Branch saved", v.name);
+      toast.success(creating ? "Branch added" : "Branch saved", v.name);
       onClose();
     } catch (err) {
       if (err instanceof ApiError) setErrors(err.fieldErrors);
-      toast.error("Branch not saved", errorMessage(err));
+      toast.error(creating ? "Branch not added" : "Branch not saved", errorMessage(err));
     } finally {
       setBusy(false);
     }
@@ -143,26 +242,108 @@ function BranchDialog({ branch, onClose }: { branch: Branch; onClose: () => void
     <Dialog
       open
       onClose={onClose}
-      title={`Edit ${branch.name}`}
-      description={`Branch ${branch.code}`}
+      title={creating ? "Add branch" : `Edit ${branch.name}`}
+      description={creating ? "A business location. Every transaction is recorded against a branch. The branch code (BR-001…) is assigned when you save." : `Branch ${branch.code}`}
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
           <Button variant="primary" loading={busy} onClick={() => void save()}>
-            Save branch
+            {creating ? "Add branch" : "Save branch"}
           </Button>
         </>
       }
     >
       <div className="@container">
         <div className="grid grid-cols-1 gap-x-4 gap-y-5 @md:grid-cols-2">
-          {BRANCH_FIELDS.map(([k, labelText, required]) => (
-            <Field key={k} label={labelText} required={required} error={errors[k]} span={k === "name" || k.startsWith("address") ? "full" : undefined}>
+          {fields.map(([k, labelText, required]) => (
+            <Field key={k} label={labelText} required={required} error={errors[k]} span={k.startsWith("address") ? "full" : undefined}>
               {(p) => <Input {...p} value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} invalid={!!errors[k]} />}
             </Field>
           ))}
+          <label className="flex items-center gap-2 text-[13px] @md:col-span-2">
+            <input type="checkbox" checked={headOffice} onChange={(e) => setHeadOffice(e.target.checked)} className="size-4 accent-[var(--accent)]" />
+            Head office (its address and phone are printed on documents)
+          </label>
+          {errors.is_head_office && <p className="text-[12px] text-danger @md:col-span-2">{errors.is_head_office}</p>}
+        </div>
+      </div>
+    </Dialog>
+  );
+}
+
+function CompanyDialog({ company, onClose }: { company: Company | null; onClose: () => void }) {
+  const toast = useToast();
+  const creating = company === null;
+  const [v, setV] = useState<Record<CompanyFields, string>>(() => {
+    const out = {} as Record<CompanyFields, string>;
+    for (const [k] of COMPANY_FIELDS) out[k] = company ? text(company[k]) : "";
+    if (creating) out.trading_name = COMPANY_NAME;
+    return out;
+  });
+  const [fyStart, setFyStart] = useState(String(company?.financial_year_start_month ?? 4));
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+
+  const save = async () => {
+    const missing: Record<string, string> = {};
+    if (!v.legal_name.trim()) missing.legal_name = "Enter the registered legal name.";
+    if (Object.keys(missing).length > 0) {
+      setErrors(missing);
+      return;
+    }
+    setBusy(true);
+    try {
+      const body = { ...Object.fromEntries(COMPANY_FIELDS.map(([k]) => [k, v[k].trim() || null])), financial_year_start_month: Number(fyStart) };
+      if (creating) await api.post(PATHS.company, body);
+      else await api.patch(PATHS.company, body);
+      invalidate(PATHS.company);
+      toast.success(creating ? "Company set up" : "Company saved", v.legal_name);
+      onClose();
+    } catch (err) {
+      if (err instanceof ApiError) setErrors(err.fieldErrors);
+      toast.error("Company not saved", errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      onClose={onClose}
+      title={creating ? "Set up company" : "Edit company"}
+      description={creating ? "The single legal entity this ERP runs for. The company code (CMP-01) is assigned when you save." : `Company ${company.code}`}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose} disabled={busy}>
+            Cancel
+          </Button>
+          <Button variant="primary" loading={busy} onClick={() => void save()}>
+            {creating ? "Create company" : "Save company"}
+          </Button>
+        </>
+      }
+    >
+      <div className="@container">
+        <div className="grid grid-cols-1 gap-x-4 gap-y-5 @md:grid-cols-2">
+          {COMPANY_FIELDS.map(([k, labelText, required]) => (
+            <Field key={k} label={labelText} required={required} error={errors[k]} span={k === "legal_name" || k.startsWith("address") ? "full" : undefined}>
+              {(p) => <Input {...p} value={v[k]} onChange={(e) => setV({ ...v, [k]: e.target.value })} invalid={!!errors[k]} />}
+            </Field>
+          ))}
+          <Field label="Financial year starts" error={errors.financial_year_start_month}>
+            {(p) => (
+              <Select {...p} value={fyStart} onChange={(e) => setFyStart(e.target.value)}>
+                {MONTHS.map((m, i) => (
+                  <option key={m} value={String(i + 1)}>
+                    {m}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
         </div>
       </div>
     </Dialog>

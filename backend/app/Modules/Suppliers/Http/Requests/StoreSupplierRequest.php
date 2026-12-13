@@ -22,7 +22,7 @@ class StoreSupplierRequest extends FormRequest
         $required = $supplierId === null ? 'required' : 'sometimes';
 
         return [
-            'code' => [$required, 'string', 'max:30', 'regex:/^[A-Za-z0-9][A-Za-z0-9._\/-]*$/', Rule::unique('suppliers', 'code')->ignore($supplierId)],
+            'code' => [$supplierId === null ? 'nullable' : 'sometimes', 'string', 'max:30', 'regex:/^[A-Za-z0-9][A-Za-z0-9._\/-]*$/', Rule::unique('suppliers', 'code')->ignore($supplierId)],
             'name' => [$required, 'string', 'max:200'],
             'business_name' => ['sometimes', 'nullable', 'string', 'max:200'],
             'payment_term_id' => ['sometimes', 'nullable', ...$this->publicIdRule('payment_terms', 'is_active')],

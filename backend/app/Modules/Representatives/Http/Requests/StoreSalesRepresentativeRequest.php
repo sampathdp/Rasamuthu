@@ -27,7 +27,7 @@ class StoreSalesRepresentativeRequest extends FormRequest
         $required = $representativeId === null ? 'required' : 'sometimes';
 
         return [
-            'code' => [$required, 'string', 'max:20', 'regex:/^[A-Za-z0-9][A-Za-z0-9._-]*$/', Rule::unique('sales_representatives', 'code')->ignore($representativeId)],
+            'code' => [$representativeId === null ? 'nullable' : 'sometimes', 'string', 'max:20', 'regex:/^[A-Za-z0-9][A-Za-z0-9._-]*$/', Rule::unique('sales_representatives', 'code')->ignore($representativeId)],
             'name' => [$required, 'string', 'max:150'],
             'branch_id' => [$required, ...$this->publicIdRule('branches', 'is_active')],
             'user_id' => ['sometimes', 'nullable', ...$this->publicIdRule('users', 'status')],

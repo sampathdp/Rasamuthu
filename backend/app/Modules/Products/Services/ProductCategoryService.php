@@ -5,6 +5,7 @@ namespace App\Modules\Products\Services;
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Core\Database\ReferenceGuard;
 use App\Modules\Core\Exceptions\BusinessRuleException;
+use App\Modules\Core\Services\DocumentNumberService;
 use App\Modules\Products\Models\ProductCategory;
 use Illuminate\Support\Facades\DB;
 
@@ -16,6 +17,7 @@ class ProductCategoryService
     public function __construct(
         private readonly AuditLogger $auditLogger,
         private readonly ReferenceGuard $references,
+        private readonly DocumentNumberService $numbers,
     ) {}
 
     /**
@@ -24,6 +26,7 @@ class ProductCategoryService
     public function create(array $data): ProductCategory
     {
         return DB::transaction(function () use ($data): ProductCategory {
+            $data = $this->numbers->withMasterCode($data, 'product_category', 'product_categories');
             $category = ProductCategory::query()->create($data + ['is_active' => true])->refresh();
             $this->auditLogger->record('product_category_created', 'master_data', $category, newValues: $category->only(array_keys($data)));
 

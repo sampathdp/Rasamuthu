@@ -49,7 +49,7 @@ export function CategoriesView() {
   const { can } = useSession();
   const balances = useBalances(can("inventory.view"));
   const categoryFields: MasterField[] = [
-    { key: "code", label: "Code", required: true },
+    { key: "code", label: "Code", autoCode: true },
     { key: "name", label: "Name", required: true },
     { key: "parent_id", label: "Parent category", type: "select", options: optionsOf(categories.data), wide: true },
     { key: "description", label: "Description", type: "textarea" },
@@ -155,7 +155,7 @@ export function SuppliersView() {
   const paymentTerms = usePaymentTerms();
   const taxCategories = useTaxCategories();
   const supplierFields: MasterField[] = [
-    { key: "code", label: "Code", required: true },
+    { key: "code", label: "Code", autoCode: true },
     { key: "name", label: "Name", required: true },
     { key: "business_name", label: "Business name", wide: true },
     { key: "phone", label: "Phone" },
@@ -266,7 +266,7 @@ export function WarehousesView() {
   const branches = useBranches();
   const vehicles = useVehicles();
   const warehouseFields: MasterField[] = [
-    { key: "code", label: "Code", required: true },
+    { key: "code", label: "Code", autoCode: true },
     { key: "name", label: "Name", required: true },
     { key: "branch_id", label: "Branch", type: "select", required: true, options: optionsOf(branches.data) },
     {
@@ -395,7 +395,7 @@ export function VehiclesView() {
   const today = useToday();
   const branches = useBranches();
   const vehicleFields: MasterField[] = [
-    { key: "code", label: "Code", required: true },
+    { key: "code", label: "Code", autoCode: true },
     { key: "registration_number", label: "Registration number", required: true },
     { key: "branch_id", label: "Branch", type: "select", required: true, options: optionsOf(branches.data) },
     {
@@ -518,7 +518,7 @@ export function SalesRepsView() {
   const all = reps.data ?? [];
   const branches = useBranches();
   const repFields: MasterField[] = [
-    { key: "code", label: "Code", required: true },
+    { key: "code", label: "Code", autoCode: true },
     { key: "name", label: "Name", required: true },
     { key: "branch_id", label: "Branch", type: "select", required: true, options: optionsOf(branches.data) },
     { key: "phone", label: "Phone" },

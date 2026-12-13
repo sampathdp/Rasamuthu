@@ -18,14 +18,23 @@ import '../../features/location/presentation/location_screen.dart';
 import '../../features/products/presentation/product_detail_screen.dart';
 import '../../features/products/presentation/product_list_screen.dart';
 import '../../features/profile/presentation/more_screen.dart';
-import '../widgets/state_views.dart';
+import '../../features/authentication/presentation/splash_screen.dart';
 
-/// Bridges Riverpod session changes to GoRouter's refresh.
+/// Bridges Riverpod session and splash changes to GoRouter's refresh.
 class _SessionListenable extends ChangeNotifier {
   _SessionListenable(Ref ref) {
     ref.listen(sessionProvider, (_, _) => notifyListeners());
+    ref.listen(splashCompleteProvider, (_, _) => notifyListeners());
   }
 }
+
+/// Cross-fade used when leaving the splash screen.
+CustomTransitionPage<void> _fade(GoRouterState state, Widget child) => CustomTransitionPage(
+      key: state.pageKey,
+      transitionDuration: const Duration(milliseconds: 450),
+      child: child,
+      transitionsBuilder: (_, animation, _, child) => FadeTransition(opacity: animation, child: child),
+    );
 
 final routerProvider = Provider<GoRouter>((ref) {
   final refresh = _SessionListenable(ref);
@@ -37,15 +46,17 @@ final routerProvider = Provider<GoRouter>((ref) {
     redirect: (context, state) {
       final s = ref.read(sessionProvider);
       final loc = state.matchedLocation;
-      if (s.status == SessionStatus.unknown) return loc == '/splash' ? null : '/splash';
+      if (s.status == SessionStatus.unknown || !ref.read(splashCompleteProvider)) {
+        return loc == '/splash' ? null : '/splash';
+      }
       if (s.status == SessionStatus.unauthenticated) return loc == '/login' ? null : '/login';
       if (s.needsDeviceGate) return loc == '/device' ? null : '/device';
       if (loc == '/login' || loc == '/splash' || loc == '/device') return '/home';
       return null;
     },
     routes: [
-      GoRoute(path: '/splash', builder: (_, _) => const Scaffold(body: LoadingView(label: 'Starting…'))),
-      GoRoute(path: '/login', builder: (_, _) => const LoginScreen()),
+      GoRoute(path: '/splash', builder: (_, _) => const SplashScreen()),
+      GoRoute(path: '/login', pageBuilder: (_, s) => _fade(s, const LoginScreen())),
       GoRoute(path: '/device', builder: (_, _) => const DeviceGateScreen()),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => _HomeShell(shell: shell),

@@ -29,9 +29,9 @@ const cityOf = (c: Customer) => c.addresses?.find((a) => a.is_default)?.city ?? 
 const contactOf = (c: Customer) => c.contacts?.find((x) => x.is_primary)?.name ?? c.contacts?.[0]?.name ?? "";
 
 const IMPORT_COLUMNS: ImportColumn[] = [
-  { header: "Code", required: true, example: "C-0001", note: "updates the customer if it exists" },
+  { header: "Code", example: "CUS-00001", note: "leave empty for a new customer (code assigned); an existing code updates that customer" },
   { header: "Name", required: true, example: "Lakmal Stores" },
-  { header: "Branch Code", required: true, example: "HO" },
+  { header: "Branch Code", required: true, example: "BR-001" },
   { header: "Business Name" },
   { header: "Category Code" },
   { header: "Sales Route Code" },

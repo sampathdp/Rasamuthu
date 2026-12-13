@@ -116,9 +116,6 @@ function CustomerForm({ customer, onClose, onSaved }: { customer: Customer | nul
 
   const validate = (): boolean => {
     const e: Partial<Record<keyof FormValues, string>> = {};
-    if (!v.code.trim()) {
-      if (customer) e.code = "Enter a customer code.";
-    } else if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(v.code.trim())) e.code = "Use letters, numbers and . _ / - only.";
     if (!v.name.trim()) e.name = "Enter the customer name.";
     if (!v.branch_id) e.branch_id = "Select a branch.";
     if (v.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v.email)) e.email = "Enter a valid e-mail address.";
@@ -135,7 +132,6 @@ function CustomerForm({ customer, onClose, onSaved }: { customer: Customer | nul
     if (!validate()) return;
     setSaving(true);
     const body = {
-      code: v.code.trim() || null,
       name: v.name.trim(),
       business_name: v.business_name.trim() || null,
       branch_id: v.branch_id,
@@ -199,8 +195,8 @@ function CustomerForm({ customer, onClose, onSaved }: { customer: Customer | nul
       {formError && <Notice tone="danger">{formError}</Notice>}
 
       <FormSection title="Account" description="How the customer is identified and who looks after them." icon={UserRound} columns={3}>
-        <Field label="Customer code" required={!!customer} error={errors.code} hint={customer ? undefined : "Leave empty to assign the next code."}>
-          {(p) => <Input {...p} value={v.code} onChange={(e) => set("code", e.target.value)} maxLength={30} placeholder={customer ? undefined : "Auto (CUS-00001…)"} />}
+        <Field label="Customer code" hint={customer ? "Assigned by the ERP." : "Assigned by the ERP when you save (CUS-00001…)."}>
+          {(p) => <Input {...p} value={customer ? v.code : ""} readOnly disabled className="font-mono" placeholder="Auto" />}
         </Field>
         <Field label="Customer name" required error={errors.name} span={2}>
           {(p) => <Input {...p} value={v.name} onChange={(e) => set("name", e.target.value)} maxLength={200} autoFocus={!customer} />}

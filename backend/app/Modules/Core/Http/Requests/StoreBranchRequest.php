@@ -18,7 +18,7 @@ class StoreBranchRequest extends FormRequest
         $required = $branchId === null ? 'required' : 'sometimes';
 
         return [
-            'code' => [$required, 'string', 'max:20', 'regex:/^[A-Za-z0-9][A-Za-z0-9._-]*$/', Rule::unique('branches', 'code')->ignore($branchId)],
+            'code' => [$branchId === null ? 'nullable' : 'sometimes', 'string', 'max:20', 'regex:/^[A-Za-z0-9][A-Za-z0-9._-]*$/', Rule::unique('branches', 'code')->ignore($branchId)],
             'name' => [$required, 'string', 'max:150'],
             'address_line1' => ['sometimes', 'nullable', 'string', 'max:200'],
             'address_line2' => ['sometimes', 'nullable', 'string', 'max:200'],

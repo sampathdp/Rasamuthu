@@ -4,6 +4,7 @@ namespace App\Modules\Suppliers\Services;
 
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Core\Exceptions\BusinessRuleException;
+use App\Modules\Core\Services\DocumentNumberService;
 use App\Modules\MasterData\Enums\MasterDataStatus;
 use App\Modules\Suppliers\Models\Supplier;
 use App\Modules\Suppliers\Models\SupplierAddress;
@@ -19,7 +20,10 @@ use Illuminate\Support\Facades\DB;
  */
 class SupplierService
 {
-    public function __construct(private readonly AuditLogger $auditLogger) {}
+    public function __construct(
+        private readonly AuditLogger $auditLogger,
+        private readonly DocumentNumberService $numbers,
+    ) {}
 
     /**
      * @param  array<string, mixed>  $data
@@ -27,6 +31,7 @@ class SupplierService
     public function create(array $data): Supplier
     {
         return DB::transaction(function () use ($data): Supplier {
+            $data = $this->numbers->withMasterCode($data, 'supplier', 'suppliers');
             [$contacts, $addresses] = [$data['contacts'] ?? null, $data['addresses'] ?? null];
             unset($data['contacts'], $data['addresses']);
 

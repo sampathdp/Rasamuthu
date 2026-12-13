@@ -43,12 +43,22 @@ return [
     ],
 
     /*
-    | Master-data codes assigned when the user leaves the code empty (e.g. CUS-00001).
+    | Master-data codes assigned when the code is left empty (e.g. CUS-00001). The web app
+    | never sends a code for these records, so every code is generated; product codes are
+    | the exception and are always entered by the user.
     | One sequence for all time and all branches; numbers already taken by a manually
     | entered code are skipped.
     */
     'master_codes' => [
+        'company' => ['prefix' => 'CMP', 'padding' => 2],
+        'branch' => ['prefix' => 'BR', 'padding' => 3],
+        'product_category' => ['prefix' => 'CAT', 'padding' => 4],
         'customer' => ['prefix' => 'CUS', 'padding' => 5],
+        'supplier' => ['prefix' => 'SUP', 'padding' => 5],
+        'warehouse' => ['prefix' => 'WH', 'padding' => 3],
+        'vehicle' => ['prefix' => 'VEH', 'padding' => 3],
+        'sales_representative' => ['prefix' => 'REP', 'padding' => 3],
+        'sales_route' => ['prefix' => 'RT', 'padding' => 3],
     ],
 
     /*

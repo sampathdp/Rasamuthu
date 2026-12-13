@@ -8,6 +8,7 @@ use App\Modules\Accounting\Http\Controllers\JournalEntryController;
 use App\Modules\Audit\Http\Controllers\AuditLogController;
 use App\Modules\Collections\Http\Controllers\CustomerReceiptController;
 use App\Modules\Core\Http\Controllers\BranchController;
+use App\Modules\Core\Http\Controllers\CompanyController;
 use App\Modules\Customers\Http\Controllers\CustomerController;
 use App\Modules\Expenses\Http\Controllers\ExpenseController;
 use App\Modules\GPS\Http\Controllers\GpsController;
@@ -100,6 +101,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         // Master data (Phase 2.1). References in request bodies are public ULIDs.
         Route::prefix('master-data')->name('master-data.')->group(function (): void {
             Route::middleware('can:master_data.lookups.view')->group(function (): void {
+                Route::get('company', [CompanyController::class, 'show'])->name('company.show');
                 Route::get('branches', [BranchController::class, 'index'])->name('branches.index');
                 Route::get('branches/{branch}', [BranchController::class, 'show'])->name('branches.show');
                 Route::get('tax-categories', [LookupController::class, 'taxCategories'])->name('tax-categories.index');
@@ -109,6 +111,8 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                 Route::get('sales-routes', [LookupController::class, 'salesRoutes'])->name('sales-routes.index');
             });
             Route::middleware('can:settings.manage')->group(function (): void {
+                Route::post('company', [CompanyController::class, 'store'])->middleware('idempotent')->name('company.store');
+                Route::patch('company', [CompanyController::class, 'update'])->name('company.update');
                 Route::post('branches', [BranchController::class, 'store'])->middleware('idempotent')->name('branches.store');
                 Route::patch('branches/{branch}', [BranchController::class, 'update'])->name('branches.update');
                 Route::post('branches/{branch}/activate', [BranchController::class, 'activate'])->name('branches.activate');
@@ -303,6 +307,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
         Route::post('expenses/{expense}/post', [ExpenseController::class, 'post'])->middleware(['can:expenses.post', 'idempotent'])->name('expenses.post');
 
         // Mobile & GPS
+        Route::get('mobile/devices', [MobileSyncController::class, 'index'])->middleware('can:mobile.devices.manage')->name('mobile.devices.index');
         Route::post('mobile/devices', [MobileSyncController::class, 'register'])->middleware('can:mobile.sync')->name('mobile.devices.register');
         Route::post('mobile/devices/{device}/approve', [MobileSyncController::class, 'approve'])->middleware('can:mobile.devices.manage')->name('mobile.devices.approve');
         Route::post('mobile/devices/{device}/block', [MobileSyncController::class, 'block'])->middleware('can:mobile.devices.manage')->name('mobile.devices.block');

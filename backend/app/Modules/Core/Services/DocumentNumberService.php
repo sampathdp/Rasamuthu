@@ -86,6 +86,24 @@ class DocumentNumberService
     }
 
     /**
+     * Fills an empty or missing "code" in a new record's data with the next master code for
+     * $codeType, skipping codes already used in $table. Call inside the create transaction.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    public function withMasterCode(array $data, string $codeType, string $table): array
+    {
+        if (is_string($data['code'] ?? null) && trim($data['code']) !== '') {
+            return $data;
+        }
+
+        $data['code'] = $this->nextMasterCode($codeType, fn (string $code): bool => DB::table($table)->where('code', $code)->exists());
+
+        return $data;
+    }
+
+    /**
      * Locks the sequence row for the rest of the caller's transaction.
      *
      * A missing row (first document of a year or branch) is created through a separate

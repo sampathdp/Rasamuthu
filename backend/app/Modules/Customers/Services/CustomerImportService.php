@@ -47,7 +47,7 @@ class CustomerImportService
      */
     private function importRow(array $row, bool $canUpdate): string
     {
-        $code = isset($row['code']) ? (string) $row['code'] : null;
+        $code = isset($row['code']) && trim((string) $row['code']) !== '' ? (string) $row['code'] : null;
         $existing = $code === null ? null : Customer::withTrashed()->where('code', $code)->first();
         if ($existing?->trashed()) {
             throw new BusinessRuleException('RECORD_ARCHIVED', "Customer {$code} is archived and cannot be imported.");
@@ -63,7 +63,7 @@ class CustomerImportService
         }
 
         $valid = $this->importer->validate($row, [
-            'code' => ['required', 'string', 'max:30', 'regex:/^[A-Za-z0-9][A-Za-z0-9._\/-]*$/'],
+            'code' => ['nullable', 'string', 'max:30', 'regex:/^[A-Za-z0-9][A-Za-z0-9._\/-]*$/'],
             'name' => [$required, 'string', 'max:200'],
             'business_name' => ['nullable', 'string', 'max:200'],
             'business_registration_number' => ['nullable', 'string', 'max:50'],
@@ -103,7 +103,7 @@ class CustomerImportService
             return 'updated';
         }
 
-        $data['code'] = $valid['code'];
+        $data['code'] = $valid['code'] ?? null;
         if (($valid['address_line1'] ?? null) !== null) {
             $data['addresses'] = [[
                 'address_type' => 'billing',

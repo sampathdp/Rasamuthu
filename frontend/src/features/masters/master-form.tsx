@@ -20,6 +20,8 @@ export interface MasterField {
   /** Span both grid columns. */
   wide?: boolean;
   hint?: string;
+  /** A code the ERP generates: hidden when creating, shown read-only when editing, never sent. */
+  autoCode?: boolean;
 }
 
 export type MasterValues = Record<string, string | boolean>;
@@ -28,6 +30,7 @@ export type MasterValues = Record<string, string | boolean>;
 function toBody(fields: MasterField[], v: MasterValues) {
   const body: Record<string, unknown> = {};
   for (const f of fields) {
+    if (f.autoCode) continue;
     const raw = v[f.key];
     if (f.type === "checkbox") {
       body[f.key] = Boolean(raw);
@@ -73,6 +76,7 @@ export function MasterFormDialog({
   const save = async () => {
     const e: Record<string, string> = {};
     for (const f of fields) {
+      if (f.autoCode) continue;
       if (f.required && f.type !== "checkbox" && !String(v[f.key] ?? "").trim()) e[f.key] = `Enter the ${f.label.toLowerCase()}.`;
     }
     setErrors(e);
@@ -114,6 +118,14 @@ export function MasterFormDialog({
         <div className="grid grid-cols-1 gap-x-4 gap-y-5 @md:grid-cols-2">
           {fields.map((f) => {
             const value = v[f.key];
+            if (f.autoCode) {
+              if (!editId) return null;
+              return (
+                <Field key={f.key} label={f.label} hint="Assigned by the ERP.">
+                  {(p) => <Input {...p} value={typeof value === "string" ? value : ""} readOnly disabled className="font-mono" />}
+                </Field>
+              );
+            }
             if (f.type === "checkbox") {
               return (
                 <Toggle key={f.key} className="col-span-full" checked={Boolean(value)} onChange={(c) => set(f.key, c)} label={f.label} description={f.hint} />

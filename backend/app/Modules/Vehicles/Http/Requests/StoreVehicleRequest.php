@@ -25,7 +25,7 @@ class StoreVehicleRequest extends FormRequest
         $required = $vehicleId === null ? 'required' : 'sometimes';
 
         return [
-            'code' => [$required, 'string', 'max:20', 'regex:/^[A-Za-z0-9][A-Za-z0-9._-]*$/', Rule::unique('vehicles', 'code')->ignore($vehicleId)],
+            'code' => [$vehicleId === null ? 'nullable' : 'sometimes', 'string', 'max:20', 'regex:/^[A-Za-z0-9][A-Za-z0-9._-]*$/', Rule::unique('vehicles', 'code')->ignore($vehicleId)],
             'registration_number' => [$required, 'string', 'max:20', Rule::unique('vehicles', 'registration_number')->ignore($vehicleId)],
             'branch_id' => [$required, ...$this->publicIdRule('branches', 'is_active')],
             'vehicle_type' => [$required, 'string', 'max:30', 'regex:/^[a-z][a-z0-9_]*$/'],
