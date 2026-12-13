@@ -207,7 +207,7 @@ CREATE TABLE `audit_logs` (
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
 /*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`erp`@`127.0.0.1`*/ /*!50003 TRIGGER `trg_audit_logs_no_update` BEFORE UPDATE ON `audit_logs` FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_logs is append-only and cannot be modified'; END */;;
+/*!50003 CREATE*/ /*!50003 TRIGGER `trg_audit_logs_no_update` BEFORE UPDATE ON `audit_logs` FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_logs is append-only and cannot be modified'; END */;;
 DELIMITER ;
 /*!50003 SET sql_mode              = @saved_sql_mode */ ;
 /*!50003 SET character_set_client  = @saved_cs_client */ ;
@@ -222,7 +222,7 @@ DELIMITER ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
 /*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`erp`@`127.0.0.1`*/ /*!50003 TRIGGER `trg_audit_logs_no_delete` BEFORE DELETE ON `audit_logs` FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_logs is append-only and cannot be modified'; END */;;
+/*!50003 CREATE*/ /*!50003 TRIGGER `trg_audit_logs_no_delete` BEFORE DELETE ON `audit_logs` FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'audit_logs is append-only and cannot be modified'; END */;;
 DELIMITER ;
 /*!50003 SET sql_mode              = @saved_sql_mode */ ;
 /*!50003 SET character_set_client  = @saved_cs_client */ ;
@@ -762,7 +762,7 @@ CREATE TABLE `customer_ledger_entries` (
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
 /*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`erp`@`127.0.0.1`*/ /*!50003 TRIGGER `trg_customer_ledger_no_update` BEFORE UPDATE ON `customer_ledger_entries` FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'customer_ledger_entries is append-only and cannot be modified'; END */;;
+/*!50003 CREATE*/ /*!50003 TRIGGER `trg_customer_ledger_no_update` BEFORE UPDATE ON `customer_ledger_entries` FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'customer_ledger_entries is append-only and cannot be modified'; END */;;
 DELIMITER ;
 /*!50003 SET sql_mode              = @saved_sql_mode */ ;
 /*!50003 SET character_set_client  = @saved_cs_client */ ;
@@ -777,7 +777,7 @@ DELIMITER ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
 /*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`erp`@`127.0.0.1`*/ /*!50003 TRIGGER `trg_customer_ledger_no_delete` BEFORE DELETE ON `customer_ledger_entries` FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'customer_ledger_entries is append-only and cannot be modified'; END */;;
+/*!50003 CREATE*/ /*!50003 TRIGGER `trg_customer_ledger_no_delete` BEFORE DELETE ON `customer_ledger_entries` FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'customer_ledger_entries is append-only and cannot be modified'; END */;;
 DELIMITER ;
 /*!50003 SET sql_mode              = @saved_sql_mode */ ;
 /*!50003 SET character_set_client  = @saved_cs_client */ ;
@@ -1592,7 +1592,7 @@ CREATE TABLE `journal_entries` (
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
 /*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`erp`@`127.0.0.1`*/ /*!50003 TRIGGER `trg_journal_entries_before_update` BEFORE UPDATE ON `journal_entries` FOR EACH ROW BEGIN     DECLARE v_debit DECIMAL(18,2);
+/*!50003 CREATE*/ /*!50003 TRIGGER `trg_journal_entries_before_update` BEFORE UPDATE ON `journal_entries` FOR EACH ROW BEGIN     DECLARE v_debit DECIMAL(18,2);
     DECLARE v_credit DECIMAL(18,2);
     DECLARE v_lines INT;
     IF OLD.status IN ('posted', 'reversed') THEN
@@ -1635,7 +1635,7 @@ DELIMITER ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
 /*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`erp`@`127.0.0.1`*/ /*!50003 TRIGGER `trg_journal_entries_before_delete` BEFORE DELETE ON `journal_entries` FOR EACH ROW BEGIN     IF OLD.status <> 'draft' THEN
+/*!50003 CREATE*/ /*!50003 TRIGGER `trg_journal_entries_before_delete` BEFORE DELETE ON `journal_entries` FOR EACH ROW BEGIN     IF OLD.status <> 'draft' THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Posted journal entries cannot be deleted';
     END IF; END */;;
 DELIMITER ;
@@ -1697,7 +1697,7 @@ CREATE TABLE `journal_entry_lines` (
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
 /*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`erp`@`127.0.0.1`*/ /*!50003 TRIGGER `trg_journal_entry_lines_before_insert` BEFORE INSERT ON `journal_entry_lines` FOR EACH ROW BEGIN     DECLARE v_status VARCHAR(20);
+/*!50003 CREATE*/ /*!50003 TRIGGER `trg_journal_entry_lines_before_insert` BEFORE INSERT ON `journal_entry_lines` FOR EACH ROW BEGIN     DECLARE v_status VARCHAR(20);
     SELECT status INTO v_status FROM journal_entries WHERE id = NEW.journal_entry_id;
     IF v_status IS NULL OR v_status <> 'draft' THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lines of a posted journal entry are immutable';
@@ -1716,7 +1716,7 @@ DELIMITER ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
 /*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`erp`@`127.0.0.1`*/ /*!50003 TRIGGER `trg_journal_entry_lines_before_update` BEFORE UPDATE ON `journal_entry_lines` FOR EACH ROW BEGIN     DECLARE v_status VARCHAR(20);
+/*!50003 CREATE*/ /*!50003 TRIGGER `trg_journal_entry_lines_before_update` BEFORE UPDATE ON `journal_entry_lines` FOR EACH ROW BEGIN     DECLARE v_status VARCHAR(20);
     SELECT status INTO v_status FROM journal_entries WHERE id = OLD.journal_entry_id;
     IF v_status IS NULL OR v_status <> 'draft' THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lines of a posted journal entry are immutable';
@@ -1735,7 +1735,7 @@ DELIMITER ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
 /*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`erp`@`127.0.0.1`*/ /*!50003 TRIGGER `trg_journal_entry_lines_before_delete` BEFORE DELETE ON `journal_entry_lines` FOR EACH ROW BEGIN     DECLARE v_status VARCHAR(20);
+/*!50003 CREATE*/ /*!50003 TRIGGER `trg_journal_entry_lines_before_delete` BEFORE DELETE ON `journal_entry_lines` FOR EACH ROW BEGIN     DECLARE v_status VARCHAR(20);
     SELECT status INTO v_status FROM journal_entries WHERE id = OLD.journal_entry_id;
     IF v_status IS NULL OR v_status <> 'draft' THEN
         SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'Lines of a posted journal entry are immutable';
@@ -2991,7 +2991,7 @@ CREATE TABLE `stock_movements` (
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
 /*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`erp`@`127.0.0.1`*/ /*!50003 TRIGGER `trg_stock_movements_no_update` BEFORE UPDATE ON `stock_movements` FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'stock_movements is append-only and cannot be modified'; END */;;
+/*!50003 CREATE*/ /*!50003 TRIGGER `trg_stock_movements_no_update` BEFORE UPDATE ON `stock_movements` FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'stock_movements is append-only and cannot be modified'; END */;;
 DELIMITER ;
 /*!50003 SET sql_mode              = @saved_sql_mode */ ;
 /*!50003 SET character_set_client  = @saved_cs_client */ ;
@@ -3006,7 +3006,7 @@ DELIMITER ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
 /*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`erp`@`127.0.0.1`*/ /*!50003 TRIGGER `trg_stock_movements_no_delete` BEFORE DELETE ON `stock_movements` FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'stock_movements is append-only and cannot be modified'; END */;;
+/*!50003 CREATE*/ /*!50003 TRIGGER `trg_stock_movements_no_delete` BEFORE DELETE ON `stock_movements` FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'stock_movements is append-only and cannot be modified'; END */;;
 DELIMITER ;
 /*!50003 SET sql_mode              = @saved_sql_mode */ ;
 /*!50003 SET character_set_client  = @saved_cs_client */ ;
@@ -3234,7 +3234,7 @@ CREATE TABLE `supplier_ledger_entries` (
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
 /*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`erp`@`127.0.0.1`*/ /*!50003 TRIGGER `trg_supplier_ledger_no_update` BEFORE UPDATE ON `supplier_ledger_entries` FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'supplier_ledger_entries is append-only and cannot be modified'; END */;;
+/*!50003 CREATE*/ /*!50003 TRIGGER `trg_supplier_ledger_no_update` BEFORE UPDATE ON `supplier_ledger_entries` FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'supplier_ledger_entries is append-only and cannot be modified'; END */;;
 DELIMITER ;
 /*!50003 SET sql_mode              = @saved_sql_mode */ ;
 /*!50003 SET character_set_client  = @saved_cs_client */ ;
@@ -3249,7 +3249,7 @@ DELIMITER ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
 /*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`erp`@`127.0.0.1`*/ /*!50003 TRIGGER `trg_supplier_ledger_no_delete` BEFORE DELETE ON `supplier_ledger_entries` FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'supplier_ledger_entries is append-only and cannot be modified'; END */;;
+/*!50003 CREATE*/ /*!50003 TRIGGER `trg_supplier_ledger_no_delete` BEFORE DELETE ON `supplier_ledger_entries` FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'supplier_ledger_entries is append-only and cannot be modified'; END */;;
 DELIMITER ;
 /*!50003 SET sql_mode              = @saved_sql_mode */ ;
 /*!50003 SET character_set_client  = @saved_cs_client */ ;
@@ -3669,7 +3669,7 @@ CREATE TABLE `tax_transactions` (
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
 /*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`erp`@`127.0.0.1`*/ /*!50003 TRIGGER `trg_tax_transactions_no_update` BEFORE UPDATE ON `tax_transactions` FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'tax_transactions is append-only and cannot be modified'; END */;;
+/*!50003 CREATE*/ /*!50003 TRIGGER `trg_tax_transactions_no_update` BEFORE UPDATE ON `tax_transactions` FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'tax_transactions is append-only and cannot be modified'; END */;;
 DELIMITER ;
 /*!50003 SET sql_mode              = @saved_sql_mode */ ;
 /*!50003 SET character_set_client  = @saved_cs_client */ ;
@@ -3684,7 +3684,7 @@ DELIMITER ;
 /*!50003 SET @saved_sql_mode       = @@sql_mode */ ;
 /*!50003 SET sql_mode              = 'ONLY_FULL_GROUP_BY,STRICT_TRANS_TABLES,NO_ZERO_IN_DATE,NO_ZERO_DATE,ERROR_FOR_DIVISION_BY_ZERO,NO_ENGINE_SUBSTITUTION' */ ;
 DELIMITER ;;
-/*!50003 CREATE*/ /*!50017 DEFINER=`erp`@`127.0.0.1`*/ /*!50003 TRIGGER `trg_tax_transactions_no_delete` BEFORE DELETE ON `tax_transactions` FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'tax_transactions is append-only and cannot be modified'; END */;;
+/*!50003 CREATE*/ /*!50003 TRIGGER `trg_tax_transactions_no_delete` BEFORE DELETE ON `tax_transactions` FOR EACH ROW BEGIN SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'tax_transactions is append-only and cannot be modified'; END */;;
 DELIMITER ;
 /*!50003 SET sql_mode              = @saved_sql_mode */ ;
 /*!50003 SET character_set_client  = @saved_cs_client */ ;

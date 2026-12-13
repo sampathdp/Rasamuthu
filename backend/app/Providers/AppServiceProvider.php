@@ -7,7 +7,9 @@ use Dedoc\Scramble\Support\Generator\OpenApi;
 use Dedoc\Scramble\Support\Generator\SecurityScheme;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Events\SchemaDumped;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 
@@ -25,6 +27,28 @@ class AppServiceProvider extends ServiceProvider
 
         $this->configureRateLimiting();
         $this->configureApiDocumentation();
+        $this->stripDefinersFromSchemaDumps();
+    }
+
+    /**
+     * mysqldump writes DEFINER=`user`@`host` on every trigger. Loading that dump as any other
+     * account (CI, another machine) needs SUPER / SET_ANY_DEFINER, so drop the clause and let
+     * the triggers default to whoever loads the schema.
+     */
+    private function stripDefinersFromSchemaDumps(): void
+    {
+        Event::listen(function (SchemaDumped $event): void {
+            if (! is_file($event->path)) {
+                return;
+            }
+
+            $sql = (string) file_get_contents($event->path);
+            $clean = preg_replace('#/\*!50017 DEFINER=`[^`]*`@`[^`]*`\*/ ?#', '', $sql);
+
+            if ($clean !== null && $clean !== $sql) {
+                file_put_contents($event->path, $clean);
+            }
+        });
     }
 
     private function configureRateLimiting(): void
