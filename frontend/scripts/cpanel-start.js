@@ -11,4 +11,5 @@
 // A shell may export HOSTNAME as the machine name; Next.js would then bind to that interface.
 process.env.HOSTNAME = "127.0.0.1";
 
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- Passenger loads this startup file as CommonJS.
 require("./app/server.js");
