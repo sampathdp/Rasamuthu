@@ -1,5 +1,5 @@
 /*
- * Shapes returned by the Wellawaya ERP Laravel API (/api/v1). Money and quantities are
+ * Shapes returned by the Rasamuthu ERP Laravel API (/api/v1). Money and quantities are
  * strings with a fixed scale; convert with toNumber() only for display and arithmetic hints.
  * Identifiers are public ULIDs.
  */

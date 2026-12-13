@@ -1,10 +1,10 @@
 import 'dart:convert';
 
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wellawaya_erp_mobile/features/invoices/data/invoice_outbox.dart';
+import 'package:rasamuthu_erp_mobile/features/invoices/data/invoice_outbox.dart';
 
-import 'package:wellawaya_erp_mobile/core/providers.dart';
-import 'package:wellawaya_erp_mobile/features/invoices/data/invoice_repository.dart';
+import 'package:rasamuthu_erp_mobile/core/providers.dart';
+import 'package:rasamuthu_erp_mobile/features/invoices/data/invoice_repository.dart';
 
 import '../support/fake_api.dart';
 

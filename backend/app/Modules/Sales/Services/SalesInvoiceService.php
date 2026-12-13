@@ -9,6 +9,7 @@ use App\Modules\Accounting\Enums\JournalSource;
 use App\Modules\Accounting\Services\AccountResolver;
 use App\Modules\Accounting\Services\JournalPostingService;
 use App\Modules\Audit\Services\AuditLogger;
+use App\Modules\Collections\Services\CashSaleSettlementService;
 use App\Modules\Collections\Services\CustomerLedgerService;
 use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Services\DocumentNumberService;
@@ -71,6 +72,7 @@ class SalesInvoiceService
         private readonly AuditLogger $auditLogger,
         private readonly CreditControlService $creditControl,
         private readonly DiscountPolicyService $discountPolicy,
+        private readonly CashSaleSettlementService $cashSales,
     ) {}
 
     /**
@@ -313,6 +315,11 @@ class SalesInvoiceService
                 'grand_total' => (string) $locked->grand_total,
             ]);
 
+            // BD-09: a cash sale is paid at the point of sale.
+            if ($this->cashSales->settle($locked) !== null) {
+                $locked->refresh();
+            }
+
             return $locked;
         });
     }
@@ -346,6 +353,9 @@ class SalesInvoiceService
     public function reverse(SalesInvoice $invoice, string $reason): SalesInvoice
     {
         return DB::transaction(function () use ($invoice, $reason): SalesInvoice {
+            // The receipt that paid a cash sale goes first, so the allocation check below passes.
+            $this->cashSales->reverseFor($invoice, $reason);
+
             /** @var SalesInvoice $locked */
             $locked = SalesInvoice::query()->with(['items.taxes'])->lockForUpdate()->findOrFail($invoice->id);
             if ($locked->status !== DocumentStatus::Posted) {

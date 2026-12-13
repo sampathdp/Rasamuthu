@@ -24,7 +24,7 @@ class LocalDb {
   Future<Database> get db async {
     if (_db != null) return _db!;
     final factory = _factory ?? databaseFactory;
-    final path = _path ?? p.join(await getDatabasesPath(), 'wellawaya_mobile.db');
+    final path = _path ?? p.join(await getDatabasesPath(), 'rasamuthu_mobile.db');
     _db = await factory.openDatabase(
       path,
       options: OpenDatabaseOptions(version: _version, onCreate: _create),

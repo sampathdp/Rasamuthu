@@ -1,6 +1,6 @@
-# Wellawaya ERP Mobile
+# Rasamuthu ERP Mobile
 
-Android app for Wellawaya ERP sales representatives (CodePlay Studios). It is a client of the existing Laravel ERP API; all pricing, tax, credit, stock and accounting rules stay on the server.
+Android app for Rasamuthu ERP sales representatives (CodePlay Studios). It is a client of the existing Laravel ERP API; all pricing, tax, credit, stock and accounting rules stay on the server.
 
 Prototype for client demonstration and testing. Not for production use yet.
 

@@ -17,6 +17,7 @@ use App\Modules\Identity\Http\Controllers\UserController;
 use App\Modules\Inventory\Http\Controllers\InventoryController;
 use App\Modules\Inventory\Http\Controllers\StockAdjustmentController;
 use App\Modules\Inventory\Http\Controllers\StockTransferController;
+use App\Modules\MasterData\Http\Controllers\CashBankAccountController;
 use App\Modules\MasterData\Http\Controllers\LookupController;
 use App\Modules\MobileSync\Http\Controllers\MobileSyncController;
 use App\Modules\Pricing\Http\Controllers\DiscountLimitController;
@@ -79,6 +80,16 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                 Route::get('accounts', [AccountController::class, 'index'])->middleware('can:accounting.accounts.view')->name('accounts.index');
                 Route::post('accounts', [AccountController::class, 'store'])->middleware('can:accounting.accounts.manage')->name('accounts.store');
                 Route::patch('accounts/{account}', [AccountController::class, 'update'])->middleware('can:accounting.accounts.manage')->name('accounts.update');
+
+                Route::get('cash-bank-accounts', [CashBankAccountController::class, 'index'])->middleware('can:accounting.accounts.view')->name('cash-bank-accounts.index');
+                Route::middleware('can:accounting.accounts.manage')->group(function (): void {
+                    Route::get('cash-bank-accounts/options', [CashBankAccountController::class, 'options'])->name('cash-bank-accounts.options');
+                    Route::post('cash-bank-accounts', [CashBankAccountController::class, 'store'])->middleware('idempotent')->name('cash-bank-accounts.store');
+                    Route::patch('cash-bank-accounts/{cashBankAccount}', [CashBankAccountController::class, 'update'])->name('cash-bank-accounts.update');
+                    Route::post('cash-bank-accounts/{cashBankAccount}/activate', [CashBankAccountController::class, 'activate'])->name('cash-bank-accounts.activate');
+                    Route::post('cash-bank-accounts/{cashBankAccount}/deactivate', [CashBankAccountController::class, 'deactivate'])->name('cash-bank-accounts.deactivate');
+                });
+                Route::get('cash-bank-accounts/{cashBankAccount}', [CashBankAccountController::class, 'show'])->middleware('can:accounting.accounts.view')->name('cash-bank-accounts.show');
 
                 Route::get('journal-entries', [JournalEntryController::class, 'index'])->middleware('can:accounting.journals.view')->name('journals.index');
                 Route::post('journal-entries', [JournalEntryController::class, 'store'])->middleware(['can:accounting.journals.create', 'idempotent'])->name('journals.store');
@@ -297,6 +308,9 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             Route::post('sales/invoices/{salesInvoice}/cancel', [SalesInvoiceController::class, 'cancel'])->middleware('can:sales.invoices.cancel')->name('sales.invoices.cancel');
             Route::post('sales/invoices/{salesInvoice}/reverse', [SalesInvoiceController::class, 'reverse'])->middleware(['can:sales.invoices.cancel', 'idempotent'])->name('sales.invoices.reverse');
 
+            Route::get('collections/receipts', [CustomerReceiptController::class, 'index'])->middleware('can:collections.receipts.view')->name('collections.receipts.index');
+            Route::get('collections/payment-methods', [CustomerReceiptController::class, 'paymentMethods'])->middleware('can:collections.receipts.view')->name('collections.payment-methods.index');
+            Route::get('collections/cash-bank-accounts', [CustomerReceiptController::class, 'cashBankAccounts'])->middleware('can:collections.receipts.view')->name('collections.cash-bank-accounts.index');
             Route::post('collections/receipts', [CustomerReceiptController::class, 'store'])->middleware(['can:collections.receipts.post', 'idempotent'])->name('collections.receipts.store');
             Route::get('collections/receipts/{customerReceipt}', [CustomerReceiptController::class, 'show'])->middleware('can:collections.receipts.view')->name('collections.receipts.show');
             Route::post('collections/receipts/{customerReceipt}/reverse', [CustomerReceiptController::class, 'reverse'])->middleware(['can:collections.receipts.reverse', 'idempotent'])->name('collections.receipts.reverse');

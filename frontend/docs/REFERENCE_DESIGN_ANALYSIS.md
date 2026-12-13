@@ -1,6 +1,6 @@
 # Reference Design Analysis — ABSL-Financial
 
-**Purpose:** Record what the ABSL-Financial project looks like, what is worth keeping, and how the Wellawaya ERP prototype improves on it.
+**Purpose:** Record what the ABSL-Financial project looks like, what is worth keeping, and how the Rasamuthu ERP prototype improves on it.
 **Method:** Read-only inspection. No file in `G:\React\ABSL-Financial` was edited, created, moved, installed into or formatted. No code was copied; the new prototype re-implements the visual language from scratch.
 
 ---
@@ -152,7 +152,7 @@ Orange (hue 45), green (158), violet (290), red (22).
 
 ---
 
-## 8. Proposed design system for Wellawaya ERP
+## 8. Proposed design system for Rasamuthu ERP
 
 ### Direction
 "Same family, better tailored": keep the navy sidebar, blue accent, uppercase eyebrows, pill status badges and tabular figures; move to a **light working surface by default** (dark mode still available), a utility-first implementation (Tailwind CSS v4 tokens), visible focus rings and per-field validation.

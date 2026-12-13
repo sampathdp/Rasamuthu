@@ -1,0 +1,80 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:rasamuthu_erp_mobile/features/invoices/data/invoice_models.dart';
+import 'package:rasamuthu_erp_mobile/features/invoices/printing/receipt_layout.dart';
+import 'package:rasamuthu_erp_mobile/features/invoices/printing/receipt_printer.dart';
+
+SalesInvoice _invoice({String status = 'posted'}) => SalesInvoice.fromJson({
+  'id': '01J',
+  'invoice_number': 'INV/0610-26/27',
+  'sale_type': 'credit',
+  'status': status,
+  'payment_status': 'unpaid',
+  'invoice_date': '2026-12-12',
+  'due_date': '2026-12-26',
+  'customer': {'id': 'c1', 'name': 'Shan St Madowa'},
+  'sales_representative': {'id': 'r1', 'name': 'Asanka Lakmal'},
+  'gross_total': '16380.00',
+  'discount_total': '384.00',
+  'tax_total': '0.00',
+  'grand_total': '15996.00',
+  'amount_paid': '0.00',
+  'balance_due': '15996.00',
+  'items': [
+    {
+      'line_number': 1,
+      'product_name': 'Murukku Bottle 5/=',
+      'quantity': '10.0000',
+      'unit_price': '640.00',
+      'discount_amount': '384.00',
+      'line_total': '6016.00',
+    },
+    {
+      'line_number': 2,
+      'product_name': 'Baby Mixture Kg with a very long product name here',
+      'quantity': '2.0000',
+      'unit_price': '700.00',
+      'discount_amount': '0.00',
+      'line_total': '1400.00',
+    },
+  ],
+});
+
+void main() {
+  const issuer = ReceiptIssuer(name: 'Rasamuthu Food', address: 'Kotaweharagala, Wellawaya', phone: '0771234567');
+
+  test('every line fits its print width', () {
+    final layout = ReceiptLayout();
+    final lines = layout.build(_invoice(), issuer, printedAt: DateTime(2026, 12, 13, 9, 5));
+    for (final l in lines) {
+      final wide = l.style == ReceiptStyle.title || l.style == ReceiptStyle.big;
+      expect(l.text.length, lessThanOrEqualTo(wide ? 24 : 48), reason: l.text);
+    }
+    final text = lines.join('\n');
+    expect(text, contains('CREDIT INVOICE'));
+    expect(text, contains('Shan St Madowa'));
+    expect(text, contains('6,016.00'));
+    expect(text, contains('-384.00'));
+    expect(text, contains('15,996.00'));
+    expect(text, contains('Items: 2'));
+    expect(text, contains('Qty: 12'));
+    expect(text, isNot(contains('DRAFT')));
+  });
+
+  test('draft receipts are marked', () {
+    final text = ReceiptLayout().build(_invoice(status: 'draft'), issuer).join('\n');
+    expect(text, contains('DRAFT - NOT POSTED'));
+    expect(text, isNot(contains('Balance Due')));
+  });
+
+  test('wrap splits on words and long words', () {
+    expect(ReceiptLayout.wrap('aaa bbb ccc', 7), ['aaa bbb', 'ccc']);
+    expect(ReceiptLayout.wrap('abcdefghij', 4), ['abcd', 'efgh', 'ij']);
+  });
+
+  test('encodes to ESC/POS bytes', () async {
+    TestWidgetsFlutterBinding.ensureInitialized();
+    final bytes = await ReceiptPrinter.encode(ReceiptLayout().build(_invoice(), issuer));
+    expect(bytes, isNotEmpty);
+    expect(bytes.take(2), [0x1B, 0x40]);
+  });
+}

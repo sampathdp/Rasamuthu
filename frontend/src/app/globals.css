@@ -3,7 +3,7 @@
 @custom-variant dark (&:where([data-theme="dark"], [data-theme="dark"] *));
 
 /* ===========================================================
-   Wellawaya ERP — design tokens
+   Rasamuthu ERP — design tokens
    Derived from the ABSL-Financial reference palette (OKLCH, hue ~250-262),
    tuned for WCAG AA contrast on a light working surface.
    =========================================================== */
@@ -180,7 +180,9 @@
     color: var(--fg-subtle);
   }
   .scrollbar-thin { scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
-  .sidebar-scroll { scrollbar-width: thin; scrollbar-color: var(--sidebar-border) transparent; }
+  /* Sidebar still scrolls (wheel/touch/keyboard) if ever needed, but never shows a scrollbar. */
+  .sidebar-scroll { scrollbar-width: none; -ms-overflow-style: none; }
+  .sidebar-scroll::-webkit-scrollbar { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,6 +1,6 @@
 # Mobile Architecture
 
-Wellawaya ERP Mobile is an Android app for sales representatives. It is a client of the existing Laravel API (`/api/v1`). It holds no business rules for pricing, tax, credit, stock, numbering or accounting; the server decides all of them.
+Rasamuthu ERP Mobile is an Android app for sales representatives. It is a client of the existing Laravel API (`/api/v1`). It holds no business rules for pricing, tax, credit, stock, numbering or accounting; the server decides all of them.
 
 ## Stack
 

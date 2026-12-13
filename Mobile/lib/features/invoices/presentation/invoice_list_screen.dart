@@ -24,11 +24,11 @@ class _InvoiceListScreenState extends ConsumerState<InvoiceListScreen> {
   int _reload = 0;
 
   InvoiceQuery get _query => switch (_filter) {
-        'today' => InvoiceQuery(dateFrom: todayColombo(), dateTo: todayColombo()),
-        'unpaid' => const InvoiceQuery(status: 'posted', paymentStatus: 'unpaid'),
-        'partial' => const InvoiceQuery(status: 'posted', paymentStatus: 'partial'),
-        _ => const InvoiceQuery(),
-      };
+    'today' => InvoiceQuery(dateFrom: todayColombo(), dateTo: todayColombo()),
+    'unpaid' => const InvoiceQuery(status: 'posted', paymentStatus: 'unpaid'),
+    'partial' => const InvoiceQuery(status: 'posted', paymentStatus: 'partial'),
+    _ => const InvoiceQuery(),
+  };
 
   @override
   void initState() {
@@ -66,26 +66,32 @@ class _InvoiceListScreenState extends ConsumerState<InvoiceListScreen> {
         emptyIcon: Icons.receipt_long_outlined,
         separator: 0,
         fetch: (page, search) => repo.list(page: page, search: search, query: _query),
-        header: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          const _UnconfirmedSection(),
-          SizedBox(
-            height: 48,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-              children: [
-                for (final (v, l) in const [('all', 'All'), ('today', 'Today'), ('unpaid', 'Unpaid'), ('partial', 'Part paid')])
-                  Padding(
-                    padding: const EdgeInsets.only(right: 8),
-                    child: ChoiceChip(label: Text(l), selected: _filter == v, onSelected: (_) => setState(() => _filter = v)),
-                  ),
-              ],
+        header: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const _UnconfirmedSection(),
+            SizedBox(
+              height: 48,
+              child: ListView(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+                children: [
+                  for (final (v, l) in const [('all', 'All'), ('today', 'Today'), ('unpaid', 'Unpaid'), ('partial', 'Part paid')])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(label: Text(l), selected: _filter == v, onSelected: (_) => setState(() => _filter = v)),
+                    ),
+                ],
+              ),
             ),
-          ),
-        ]),
+          ],
+        ),
         itemBuilder: (context, inv) => Card(
           margin: const EdgeInsets.only(bottom: 10),
-          child: Padding(padding: const EdgeInsets.symmetric(horizontal: 6), child: InvoiceRow(invoice: inv, showCustomer: true)),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            child: InvoiceRow(invoice: inv, showCustomer: true),
+          ),
         ),
       ),
     );
@@ -106,21 +112,26 @@ class _UnconfirmedSection extends ConsumerWidget {
       child: SectionCard(
         title: 'Not confirmed by the server',
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-        child: Column(children: [
-          for (final e in items)
-            ListTile(
-              contentPadding: EdgeInsets.zero,
-              onTap: () => context.push('/invoices/outbox/${e.clientTransactionId}'),
-              leading: Icon(
-                e.status == OutboxStatus.rejected ? Icons.error_outline_rounded : Icons.cloud_upload_outlined,
-                color: e.status == OutboxStatus.rejected ? AppColors.danger : AppColors.warning,
+        child: Column(
+          children: [
+            for (final e in items)
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                onTap: () => context.push('/invoices/outbox/${e.clientTransactionId}'),
+                leading: Icon(
+                  e.status == OutboxStatus.rejected ? Icons.error_outline_rounded : Icons.cloud_upload_outlined,
+                  color: e.status == OutboxStatus.rejected ? AppColors.danger : AppColors.warning,
+                ),
+                title: Text(e.customerName),
+                subtitle: Text(
+                  e.status == OutboxStatus.rejected ? (e.errorMessage ?? 'Rejected') : 'Waiting to send · tap to retry',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                trailing: StatusChip(e.status == OutboxStatus.rejected ? 'rejected' : 'pending'),
               ),
-              title: Text(e.customerName),
-              subtitle: Text(e.status == OutboxStatus.rejected ? (e.errorMessage ?? 'Rejected') : 'Waiting to send · tap to retry',
-                  maxLines: 2, overflow: TextOverflow.ellipsis),
-              trailing: StatusChip(e.status == OutboxStatus.rejected ? 'rejected' : 'pending'),
-            ),
-        ]),
+          ],
+        ),
       ),
     );
   }
@@ -141,34 +152,47 @@ class InvoiceRow extends StatelessWidget {
       onTap: () => context.push('/invoices/${inv.id}'),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
-        child: Row(children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(inv.invoiceNumber, style: Theme.of(context).textTheme.titleSmall),
-              const SizedBox(height: 2),
-              Text(
-                [
-                  if (showCustomer && inv.customer?.name != null) inv.customer!.name!,
-                  businessDate(inv.invoiceDate),
-                  titleCase(inv.saleType),
-                ].join('  ·  '),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(color: AppColors.fgMuted, fontSize: 13),
+        child: Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(inv.invoiceNumber, style: Theme.of(context).textTheme.titleSmall),
+                  const SizedBox(height: 2),
+                  Text(
+                    [
+                      if (showCustomer && inv.customer?.name != null) inv.customer!.name!,
+                      businessDate(inv.invoiceDate),
+                      titleCase(inv.saleType),
+                    ].join('  ·  '),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: AppColors.fgMuted, fontSize: 13),
+                  ),
+                ],
               ),
-            ]),
-          ),
-          const SizedBox(width: 8),
-          Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-            Text(money(showBalance ? inv.balanceDue : inv.grandTotal),
-                style: const TextStyle(fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()])),
-            const SizedBox(height: 4),
-            Row(mainAxisSize: MainAxisSize.min, children: [
-              if (inv.status != 'posted') ...[StatusChip(inv.status), const SizedBox(width: 4)],
-              if (inv.status == 'posted') StatusChip(inv.paymentStatus),
-            ]),
-          ]),
-        ]),
+            ),
+            const SizedBox(width: 8),
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: [
+                Text(
+                  money(showBalance ? inv.balanceDue : inv.grandTotal),
+                  style: const TextStyle(fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()]),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (inv.status != 'posted') ...[StatusChip(inv.status), const SizedBox(width: 4)],
+                    if (inv.status == 'posted') StatusChip(inv.paymentStatus),
+                  ],
+                ),
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }

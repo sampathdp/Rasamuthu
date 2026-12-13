@@ -132,8 +132,10 @@ class _InvoiceCreateScreenState extends ConsumerState<InvoiceCreateScreen> {
                           for (final w in list)
                             DropdownMenuItem(
                               value: w.id,
-                              child: Text('${w.name}${w.vehicleRegistration != null ? ' · ${w.vehicleRegistration}' : ''}',
-                                  overflow: TextOverflow.ellipsis),
+                              child: Text(
+                                '${w.name}${w.vehicleRegistration != null ? ' · ${w.vehicleRegistration}' : ''}',
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                         ],
                         onChanged: (id) => ctrl.setWarehouse(list.firstWhere((w) => w.id == id)),
@@ -158,23 +160,23 @@ class _InvoiceCreateScreenState extends ConsumerState<InvoiceCreateScreen> {
                 onSelectionChanged: (s) => ctrl.setSaleType(s.first),
               ),
             ),
-            if (draft.saleType == SaleType.credit) ...[
-              const SizedBox(height: 8),
-              _CreditStatus(draft: draft),
-            ],
+            if (draft.saleType == SaleType.credit) ...[const SizedBox(height: 8), _CreditStatus(draft: draft)],
             const SizedBox(height: 12),
             _StepCard(
               step: 4,
               title: 'Items',
               trailing: draft.lines.isEmpty ? null : Text('${draft.lines.length}', style: const TextStyle(color: AppColors.fgMuted)),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                for (final l in draft.lines) ...[_LineEditor(line: l), const SizedBox(height: 10)],
-                OutlinedButton.icon(
-                  onPressed: draft.customer == null ? null : _addProduct,
-                  icon: const Icon(Icons.add_rounded),
-                  label: Text(draft.customer == null ? 'Select a customer first' : 'Add product'),
-                ),
-              ]),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (final l in draft.lines) ...[_LineEditor(line: l), const SizedBox(height: 10)],
+                  OutlinedButton.icon(
+                    onPressed: draft.customer == null ? null : _addProduct,
+                    icon: const Icon(Icons.add_rounded),
+                    label: Text(draft.customer == null ? 'Select a customer first' : 'Add product'),
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 12),
             _Totals(draft: draft, canPreviewTax: session.can(Perm.taxView)),
@@ -203,21 +205,29 @@ class _StepCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SectionCard(
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(children: [
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
             CircleAvatar(
               radius: 12,
               backgroundColor: AppColors.accentSoft,
-              child: Text('$step', style: const TextStyle(color: AppColors.accent, fontSize: 12, fontWeight: FontWeight.w700)),
+              child: Text(
+                '$step',
+                style: const TextStyle(color: AppColors.accent, fontSize: 12, fontWeight: FontWeight.w700),
+              ),
             ),
             const SizedBox(width: 10),
             Expanded(child: Text(title, style: Theme.of(context).textTheme.titleSmall)),
             if (trailing != null) trailing!,
-          ]),
-          const SizedBox(height: 12),
-          child,
-        ]),
-      );
+          ],
+        ),
+        const SizedBox(height: 12),
+        child,
+      ],
+    ),
+  );
 }
 
 class _CreditStatus extends StatelessWidget {
@@ -229,7 +239,8 @@ class _CreditStatus extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = draft.credit;
     if (c.isLoading) return const LinearProgressIndicator();
-    if (c.error != null) return Notice(tone: NoticeTone.danger, message: (c.error is ApiException) ? (c.error as ApiException).userMessage : '${c.error}');
+    if (c.error != null)
+      return Notice(tone: NoticeTone.danger, message: (c.error is ApiException) ? (c.error as ApiException).userMessage : '${c.error}');
     final v = c.value;
     if (v == null) return const SizedBox.shrink();
     final tone = switch (v.decision) {
@@ -240,7 +251,8 @@ class _CreditStatus extends StatelessWidget {
     return Notice(
       tone: tone,
       title: 'Credit check: ${titleCase(v.decision)}',
-      message: 'Limit ${money(v.creditLimit)} · outstanding ${money(v.outstandingBalance)} · available ${money(v.availableCredit)}'
+      message:
+          'Limit ${money(v.creditLimit)} · outstanding ${money(v.outstandingBalance)} · available ${money(v.availableCredit)}'
           '${v.warnings.isEmpty ? '' : '\n${v.warnings.join('\n')}'}',
     );
   }
@@ -258,76 +270,96 @@ class _LineEditor extends ConsumerWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(color: AppColors.surface2, borderRadius: BorderRadius.circular(12)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(line.product.name, style: const TextStyle(fontWeight: FontWeight.w600)),
-              Text('${line.product.code} · ${line.product.invoiceUnit?.code ?? ''}', style: const TextStyle(color: AppColors.fgMuted, fontSize: 12.5)),
-            ]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(line.product.name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                    Text(
+                      '${line.product.code} · ${line.product.invoiceUnit?.code ?? ''}',
+                      style: const TextStyle(color: AppColors.fgMuted, fontSize: 12.5),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: 'Remove',
+                onPressed: () => ctrl.removeLine(line.key),
+                icon: const Icon(Icons.delete_outline_rounded, color: AppColors.danger),
+              ),
+            ],
           ),
-          IconButton(
-            tooltip: 'Remove',
-            onPressed: () => ctrl.removeLine(line.key),
-            icon: const Icon(Icons.delete_outline_rounded, color: AppColors.danger),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: TextFormField(
+                  key: ValueKey('q${line.key}'),
+                  initialValue: line.quantityText,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(labelText: 'Quantity', suffixText: line.product.invoiceUnit?.code),
+                  onChanged: (v) => ctrl.updateQuantity(line.key, v),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: TextFormField(
+                  key: ValueKey('d${line.key}'),
+                  initialValue: line.discountPercentText,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(labelText: 'Discount', suffixText: '%'),
+                  onChanged: (v) => ctrl.updateDiscount(line.key, v),
+                ),
+              ),
+            ],
           ),
-        ]),
-        const SizedBox(height: 8),
-        Row(children: [
-          Expanded(
-            child: TextFormField(
-              key: ValueKey('q${line.key}'),
-              initialValue: line.quantityText,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: InputDecoration(labelText: 'Quantity', suffixText: line.product.invoiceUnit?.code),
-              onChanged: (v) => ctrl.updateQuantity(line.key, v),
+          const SizedBox(height: 8),
+          if (line.price.isLoading)
+            const Text('Getting price from server…', style: TextStyle(color: AppColors.fgMuted, fontSize: 12.5))
+          else if (p != null && p.found)
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${money(p.price)} / ${p.unit?.code ?? 'unit'}${p.pricesIncludeTax ? ' (incl. tax)' : ''}',
+                    style: const TextStyle(color: AppColors.fgMuted, fontSize: 12.5),
+                  ),
+                ),
+                if (line.netPreview != null) Text(moneyDec(line.netPreview!), style: const TextStyle(fontWeight: FontWeight.w700)),
+              ],
             ),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: TextFormField(
-              key: ValueKey('d${line.key}'),
-              initialValue: line.discountPercentText,
-              keyboardType: const TextInputType.numberWithOptions(decimal: true),
-              decoration: const InputDecoration(labelText: 'Discount', suffixText: '%'),
-              onChanged: (v) => ctrl.updateDiscount(line.key, v),
-            ),
-          ),
-        ]),
-        const SizedBox(height: 8),
-        if (line.price.isLoading)
-          const Text('Getting price from server…', style: TextStyle(color: AppColors.fgMuted, fontSize: 12.5))
-        else if (p != null && p.found)
-          Row(children: [
-            Expanded(
-              child: Text(
-                '${money(p.price)} / ${p.unit?.code ?? 'unit'}${p.pricesIncludeTax ? ' (incl. tax)' : ''}',
-                style: const TextStyle(color: AppColors.fgMuted, fontSize: 12.5),
+          if (line.discount.isLoading) const Text('Checking discount limit…', style: TextStyle(color: AppColors.fgMuted, fontSize: 12.5)),
+          if (line.discount.value != null && line.hasDiscount)
+            Text(
+              'Discount ${money(line.discount.value!.discountAmount)}'
+              '${line.discount.value!.limitsConfigured ? (line.discount.value!.withinLimits ? ' · within limit' : ' · over limit') : ' · no limit configured'}',
+              style: TextStyle(
+                fontSize: 12.5,
+                color: line.discount.value!.withinLimits || !line.discount.value!.limitsConfigured ? AppColors.success : AppColors.danger,
               ),
             ),
-            if (line.netPreview != null)
-              Text(moneyDec(line.netPreview!), style: const TextStyle(fontWeight: FontWeight.w700)),
-          ]),
-        if (line.discount.isLoading)
-          const Text('Checking discount limit…', style: TextStyle(color: AppColors.fgMuted, fontSize: 12.5)),
-        if (line.discount.value != null && line.hasDiscount)
-          Text(
-            'Discount ${money(line.discount.value!.discountAmount)}'
-            '${line.discount.value!.limitsConfigured ? (line.discount.value!.withinLimits ? ' · within limit' : ' · over limit') : ' · no limit configured'}',
-            style: TextStyle(
-                fontSize: 12.5,
-                color: line.discount.value!.withinLimits || !line.discount.value!.limitsConfigured ? AppColors.success : AppColors.danger),
-          ),
-        if (line.tax.value != null)
-          Text(
-            'Tax preview: ${line.tax.value!.components.map((c) => '${c.label} ${quantity(c.rate)}% ${money(c.amount, withCurrency: false)}').join(', ')}',
-            style: const TextStyle(fontSize: 12.5, color: AppColors.fgMuted),
-          ),
-        for (final w in line.warnings)
-          Padding(padding: const EdgeInsets.only(top: 6), child: Notice(tone: NoticeTone.warning, message: w)),
-        for (final e in line.problems.where((e) => !e.startsWith('Enter a quantity') || line.quantityText.isNotEmpty))
-          Padding(padding: const EdgeInsets.only(top: 6), child: Notice(tone: NoticeTone.danger, message: e)),
-      ]),
+          if (line.tax.value != null)
+            Text(
+              'Tax preview: ${line.tax.value!.components.map((c) => '${c.label} ${quantity(c.rate)}% ${money(c.amount, withCurrency: false)}').join(', ')}',
+              style: const TextStyle(fontSize: 12.5, color: AppColors.fgMuted),
+            ),
+          for (final w in line.warnings)
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Notice(tone: NoticeTone.warning, message: w),
+            ),
+          for (final e in line.problems.where((e) => !e.startsWith('Enter a quantity') || line.quantityText.isNotEmpty))
+            Padding(
+              padding: const EdgeInsets.only(top: 6),
+              child: Notice(tone: NoticeTone.danger, message: e),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -343,19 +375,22 @@ class _Totals extends StatelessWidget {
     final tax = draft.taxPreview;
     return SectionCard(
       title: 'Summary (preview)',
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        InfoRow('Subtotal', draft.grossPreview == null ? '—' : moneyDec(draft.grossPreview!)),
-        InfoRow('Discounts', draft.discountPreview == null ? '—' : moneyDec(draft.discountPreview!)),
-        InfoRow('Net', draft.netPreview == null ? '—' : moneyDec(draft.netPreview!), emphasize: true),
-        if (canPreviewTax && tax != null) InfoRow('Tax (server preview)', moneyDec(tax)),
-        const SizedBox(height: 8),
-        Notice(
-          message: canPreviewTax
-              ? 'Tax figures are previews from the ERP tax service. The final total, tax breakdown and invoice number are issued by the server when the invoice is posted.'
-              : 'Tax is calculated by the server when the invoice is posted. The final total, tax breakdown and invoice number are shown after submission.'
-                  '${draft.pricesIncludeTax ? ' Prices on this invoice include tax.' : ''}',
-        ),
-      ]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InfoRow('Subtotal', draft.grossPreview == null ? '—' : moneyDec(draft.grossPreview!)),
+          InfoRow('Discounts', draft.discountPreview == null ? '—' : moneyDec(draft.discountPreview!)),
+          InfoRow('Net', draft.netPreview == null ? '—' : moneyDec(draft.netPreview!), emphasize: true),
+          if (canPreviewTax && tax != null) InfoRow('Tax (server preview)', moneyDec(tax)),
+          const SizedBox(height: 8),
+          Notice(
+            message: canPreviewTax
+                ? 'Tax figures are previews from the ERP tax service. The final total, tax breakdown and invoice number are issued by the server when the invoice is posted.'
+                : 'Tax is calculated by the server when the invoice is posted. The final total, tax breakdown and invoice number are shown after submission.'
+                      '${draft.pricesIncludeTax ? ' Prices on this invoice include tax.' : ''}',
+          ),
+        ],
+      ),
     );
   }
 }
@@ -374,21 +409,33 @@ class _SubmitBar extends StatelessWidget {
     return SafeArea(
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-        decoration: const BoxDecoration(color: AppColors.surface, border: Border(top: BorderSide(color: AppColors.border))),
-        child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          if (problems.isNotEmpty && draft.lines.isNotEmpty)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(problems.first, maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(color: AppColors.danger, fontSize: 12.5)),
+        decoration: const BoxDecoration(
+          color: AppColors.surface,
+          border: Border(top: BorderSide(color: AppColors.border)),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (problems.isNotEmpty && draft.lines.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Text(
+                  problems.first,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(color: AppColors.danger, fontSize: 12.5),
+                ),
+              ),
+            FilledButton.icon(
+              onPressed: enabled ? onReview : null,
+              icon: draft.submitting
+                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  : const Icon(Icons.fact_check_outlined),
+              label: Text(draft.submitting ? 'Submitting…' : 'Review invoice'),
             ),
-          FilledButton.icon(
-            onPressed: enabled ? onReview : null,
-            icon: draft.submitting
-                ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-                : const Icon(Icons.fact_check_outlined),
-            label: Text(draft.submitting ? 'Submitting…' : 'Review invoice'),
-          ),
-        ]),
+          ],
+        ),
       ),
     );
   }
@@ -401,40 +448,50 @@ class _ReviewSheet extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
-          child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            Text('Review invoice', style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 12),
-            InfoRow('Customer', draft.customer?.name),
-            InfoRow('Warehouse', draft.warehouse?.name),
-            InfoRow('Payment type', titleCase(draft.saleType.name)),
-            InfoRow('Items', '${draft.lines.length}'),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 220),
-              child: ListView(shrinkWrap: true, children: [
+    child: Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Review invoice', style: Theme.of(context).textTheme.titleLarge),
+          const SizedBox(height: 12),
+          InfoRow('Customer', draft.customer?.name),
+          InfoRow('Warehouse', draft.warehouse?.name),
+          InfoRow('Payment type', titleCase(draft.saleType.name)),
+          InfoRow('Items', '${draft.lines.length}'),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 220),
+            child: ListView(
+              shrinkWrap: true,
+              children: [
                 for (final l in draft.lines)
                   Padding(
                     padding: const EdgeInsets.symmetric(vertical: 4),
-                    child: Row(children: [
-                      Expanded(child: Text('${l.product.name}  ×${quantity(l.quantity?.toFixed(4))}', overflow: TextOverflow.ellipsis)),
-                      Text(l.netPreview == null ? '—' : moneyDec(l.netPreview!, withCurrency: false)),
-                    ]),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text('${l.product.name}  ×${quantity(l.quantity?.toFixed(4))}', overflow: TextOverflow.ellipsis)),
+                        Text(l.netPreview == null ? '—' : moneyDec(l.netPreview!, withCurrency: false)),
+                      ],
+                    ),
                   ),
-              ]),
+              ],
             ),
-            const Divider(),
-            InfoRow('Net before tax (preview)', draft.netPreview == null ? '—' : moneyDec(draft.netPreview!), emphasize: true),
-            const SizedBox(height: 8),
-            const Notice(
-              message: 'Submitting posts the invoice in the ERP. The server checks stock, prices, discount limits, credit and tax, '
-                  'and issues the invoice number. If the connection drops, the invoice stays on this phone and is re-sent safely.',
-            ),
-            const SizedBox(height: 14),
-            FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Submit invoice')),
-            const SizedBox(height: 6),
-            TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Back to edit')),
-          ]),
-        ),
-      );
+          ),
+          const Divider(),
+          InfoRow('Net before tax (preview)', draft.netPreview == null ? '—' : moneyDec(draft.netPreview!), emphasize: true),
+          const SizedBox(height: 8),
+          const Notice(
+            message:
+                'Submitting posts the invoice in the ERP. The server checks stock, prices, discount limits, credit and tax, '
+                'and issues the invoice number. If the connection drops, the invoice stays on this phone and is re-sent safely.',
+          ),
+          const SizedBox(height: 14),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Submit invoice')),
+          const SizedBox(height: 6),
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Back to edit')),
+        ],
+      ),
+    ),
+  );
 }

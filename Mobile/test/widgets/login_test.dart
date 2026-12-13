@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wellawaya_erp_mobile/core/theme/app_theme.dart';
-import 'package:wellawaya_erp_mobile/features/authentication/application/session_controller.dart';
-import 'package:wellawaya_erp_mobile/features/authentication/presentation/login_screen.dart';
+import 'package:rasamuthu_erp_mobile/core/theme/app_theme.dart';
+import 'package:rasamuthu_erp_mobile/features/authentication/application/session_controller.dart';
+import 'package:rasamuthu_erp_mobile/features/authentication/presentation/login_screen.dart';
 
 import '../support/fake_api.dart';
 

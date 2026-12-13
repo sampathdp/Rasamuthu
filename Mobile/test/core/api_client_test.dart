@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wellawaya_erp_mobile/core/api/api_client.dart';
-import 'package:wellawaya_erp_mobile/core/errors/api_exception.dart';
+import 'package:rasamuthu_erp_mobile/core/api/api_client.dart';
+import 'package:rasamuthu_erp_mobile/core/errors/api_exception.dart';
 
 import '../support/fake_api.dart';
 

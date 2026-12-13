@@ -1,5 +1,6 @@
 import {
   ArrowLeftRight,
+  Banknote,
   Smartphone,
   CalendarDays,
   MapPinned,
@@ -14,6 +15,7 @@ import {
   ClipboardList,
   FileText,
   History,
+  Landmark,
   LayoutDashboard,
   Package,
   Receipt,
@@ -91,6 +93,8 @@ export const NAV: NavSection[] = [
   {
     title: "Finance",
     items: [
+      { href: "/finance/receipts", label: "Customer Receipts", icon: Banknote, permission: "collections.receipts.view" },
+      { href: "/finance/cash-bank-accounts", label: "Cash & Bank Accounts", icon: Landmark, permission: "accounting.accounts.view" },
       { href: "/finance/outstanding", label: "Customer Outstanding", icon: Wallet, permission: "reports.receivables.view" },
       { href: "/finance/overview", label: "Financial Overview", icon: ChartColumn, permission: "reports.sales.view" },
     ],

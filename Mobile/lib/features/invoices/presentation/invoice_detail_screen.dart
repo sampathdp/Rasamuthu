@@ -8,6 +8,7 @@ import '../../../core/widgets/common.dart';
 import '../../../core/widgets/state_views.dart';
 import '../data/invoice_models.dart';
 import '../data/invoice_repository.dart';
+import '../printing/print_receipt_action.dart';
 
 /// Server invoice shown as a clean document preview. Every figure is the server's.
 class InvoiceDetailScreen extends ConsumerWidget {
@@ -22,7 +23,12 @@ class InvoiceDetailScreen extends ConsumerWidget {
       appBar: AppBar(
         title: const Text('Invoice'),
         actions: [
-          if (invoice.valueOrNull != null)
+          if (invoice.valueOrNull != null) ...[
+            IconButton(
+              tooltip: 'Print receipt',
+              icon: const Icon(Icons.print_rounded),
+              onPressed: () => printInvoiceReceipt(context, ref, invoice.value!),
+            ),
             IconButton(
               tooltip: 'Copy as text',
               icon: const Icon(Icons.copy_all_rounded),
@@ -33,6 +39,11 @@ class InvoiceDetailScreen extends ConsumerWidget {
                 }
               },
             ),
+            PopupMenuButton<String>(
+              onSelected: (_) => printInvoiceReceipt(context, ref, invoice.value!, choosePrinter: true),
+              itemBuilder: (_) => const [PopupMenuItem(value: 'printer', child: Text('Print on another printer'))],
+            ),
+          ],
         ],
       ),
       body: invoice.when(
@@ -40,7 +51,10 @@ class InvoiceDetailScreen extends ConsumerWidget {
         error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(invoiceProvider(invoiceId))),
         data: (inv) => RefreshIndicator(
           onRefresh: () async => ref.invalidate(invoiceProvider(invoiceId)),
-          child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [InvoiceDocument(invoice: inv)]),
+          child: ListView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+            children: [InvoiceDocument(invoice: inv)],
+          ),
         ),
       ),
     );
@@ -59,56 +73,64 @@ class InvoiceDocument extends StatelessWidget {
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(18),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Expanded(
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                Text('SALES INVOICE', style: t.labelSmall?.copyWith(color: AppColors.fgMuted, letterSpacing: 1.2)),
-                const SizedBox(height: 4),
-                Text(inv.invoiceNumber, style: t.titleLarge),
-              ]),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('SALES INVOICE', style: t.labelSmall?.copyWith(color: AppColors.fgMuted, letterSpacing: 1.2)),
+                      const SizedBox(height: 4),
+                      Text(inv.invoiceNumber, style: t.titleLarge),
+                    ],
+                  ),
+                ),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [StatusChip(inv.status), const SizedBox(height: 6), if (inv.status == 'posted') StatusChip(inv.paymentStatus)],
+                ),
+              ],
             ),
-            Column(crossAxisAlignment: CrossAxisAlignment.end, children: [
-              StatusChip(inv.status),
-              const SizedBox(height: 6),
-              if (inv.status == 'posted') StatusChip(inv.paymentStatus),
-            ]),
-          ]),
-          const SizedBox(height: 14),
-          const Divider(),
-          const SizedBox(height: 8),
-          InfoRow('Customer', inv.customer?.label),
-          InfoRow('Invoice date', businessDate(inv.invoiceDate)),
-          InfoRow('Due date', businessDate(inv.dueDate)),
-          InfoRow('Payment type', titleCase(inv.saleType)),
-          InfoRow('Warehouse', inv.warehouse?.label),
-          if (inv.salesRepresentative != null) InfoRow('Representative', inv.salesRepresentative!.label),
-          if (inv.postedAt != null) InfoRow('Posted', timestamp(inv.postedAt)),
-          const SizedBox(height: 10),
-          const Divider(),
-          const SizedBox(height: 8),
-          for (final l in inv.items) _LineView(line: l),
-          const Divider(),
-          const SizedBox(height: 8),
-          InfoRow('Gross', money(inv.grossTotal)),
-          InfoRow('Discounts', money(inv.discountTotal)),
-          InfoRow('Net', money(inv.netTotal)),
-          InfoRow('Tax', money(inv.taxTotal)),
-          InfoRow('Total', money(inv.grandTotal), emphasize: true),
-          if (inv.pricesIncludeTax)
-            const Padding(
-              padding: EdgeInsets.only(top: 2),
-              child: Text('Prices include tax.', style: TextStyle(color: AppColors.fgSubtle, fontSize: 12)),
-            ),
-          const SizedBox(height: 8),
-          InfoRow('Paid', money(inv.amountPaid)),
-          if (Dec0.nonZero(inv.amountCredited)) InfoRow('Credited', money(inv.amountCredited)),
-          InfoRow('Balance due', money(inv.balanceDue), valueColor: Dec0.nonZero(inv.balanceDue) ? AppColors.danger : AppColors.success),
-          if (inv.notes != null && inv.notes!.isNotEmpty) ...[
+            const SizedBox(height: 14),
+            const Divider(),
             const SizedBox(height: 8),
-            Text('Notes: ${inv.notes}', style: const TextStyle(color: AppColors.fgMuted)),
+            InfoRow('Customer', inv.customer?.label),
+            InfoRow('Invoice date', businessDate(inv.invoiceDate)),
+            InfoRow('Due date', businessDate(inv.dueDate)),
+            InfoRow('Payment type', titleCase(inv.saleType)),
+            InfoRow('Warehouse', inv.warehouse?.label),
+            if (inv.salesRepresentative != null) InfoRow('Representative', inv.salesRepresentative!.label),
+            if (inv.postedAt != null) InfoRow('Posted', timestamp(inv.postedAt)),
+            const SizedBox(height: 10),
+            const Divider(),
+            const SizedBox(height: 8),
+            for (final l in inv.items) _LineView(line: l),
+            const Divider(),
+            const SizedBox(height: 8),
+            InfoRow('Gross', money(inv.grossTotal)),
+            InfoRow('Discounts', money(inv.discountTotal)),
+            InfoRow('Net', money(inv.netTotal)),
+            InfoRow('Tax', money(inv.taxTotal)),
+            InfoRow('Total', money(inv.grandTotal), emphasize: true),
+            if (inv.pricesIncludeTax)
+              const Padding(
+                padding: EdgeInsets.only(top: 2),
+                child: Text('Prices include tax.', style: TextStyle(color: AppColors.fgSubtle, fontSize: 12)),
+              ),
+            const SizedBox(height: 8),
+            InfoRow('Paid', money(inv.amountPaid)),
+            if (Dec0.nonZero(inv.amountCredited)) InfoRow('Credited', money(inv.amountCredited)),
+            InfoRow('Balance due', money(inv.balanceDue), valueColor: Dec0.nonZero(inv.balanceDue) ? AppColors.danger : AppColors.success),
+            if (inv.notes != null && inv.notes!.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Text('Notes: ${inv.notes}', style: const TextStyle(color: AppColors.fgMuted)),
+            ],
           ],
-        ]),
+        ),
       ),
     );
   }
@@ -125,21 +147,27 @@ class _LineView extends StatelessWidget {
     final taxText = l.taxes.map((t) => '${quantity(t.rate)}% ${money(t.taxAmount, withCurrency: false)}').join(', ');
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        Row(children: [
-          Expanded(child: Text(l.productName ?? l.productCode ?? 'Item', style: const TextStyle(fontWeight: FontWeight.w600))),
-          Text(money(l.lineTotal, withCurrency: false), style: const TextStyle(fontWeight: FontWeight.w600)),
-        ]),
-        const SizedBox(height: 2),
-        Text(
-          '${l.productCode ?? ''} · ${quantity(l.quantity)} × ${money(l.unitPrice, withCurrency: false)}'
-          '${Dec0.nonZero(l.discountAmount) ? ' · disc ${money(l.discountAmount, withCurrency: false)}' : ''}'
-          '${l.isFreeIssue ? ' · free issue' : ''}',
-          style: const TextStyle(color: AppColors.fgMuted, fontSize: 12.5),
-        ),
-        if (taxText.isNotEmpty)
-          Text('Tax: $taxText', style: const TextStyle(color: AppColors.fgSubtle, fontSize: 12)),
-      ]),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(l.productName ?? l.productCode ?? 'Item', style: const TextStyle(fontWeight: FontWeight.w600)),
+              ),
+              Text(money(l.lineTotal, withCurrency: false), style: const TextStyle(fontWeight: FontWeight.w600)),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            '${l.productCode ?? ''} · ${quantity(l.quantity)} × ${money(l.unitPrice, withCurrency: false)}'
+            '${Dec0.nonZero(l.discountAmount) ? ' · disc ${money(l.discountAmount, withCurrency: false)}' : ''}'
+            '${l.isFreeIssue ? ' · free issue' : ''}',
+            style: const TextStyle(color: AppColors.fgMuted, fontSize: 12.5),
+          ),
+          if (taxText.isNotEmpty) Text('Tax: $taxText', style: const TextStyle(color: AppColors.fgSubtle, fontSize: 12)),
+        ],
+      ),
     );
   }
 }

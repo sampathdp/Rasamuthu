@@ -2,7 +2,7 @@
 
 /*
 |--------------------------------------------------------------------------
-| Wellawaya ERP configuration
+| Rasamuthu ERP configuration
 |--------------------------------------------------------------------------
 | Business-level settings that are environment-independent defaults.
 | Tax rates are NOT configured here: they live in the tax_rates table with

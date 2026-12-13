@@ -1,4 +1,4 @@
-# Wellawaya Integrated ERP: Documentation
+# Rasamuthu Integrated ERP: Documentation
 
 Backend, database and API foundation for a Sri Lankan manufacturing and distribution company, built by CodePlay Studios.
 

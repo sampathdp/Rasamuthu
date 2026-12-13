@@ -79,7 +79,7 @@ function shutdown(code) {
 process.on("SIGINT", () => shutdown(0));
 process.on("SIGTERM", () => shutdown(0));
 
-/** "erp" when the Wellawaya API answers, "other" when a different app does, "none" when nothing does. */
+/** "erp" when the Rasamuthu API answers, "other" when a different app does, "none" when nothing does. */
 async function probeApi() {
   try {
     const res = await fetch(new URL("/api/v1/auth/me", api), { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(1500) });

@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Ban, Info, Printer, RotateCcw, Send } from "lucide-react";
+import { ArrowLeft, Ban, Info, Printer, Receipt, RotateCcw, Send } from "lucide-react";
 import { useState } from "react";
 import { CancelDialog } from "@/components/erp/cancel-dialog";
 import { DocumentSheet, TotalsTable } from "@/components/erp/document";
@@ -12,10 +12,11 @@ import { Notice } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { api, errorMessage } from "@/lib/api/client";
 import { invalidate } from "@/lib/api/query";
-import { PATHS, useCustomers, useIssuer, useWarehouses } from "@/lib/api/resources";
+import { PATHS, useBranches, useCompany, useCustomers, useIssuer, useWarehouses } from "@/lib/api/resources";
 import type { SalesInvoice } from "@/lib/api/types";
 import { amount, date, dateTime, label, money, num, qty } from "@/lib/format";
 import { useSession } from "@/lib/session";
+import { printReceipt, receiptHtml } from "./invoice-receipt";
 
 export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; onBack: () => void }) {
   const toast = useToast();
@@ -23,6 +24,8 @@ export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; on
   const issuer = useIssuer();
   const customers = useCustomers();
   const warehouses = useWarehouses();
+  const company = useCompany();
+  const branches = useBranches();
   const [confirm, setConfirm] = useState<null | "post" | "cancel" | "reverse">(null);
   const [busy, setBusy] = useState(false);
 
@@ -73,8 +76,14 @@ export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; on
                 Reverse
               </Button>
             )}
+            <Button
+              icon={Receipt}
+              onClick={() => printReceipt(receiptHtml(invoice, company.data, branches.data?.find((b) => b.is_head_office) ?? branches.data?.[0]))}
+            >
+              Print 80mm
+            </Button>
             <Button icon={Printer} onClick={() => window.print()}>
-              Print
+              Print A4
             </Button>
             {draft && can("sales.invoices.post") && (
               <Button variant="primary" icon={Send} loading={busy && confirm === "post"} onClick={() => setConfirm("post")}>

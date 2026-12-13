@@ -4,21 +4,22 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/routing/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'features/authentication/application/session_controller.dart';
+import 'features/collections/data/collection_repository.dart';
 import 'features/invoices/data/invoice_outbox.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
-  runApp(const ProviderScope(child: WellawayaApp()));
+  runApp(const ProviderScope(child: RasamuthuApp()));
 }
 
-class WellawayaApp extends ConsumerStatefulWidget {
-  const WellawayaApp({super.key});
+class RasamuthuApp extends ConsumerStatefulWidget {
+  const RasamuthuApp({super.key});
 
   @override
-  ConsumerState<WellawayaApp> createState() => _WellawayaAppState();
+  ConsumerState<RasamuthuApp> createState() => _RasamuthuAppState();
 }
 
-class _WellawayaAppState extends ConsumerState<WellawayaApp> with WidgetsBindingObserver {
+class _RasamuthuAppState extends ConsumerState<RasamuthuApp> with WidgetsBindingObserver {
   @override
   void initState() {
     super.initState();
@@ -40,6 +41,7 @@ class _WellawayaAppState extends ConsumerState<WellawayaApp> with WidgetsBinding
         ref.read(sessionProvider.notifier).refreshDevice();
         // Re-send invoices the server has not confirmed (same id, same payload).
         ref.read(invoiceOutboxProvider).retryPending().then((_) => ref.invalidate(unconfirmedInvoicesProvider)).ignore();
+        ref.read(receiptOutboxProvider).retryPending().then((_) => ref.invalidate(unconfirmedReceiptsProvider)).ignore();
       }
     }
   }
@@ -48,7 +50,7 @@ class _WellawayaAppState extends ConsumerState<WellawayaApp> with WidgetsBinding
   Widget build(BuildContext context) {
     final router = ref.watch(routerProvider);
     return MaterialApp.router(
-      title: 'Wellawaya ERP',
+      title: 'Rasamuthu ERP',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       routerConfig: router,

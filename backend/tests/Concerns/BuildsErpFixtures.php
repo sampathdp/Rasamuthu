@@ -39,6 +39,13 @@ trait BuildsErpFixtures
         ]);
         $this->branch = Branch::factory()->create(['company_id' => $this->company->id, 'code' => 'HO', 'is_head_office' => true]);
 
+        // Every branch needs a cash account: posting a cash sale records its receipt there (BD-09).
+        DB::table('cash_bank_accounts')->insert([
+            'ulid' => (string) Str::ulid(), 'code' => 'CB1010', 'name' => 'Cash 1010', 'account_kind' => 'cash',
+            'branch_id' => $this->branch->id, 'currency_code' => 'LKR', 'gl_account_id' => $this->accountId('1010'),
+            'is_active' => true, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+
         app(AccountingPeriodService::class)->createFinancialYear('FY'.substr($financialYearStart, 0, 4), $financialYearStart);
 
         DB::table('price_lists')->insert([

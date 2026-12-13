@@ -5,12 +5,12 @@ import 'dart:typed_data';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
-import 'package:wellawaya_erp_mobile/core/api/api_client.dart';
-import 'package:wellawaya_erp_mobile/core/auth/secure_store.dart';
-import 'package:wellawaya_erp_mobile/core/device/device_identity.dart';
-import 'package:wellawaya_erp_mobile/core/providers.dart';
-import 'package:wellawaya_erp_mobile/core/storage/local_db.dart';
-import 'package:wellawaya_erp_mobile/features/authentication/application/session_controller.dart';
+import 'package:rasamuthu_erp_mobile/core/api/api_client.dart';
+import 'package:rasamuthu_erp_mobile/core/auth/secure_store.dart';
+import 'package:rasamuthu_erp_mobile/core/device/device_identity.dart';
+import 'package:rasamuthu_erp_mobile/core/providers.dart';
+import 'package:rasamuthu_erp_mobile/core/storage/local_db.dart';
+import 'package:rasamuthu_erp_mobile/features/authentication/application/session_controller.dart';
 
 /// A recorded request.
 class Recorded {
@@ -86,7 +86,7 @@ int _dbCounter = 0;
 ProviderContainer makeContainer(FakeApi api, {MemorySecureStore? store, List<Override> overrides = const []}) {
   sqfliteFfiInit();
   final secure = store ?? MemorySecureStore();
-  final dbPath = '${Directory.systemTemp.path}/wellawaya_test_${DateTime.now().microsecondsSinceEpoch}_${_dbCounter++}.db';
+  final dbPath = '${Directory.systemTemp.path}/rasamuthu_test_${DateTime.now().microsecondsSinceEpoch}_${_dbCounter++}.db';
   final container = ProviderContainer(overrides: [
     secureStoreProvider.overrideWithValue(secure),
     deviceIdentityProvider.overrideWithValue(FixedDeviceIdentity(testDevice)),

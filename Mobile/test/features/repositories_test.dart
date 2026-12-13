@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wellawaya_erp_mobile/core/errors/api_exception.dart';
-import 'package:wellawaya_erp_mobile/features/customers/data/customer_repository.dart';
-import 'package:wellawaya_erp_mobile/features/invoices/data/invoice_models.dart';
-import 'package:wellawaya_erp_mobile/features/invoices/data/invoice_repository.dart';
-import 'package:wellawaya_erp_mobile/features/products/data/product_repository.dart';
+import 'package:rasamuthu_erp_mobile/core/errors/api_exception.dart';
+import 'package:rasamuthu_erp_mobile/features/customers/data/customer_repository.dart';
+import 'package:rasamuthu_erp_mobile/features/invoices/data/invoice_models.dart';
+import 'package:rasamuthu_erp_mobile/features/invoices/data/invoice_repository.dart';
+import 'package:rasamuthu_erp_mobile/features/products/data/product_repository.dart';
 
 import '../support/fake_api.dart';
 

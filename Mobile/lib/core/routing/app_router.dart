@@ -7,6 +7,7 @@ import '../../features/authentication/presentation/change_password_screen.dart';
 import '../../features/authentication/presentation/device_gate_screen.dart';
 import '../../features/authentication/presentation/login_screen.dart';
 import '../../features/collections/presentation/collections_screen.dart';
+import '../../features/collections/presentation/receipt_create_screen.dart';
 import '../../features/customers/data/customer_models.dart';
 import '../../features/customers/presentation/customer_detail_screen.dart';
 import '../../features/customers/presentation/customer_list_screen.dart';
@@ -81,6 +82,7 @@ final routerProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(path: '/invoices/:id', builder: (_, s) => InvoiceDetailScreen(invoiceId: s.pathParameters['id']!)),
       GoRoute(path: '/collections', builder: (_, _) => const CollectionsScreen()),
+      GoRoute(path: '/collections/new', builder: (_, s) => ReceiptCreateScreen(initialCustomer: s.extra is Customer ? s.extra as Customer : null)),
       GoRoute(path: '/pick/customer', builder: (_, _) => const CustomerListScreen(pickMode: true)),
       GoRoute(path: '/pick/product', builder: (_, _) => const ProductListScreen(pickMode: true)),
     ],

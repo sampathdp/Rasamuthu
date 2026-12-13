@@ -20,7 +20,7 @@ class DeviceFacts {
   final String osVersion;
   final String appVersion;
 
-  String get deviceName => '$model (Wellawaya Mobile)';
+  String get deviceName => '$model (Rasamuthu Mobile)';
 }
 
 abstract class DeviceIdentity {

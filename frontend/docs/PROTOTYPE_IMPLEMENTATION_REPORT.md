@@ -1,15 +1,15 @@
-# Prototype Implementation Report — Wellawaya Integrated ERP
+# Prototype Implementation Report — Rasamuthu Integrated ERP
 
 **Prepared by:** CodePlay Studios
 **Date:** 11 December 2026
-**Location:** `G:\React\Wellawaya-ERP-Prototype` (a sibling of the reference project, not inside it)
+**Location:** `G:\React\Rasamuthu-ERP-Prototype` (a sibling of the reference project, not inside it)
 **Status:** Historical. This report describes the first, browser-only prototype. The app now runs against the Laravel API; see [section 8](#8-update-connected-to-the-laravel-backend) and the [README](../README.md).
 
 ---
 
 ## 1. Summary
 
-The prototype is a working, browser-only version of the Wellawaya ERP screens that matter most for the first client review: the dashboard, customer and product master data, goods received notes (GRNs) and sales invoices, with inventory, finance and settings views supporting them. All workflows run on fictional sample data kept in the browser. Creating, editing, posting and resetting records works end to end, and stock levels, outstanding balances and dashboard figures update consistently.
+The prototype is a working, browser-only version of the Rasamuthu ERP screens that matter most for the first client review: the dashboard, customer and product master data, goods received notes (GRNs) and sales invoices, with inventory, finance and settings views supporting them. All workflows run on fictional sample data kept in the browser. Creating, editing, posting and resetting records works end to end, and stock levels, outstanding balances and dashboard figures update consistently.
 
 The visual language follows the ABSL-Financial reference project (navy sidebar, blue accent, uppercase eyebrow labels, pill status badges, tabular figures) and fixes the weaknesses recorded in [REFERENCE_DESIGN_ANALYSIS.md](REFERENCE_DESIGN_ANALYSIS.md).
 
@@ -83,7 +83,7 @@ Responsive behaviour: the sidebar collapses to icons on desktop (remembered), be
 - **Sri Lankan context.** LKR currency, dd/mm/yyyy dates, local towns and 10-digit phone numbers. All names are fictional and all email addresses use `example.com`.
 - **Synthetic tax.** Demo Tax A 10%, Demo Tax B 5% and Exempt 0%. Every screen and printed document that shows tax carries the note "Tax figures use synthetic demonstration rates. They are not Sri Lankan VAT or SSCL rates." Printed invoices also state they are not valid tax invoices.
 - **Price tiers.** Retail list price (max discount 5%), Wholesale −5% (10%), Distributor −8% (12%), Institutional −3% (7%). Also demonstration values.
-- **Persistence.** Saved to `localStorage` under `wellawaya-erp-demo:v1`, kept across refreshes and synchronised between open tabs. Corrupt or outdated data is replaced with fresh sample data and the user is told.
+- **Persistence.** Saved to `localStorage` under `rasamuthu-erp-demo:v1`, kept across refreshes and synchronised between open tabs. Corrupt or outdated data is replaced with fresh sample data and the user is told.
 - **Consistent posting.** Posting a GRN or invoice updates stock per warehouse, writes stock movements with running balances, updates outstanding balances, the dashboard and the activity feed. Drafts change nothing until posted. Posted documents cannot be edited or deleted.
 - **Reset.** "Reset demo data" in the user menu and on the Business Information page, with a confirmation dialog.
 - **No sensitive data.** No passwords, real customer information or real financial data are stored.

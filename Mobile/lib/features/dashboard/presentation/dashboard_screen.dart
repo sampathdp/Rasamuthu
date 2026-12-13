@@ -9,6 +9,7 @@ import '../../../core/widgets/common.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../authentication/application/session_controller.dart';
 import '../../authentication/data/auth_models.dart';
+import '../../collections/data/collection_repository.dart';
 import '../../invoices/data/invoice_outbox.dart';
 import '../../invoices/presentation/invoice_list_screen.dart';
 import '../../location/application/tracking_controller.dart';
@@ -29,6 +30,8 @@ class DashboardScreen extends ConsumerWidget {
             ref.invalidate(todaySalesProvider);
             ref.invalidate(assignedCustomerCountProvider);
             ref.invalidate(outstandingProvider);
+            ref.invalidate(todayCollectionsProvider);
+            ref.invalidate(unconfirmedReceiptsProvider);
             ref.invalidate(unconfirmedInvoicesProvider);
             await ref.read(sessionProvider.notifier).refreshDevice();
           },
@@ -494,6 +497,7 @@ class _StatsRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final customers = ref.watch(assignedCustomerCountProvider);
+    final collections = ref.watch(todayCollectionsProvider);
     return Row(
       children: [
         Expanded(
@@ -507,13 +511,14 @@ class _StatsRow extends ConsumerWidget {
           ),
         ),
         const SizedBox(width: 10),
-        const Expanded(
+        Expanded(
           child: _StatTile(
             icon: Icons.payments_rounded,
-            color: AppColors.fgSubtle,
+            color: AppColors.success,
             label: "Today's collections",
-            value: AsyncValue.data('—'),
-            caption: 'Not available from the ERP yet',
+            value: collections.whenData((t) => moneyDec(t.total)),
+            caption: collections.valueOrNull == null ? 'Posted receipts' : '${collections.value!.count} posted receipt${collections.value!.count == 1 ? '' : 's'}',
+            onTap: () => context.push('/collections'),
           ),
         ),
       ],

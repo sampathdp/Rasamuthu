@@ -48,6 +48,14 @@ class CustomerDetailScreen extends ConsumerWidget {
               _Header(customer: c),
               const SizedBox(height: 12),
               _BalanceCard(customerId: c.id),
+              if (session.can(Perm.receiptsCreate)) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () => context.push('/collections/new', extra: c),
+                  icon: const Icon(Icons.payments_outlined),
+                  label: const Text('Record collection'),
+                ),
+              ],
               const SizedBox(height: 12),
               _CreditCard(customer: c),
               const SizedBox(height: 12),

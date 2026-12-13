@@ -57,7 +57,7 @@ class _SplashScreenState extends ConsumerState<SplashScreen> with SingleTickerPr
                   child: SlideTransition(
                     position: Tween(begin: const Offset(0, 0.4), end: Offset.zero).animate(_text),
                     child: const Column(children: [
-                      Text('Wellawaya ERP',
+                      Text('Rasamuthu ERP',
                           style: TextStyle(color: Colors.white, fontSize: 30, fontWeight: FontWeight.w800, letterSpacing: -0.6)),
                       SizedBox(height: 6),
                       Text('SALES REPRESENTATIVE',

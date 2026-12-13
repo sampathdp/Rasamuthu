@@ -11,8 +11,7 @@ import '../data/invoice_outbox.dart';
 import '../data/invoice_repository.dart';
 import 'invoice_detail_screen.dart';
 
-final _outboxEntryProvider = FutureProvider.autoDispose.family<OutboxEntry?, String>(
-    (ref, id) => ref.watch(invoiceOutboxProvider).find(id));
+final _outboxEntryProvider = FutureProvider.autoDispose.family<OutboxEntry?, String>((ref, id) => ref.watch(invoiceOutboxProvider).find(id));
 
 /// Result of a submission, and the place to retry an unconfirmed invoice.
 class InvoiceSubmissionScreen extends ConsumerStatefulWidget {
@@ -56,8 +55,10 @@ class _InvoiceSubmissionScreenState extends ConsumerState<InvoiceSubmissionScree
           if (e == null) {
             return const EmptyView(title: 'Not found', message: 'This submission is no longer stored on the device.');
           }
-          return ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: switch (e.status) {
-            OutboxStatus.synced => [
+          return ListView(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+            children: switch (e.status) {
+              OutboxStatus.synced => [
                 Notice(
                   tone: NoticeTone.success,
                   title: 'Invoice ${e.serverReference ?? ''} posted',
@@ -71,11 +72,12 @@ class _InvoiceSubmissionScreenState extends ConsumerState<InvoiceSubmissionScree
                 else
                   const Notice(message: 'The server did not return the invoice id.'),
               ],
-            OutboxStatus.pending => [
+              OutboxStatus.pending => [
                 Notice(
                   tone: NoticeTone.warning,
                   title: 'Not confirmed yet',
-                  message: 'The invoice is saved on this phone but the server has not confirmed it'
+                  message:
+                      'The invoice is saved on this phone but the server has not confirmed it'
                       '${e.errorMessage != null ? ':\n${e.errorMessage}' : '.'}\n\n'
                       'Retrying is safe: it re-sends the same invoice, and the server will never create it twice.',
                 ),
@@ -90,7 +92,7 @@ class _InvoiceSubmissionScreenState extends ConsumerState<InvoiceSubmissionScree
                   label: Text(_busy ? 'Sending…' : 'Retry now'),
                 ),
               ],
-            OutboxStatus.rejected => [
+              OutboxStatus.rejected => [
                 Notice(
                   tone: NoticeTone.danger,
                   title: 'Rejected by the server',
@@ -99,12 +101,12 @@ class _InvoiceSubmissionScreenState extends ConsumerState<InvoiceSubmissionScree
                 const SizedBox(height: 12),
                 _Summary(entry: e),
                 const SizedBox(height: 16),
-                const Text('Nothing was posted. Correct the problem and create a new invoice.',
-                    style: TextStyle(color: AppColors.fgMuted)),
+                const Text('Nothing was posted. Correct the problem and create a new invoice.', style: TextStyle(color: AppColors.fgMuted)),
                 const SizedBox(height: 12),
                 OutlinedButton.icon(onPressed: _discard, icon: const Icon(Icons.delete_outline_rounded), label: const Text('Remove from this phone')),
               ],
-          });
+            },
+          );
         },
       ),
     );
@@ -118,18 +120,20 @@ class _Summary extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SectionCard(
-        title: 'Saved invoice',
-        child: Column(children: [
-          InfoRow('Customer', entry.customerName),
-          InfoRow('Warehouse', entry.summary['warehouse']?.toString()),
-          InfoRow('Payment type', titleCase(entry.summary['sale_type']?.toString())),
-          InfoRow('Lines', entry.summary['line_count']?.toString()),
-          InfoRow('Net (preview)', money(entry.summary['net_preview']?.toString())),
-          InfoRow('Saved', timestamp(entry.clientCreatedAt)),
-          InfoRow('Attempts', '${entry.attempts}'),
-          InfoRow('Reference', entry.clientTransactionId),
-        ]),
-      );
+    title: 'Saved invoice',
+    child: Column(
+      children: [
+        InfoRow('Customer', entry.customerName),
+        InfoRow('Warehouse', entry.summary['warehouse']?.toString()),
+        InfoRow('Payment type', titleCase(entry.summary['sale_type']?.toString())),
+        InfoRow('Lines', entry.summary['line_count']?.toString()),
+        InfoRow('Net (preview)', money(entry.summary['net_preview']?.toString())),
+        InfoRow('Saved', timestamp(entry.clientCreatedAt)),
+        InfoRow('Attempts', '${entry.attempts}'),
+        InfoRow('Reference', entry.clientTransactionId),
+      ],
+    ),
+  );
 }
 
 class _ServerInvoice extends ConsumerWidget {
@@ -160,9 +164,7 @@ class _ServerInvoiceByNumber extends ConsumerWidget {
     return inv.when(
       loading: () => const LoadingView(label: 'Loading invoice from server…'),
       error: (e, _) => ErrorView(error: e, onRetry: () => ref.invalidate(invoiceByNumberProvider(number))),
-      data: (i) => i == null
-          ? Notice(message: 'Invoice $number is posted. Open it from the invoice list.')
-          : InvoiceDocument(invoice: i),
+      data: (i) => i == null ? Notice(message: 'Invoice $number is posted. Open it from the invoice list.') : InvoiceDocument(invoice: i),
     );
   }
 }

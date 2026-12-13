@@ -1,11 +1,22 @@
 "use client";
 
-import { PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
+import { ChevronDown, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useState, useSyncExternalStore } from "react";
 import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/session";
 import { NAV, isActive } from "./nav";
+
+const DESKTOP_QUERY = "(min-width: 64rem)"; // Tailwind `lg`
+function subscribeDesktop(onChange: () => void) {
+  const query = window.matchMedia(DESKTOP_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+function getIsDesktop() {
+  return window.matchMedia(DESKTOP_QUERY).matches;
+}
 
 export function Sidebar({
   collapsed,
@@ -20,13 +31,43 @@ export function Sidebar({
 }) {
   const pathname = usePathname();
   const { can, user } = useSession();
-  const sections = NAV.map((section) => ({ ...section, items: section.items.filter((item) => !item.permission || can(item.permission)) })).filter(
-    (section) => section.items.length > 0,
+  const sections = NAV.map((section) => ({
+    ...section,
+    items: section.items.filter(
+      (item) => !item.permission || can(item.permission),
+    ),
+  })).filter((section) => section.items.length > 0);
+  const activeTitle =
+    sections.find((section) =>
+      section.items.some((item) => isActive(pathname, item.href)),
+    )?.title ?? null;
+
+  // Accordion: one section open at a time, defaulting to the one holding the current page.
+  // Re-sync when the route changes (state adjusted during render, not in an effect).
+  const [openTitle, setOpenTitle] = useState<string | null>(activeTitle);
+  const [syncedPath, setSyncedPath] = useState(pathname);
+  if (syncedPath !== pathname) {
+    setSyncedPath(pathname);
+    setOpenTitle(activeTitle);
+  }
+
+  // Icon-only rail applies on desktop only; mobile drawer always shows the full accordion.
+  const isDesktop = useSyncExternalStore(
+    subscribeDesktop,
+    getIsDesktop,
+    () => false,
   );
+  const collapsedDesktop = collapsed && isDesktop;
 
   return (
     <>
-      {mobileOpen && <div className="no-print fixed inset-0 z-40 bg-black/50 lg:hidden" onClick={onCloseMobile} aria-hidden />}
+      {mobileOpen && (
+        <div
+          className="no-print fixed inset-0 z-40 bg-black/50 lg:hidden"
+          onClick={onCloseMobile}
+          aria-hidden
+        />
+      )}
       <aside
         id="app-sidebar"
         className={cn(
@@ -37,11 +78,24 @@ export function Sidebar({
         )}
       >
         {/* Brand */}
-        <div className={cn("flex h-14 shrink-0 items-center gap-3 border-b border-sidebar-border px-4", collapsed && "lg:justify-center lg:px-0")}>
-          <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-sidebar-active font-display text-[15px] font-bold text-white">R</div>
-          <div className={cn("min-w-0 leading-tight", collapsed && "lg:hidden")}>
-            <div className="truncate font-display text-[14px] font-semibold">Rasamuthu Food</div>
-            <div className="truncate text-[11px] text-sidebar-muted">{user ? "ERP" : "Signing in…"}</div>
+        <div
+          className={cn(
+            "flex h-14 shrink-0 items-center gap-3 border-b border-sidebar-border px-4",
+            collapsed && "lg:justify-center lg:px-0",
+          )}
+        >
+          <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-sidebar-active font-display text-[15px] font-bold text-white">
+            R
+          </div>
+          <div
+            className={cn("min-w-0 leading-tight", collapsed && "lg:hidden")}
+          >
+            <div className="truncate font-display text-[14px] font-semibold">
+              Rasamuthu Food
+            </div>
+            <div className="truncate text-[11px] text-sidebar-muted">
+              {user ? "ERP" : "Signing in…"}
+            </div>
           </div>
           <button
             type="button"
@@ -54,47 +108,112 @@ export function Sidebar({
         </div>
 
         {/* Navigation */}
-        <nav aria-label="Main navigation" className="sidebar-scroll flex-1 overflow-y-auto px-2.5 py-3">
-          {sections.map((section) => (
-            <div key={section.title} className="mb-3">
-              <div
-                className={cn(
-                  "px-2.5 pb-1 pt-1 text-[10.5px] font-semibold uppercase tracking-[0.09em] text-sidebar-muted/80",
-                  collapsed && "lg:sr-only",
-                )}
-              >
-                {section.title}
+        <nav
+          aria-label="Main navigation"
+          className="sidebar-scroll flex-1 overflow-y-auto px-2.5 py-3"
+        >
+          {sections.map((section) => {
+            const sectionId = `nav-section-${section.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+            const hasActive = section.title === activeTitle;
+            // In icon-only mode every item stays visible; otherwise only the open section shows its items.
+            const open = collapsedDesktop || openTitle === section.title;
+            return (
+              <div key={section.title} className="mb-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    setOpenTitle((current) =>
+                      current === section.title ? null : section.title,
+                    )
+                  }
+                  aria-expanded={open}
+                  aria-controls={sectionId}
+                  className={cn(
+                    "flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-[10.5px] font-semibold uppercase tracking-[0.09em] transition-colors",
+                    "hover:bg-sidebar-2/60 focus-visible:outline-2 focus-visible:outline-sidebar-active",
+                    hasActive
+                      ? "text-sidebar-fg"
+                      : "text-sidebar-muted/80 hover:text-sidebar-fg",
+                    collapsed && "lg:hidden",
+                  )}
+                >
+                  <span className="truncate">{section.title}</span>
+                  {hasActive && !open && (
+                    <span
+                      className="size-1.5 shrink-0 rounded-full bg-sidebar-active"
+                      aria-hidden
+                    />
+                  )}
+                  <ChevronDown
+                    className={cn(
+                      "ml-auto size-3.5 shrink-0 transition-transform duration-200",
+                      open ? "rotate-0" : "-rotate-90",
+                    )}
+                    aria-hidden
+                  />
+                </button>
+                <div
+                  id={sectionId}
+                  inert={!open}
+                  className={cn(
+                    "grid transition-[grid-template-rows,opacity] duration-200 ease-out",
+                    open
+                      ? "grid-rows-[1fr] opacity-100"
+                      : "grid-rows-[0fr] opacity-0",
+                  )}
+                >
+                  <ul className="space-y-0.5 overflow-hidden pb-1">
+                    {section.items.map((item) => {
+                      const active = isActive(pathname, item.href);
+                      const Icon = item.icon;
+                      return (
+                        <li key={item.href}>
+                          <Link
+                            href={item.href}
+                            onClick={onCloseMobile}
+                            title={collapsed ? item.label : undefined}
+                            aria-current={active ? "page" : undefined}
+                            className={cn(
+                              "group relative flex h-9 items-center gap-3 rounded-lg px-2.5 text-[13.5px] transition-colors",
+                              "focus-visible:outline-2 focus-visible:outline-sidebar-active",
+                              active
+                                ? "bg-sidebar-2 font-medium text-white"
+                                : "text-sidebar-muted hover:bg-sidebar-2/70 hover:text-sidebar-fg",
+                              collapsed && "lg:justify-center lg:px-0",
+                            )}
+                          >
+                            {active && (
+                              <span
+                                className="absolute inset-y-1.5 left-0 w-[3px] rounded-r bg-sidebar-active"
+                                aria-hidden
+                              />
+                            )}
+                            <Icon
+                              className={cn(
+                                "size-[18px] shrink-0",
+                                active
+                                  ? "text-sidebar-active"
+                                  : "text-sidebar-muted group-hover:text-sidebar-fg",
+                              )}
+                              aria-hidden
+                            />
+                            <span
+                              className={cn(
+                                "truncate",
+                                collapsed && "lg:sr-only",
+                              )}
+                            >
+                              {item.label}
+                            </span>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </div>
               </div>
-              <ul className="space-y-0.5">
-                {section.items.map((item) => {
-                  const active = isActive(pathname, item.href);
-                  const Icon = item.icon;
-                  return (
-                    <li key={item.href}>
-                      <Link
-                        href={item.href}
-                        onClick={onCloseMobile}
-                        title={collapsed ? item.label : undefined}
-                        aria-current={active ? "page" : undefined}
-                        className={cn(
-                          "group relative flex h-9 items-center gap-3 rounded-lg px-2.5 text-[13.5px] transition-colors",
-                          "focus-visible:outline-2 focus-visible:outline-sidebar-active",
-                          active
-                            ? "bg-sidebar-2 font-medium text-white"
-                            : "text-sidebar-muted hover:bg-sidebar-2/70 hover:text-sidebar-fg",
-                          collapsed && "lg:justify-center lg:px-0",
-                        )}
-                      >
-                        {active && <span className="absolute inset-y-1.5 left-0 w-[3px] rounded-r bg-sidebar-active" aria-hidden />}
-                        <Icon className={cn("size-[18px] shrink-0", active ? "text-sidebar-active" : "text-sidebar-muted group-hover:text-sidebar-fg")} aria-hidden />
-                        <span className={cn("truncate", collapsed && "lg:sr-only")}>{item.label}</span>
-                      </Link>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
+            );
+          })}
         </nav>
 
         {/* Collapse control (desktop) */}
@@ -110,7 +229,11 @@ export function Sidebar({
               collapsed && "justify-center px-0",
             )}
           >
-            {collapsed ? <PanelLeftOpen className="size-[18px]" /> : <PanelLeftClose className="size-[18px]" />}
+            {collapsed ? (
+              <PanelLeftOpen className="size-[18px]" />
+            ) : (
+              <PanelLeftClose className="size-[18px]" />
+            )}
             <span className={cn(collapsed && "sr-only")}>Collapse</span>
           </button>
         </div>

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// Colours derived from the Wellawaya ERP web prototype tokens
+/// Colours derived from the Rasamuthu ERP web prototype tokens
 /// (`frontend/src/app/globals.css`, OKLCH hue ~250-262), converted to sRGB.
 class AppColors {
   static const background = Color(0xFFF4F6F9);

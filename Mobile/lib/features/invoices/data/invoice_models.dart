@@ -9,11 +9,11 @@ class InvoiceLineTax {
   final String? taxTypeId;
 
   factory InvoiceLineTax.fromJson(Map<String, dynamic> j) => InvoiceLineTax(
-        rate: asString(j['rate']),
-        taxableAmount: asString(j['taxable_amount']),
-        taxAmount: asString(j['tax_amount']),
-        taxTypeId: asString(j['tax_type_id']),
-      );
+    rate: asString(j['rate']),
+    taxableAmount: asString(j['taxable_amount']),
+    taxAmount: asString(j['tax_amount']),
+    taxTypeId: asString(j['tax_type_id']),
+  );
 }
 
 class InvoiceLine {
@@ -48,20 +48,20 @@ class InvoiceLine {
   final List<InvoiceLineTax> taxes;
 
   factory InvoiceLine.fromJson(Map<String, dynamic> j) => InvoiceLine(
-        lineNumber: asInt(j['line_number']) ?? 0,
-        productId: asString(j['product_id']),
-        productCode: asString(j['product_code']),
-        productName: asString(j['product_name']),
-        quantity: asString(j['quantity']),
-        unitPrice: asString(j['unit_price']),
-        grossAmount: asString(j['gross_amount']),
-        discountAmount: asString(j['discount_amount']),
-        netAmount: asString(j['net_amount']),
-        taxAmount: asString(j['tax_amount']),
-        lineTotal: asString(j['line_total']),
-        isFreeIssue: asBool(j['is_free_issue']),
-        taxes: asMapList(j['taxes']).map(InvoiceLineTax.fromJson).toList(),
-      );
+    lineNumber: asInt(j['line_number']) ?? 0,
+    productId: asString(j['product_id']),
+    productCode: asString(j['product_code']),
+    productName: asString(j['product_name']),
+    quantity: asString(j['quantity']),
+    unitPrice: asString(j['unit_price']),
+    grossAmount: asString(j['gross_amount']),
+    discountAmount: asString(j['discount_amount']),
+    netAmount: asString(j['net_amount']),
+    taxAmount: asString(j['tax_amount']),
+    lineTotal: asString(j['line_total']),
+    isFreeIssue: asBool(j['is_free_issue']),
+    taxes: asMapList(j['taxes']).map(InvoiceLineTax.fromJson).toList(),
+  );
 }
 
 /// `SalesInvoiceResource` from the backend. All amounts are the server's.
@@ -119,31 +119,31 @@ class SalesInvoice {
   final List<InvoiceLine> items;
 
   factory SalesInvoice.fromJson(Map<String, dynamic> j) => SalesInvoice(
-        id: asString(j['id']) ?? '',
-        invoiceNumber: asString(j['invoice_number']) ?? '',
-        saleType: asString(j['sale_type']) ?? '',
-        status: asString(j['status']) ?? '',
-        paymentStatus: asString(j['payment_status']) ?? '',
-        origin: asString(j['origin']),
-        clientReference: asString(j['client_reference']),
-        invoiceDate: asString(j['invoice_date']),
-        dueDate: asString(j['due_date']),
-        customer: Ref.fromJson(j['customer']),
-        salesRepresentative: Ref.fromJson(j['sales_representative']),
-        warehouse: Ref.fromJson(j['warehouse']),
-        notes: asString(j['notes']),
-        pricesIncludeTax: asBool(j['prices_include_tax']),
-        grossTotal: asString(j['gross_total']),
-        discountTotal: asString(j['discount_total']),
-        netTotal: asString(j['net_total']),
-        taxTotal: asString(j['tax_total']),
-        grandTotal: asString(j['grand_total']),
-        amountPaid: asString(j['amount_paid']),
-        amountCredited: asString(j['amount_credited']),
-        balanceDue: asString(j['balance_due']),
-        postedAt: asString(j['posted_at']),
-        items: asMapList(j['items']).map(InvoiceLine.fromJson).toList(),
-      );
+    id: asString(j['id']) ?? '',
+    invoiceNumber: asString(j['invoice_number']) ?? '',
+    saleType: asString(j['sale_type']) ?? '',
+    status: asString(j['status']) ?? '',
+    paymentStatus: asString(j['payment_status']) ?? '',
+    origin: asString(j['origin']),
+    clientReference: asString(j['client_reference']),
+    invoiceDate: asString(j['invoice_date']),
+    dueDate: asString(j['due_date']),
+    customer: Ref.fromJson(j['customer']),
+    salesRepresentative: Ref.fromJson(j['sales_representative']),
+    warehouse: Ref.fromJson(j['warehouse']),
+    notes: asString(j['notes']),
+    pricesIncludeTax: asBool(j['prices_include_tax']),
+    grossTotal: asString(j['gross_total']),
+    discountTotal: asString(j['discount_total']),
+    netTotal: asString(j['net_total']),
+    taxTotal: asString(j['tax_total']),
+    grandTotal: asString(j['grand_total']),
+    amountPaid: asString(j['amount_paid']),
+    amountCredited: asString(j['amount_credited']),
+    balanceDue: asString(j['balance_due']),
+    postedAt: asString(j['posted_at']),
+    items: asMapList(j['items']).map(InvoiceLine.fromJson).toList(),
+  );
 }
 
 /// Filters accepted by `GET /sales/invoices`.
@@ -157,12 +157,12 @@ class InvoiceQuery {
   final String? dateTo;
 
   Map<String, dynamic> toQuery() => {
-        'customer_id': customerId,
-        'status': status,
-        'payment_status': paymentStatus,
-        'date_from': dateFrom,
-        'date_to': dateTo,
-      };
+    'customer_id': customerId,
+    'status': status,
+    'payment_status': paymentStatus,
+    'date_from': dateFrom,
+    'date_to': dateTo,
+  };
 
   @override
   bool operator ==(Object other) =>

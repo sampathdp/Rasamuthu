@@ -1,11 +1,11 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wellawaya_erp_mobile/core/theme/app_theme.dart';
-import 'package:wellawaya_erp_mobile/features/authentication/application/session_controller.dart';
-import 'package:wellawaya_erp_mobile/features/collections/presentation/collections_screen.dart';
-import 'package:wellawaya_erp_mobile/features/invoices/data/invoice_models.dart';
-import 'package:wellawaya_erp_mobile/features/invoices/presentation/invoice_detail_screen.dart';
+import 'package:rasamuthu_erp_mobile/core/theme/app_theme.dart';
+import 'package:rasamuthu_erp_mobile/features/authentication/application/session_controller.dart';
+import 'package:rasamuthu_erp_mobile/features/collections/presentation/collections_screen.dart';
+import 'package:rasamuthu_erp_mobile/features/invoices/data/invoice_models.dart';
+import 'package:rasamuthu_erp_mobile/features/invoices/presentation/invoice_detail_screen.dart';
 
 import '../support/fake_api.dart';
 
@@ -30,11 +30,28 @@ void main() {
     expect(text, contains('TOTAL:     LKR 1,534.00'));
   });
 
-  testWidgets('collections screen states it is unavailable and records nothing', (tester) async {
-    final c = makeContainer(FakeApi());
+  testWidgets("collections screen lists the server's receipts and today's total", (tester) async {
+    final api = FakeApi();
+    api.reply('GET', 'collections/receipts', 200, page([
+      {
+        'id': '01JRCP00000000000000000001',
+        'receipt_number': 'RCP-2026-000007',
+        'receipt_date': '2026-12-12',
+        'status': 'posted',
+        'customer': {'id': '01JCUST0000000000000000001', 'code': 'C001', 'name': 'Lanka Stores'},
+        'total_amount': '2500.00',
+      },
+    ]));
+    final c = makeContainer(api);
+    c.read(sessionProvider.notifier).state = SessionState(status: SessionStatus.authenticated, permissions: repPermissions.toSet());
     await tester.pumpWidget(_app(c, const CollectionsScreen()));
-    expect(find.text('Not available yet'), findsOneWidget);
-    expect(find.textContaining('No collection is recorded or simulated'), findsOneWidget);
+    await tester.runAsync(() => waitFor(() => api.calls('GET', 'collections/receipts').length >= 2));
+    await tester.pumpAndSettle();
+
+    expect(find.text('RCP-2026-000007'), findsOneWidget);
+    expect(find.textContaining('Lanka Stores'), findsOneWidget);
+    expect(find.text('Record collection'), findsOneWidget);
+    expect(find.text("Today's collections"), findsOneWidget);
   });
 
   testWidgets('session state exposes permission checks', (tester) async {

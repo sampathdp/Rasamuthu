@@ -1,4 +1,4 @@
-# Mobile Implementation Report – Wellawaya ERP Sales Representative App
+# Mobile Implementation Report – Rasamuthu ERP Sales Representative App
 
 Prepared by CodePlay Studios · 2026-12-12
 
@@ -68,7 +68,7 @@ Security observations reported to the backend team, with no backend change made:
 
 ## 6. GPS tracking behaviour
 - Tracking starts only when the user presses Start, after an explanation screen and the Android permission prompt. It never starts silently.
-- It runs as a foreground service with a permanent notification, "Wellawaya ERP: location tracking on". `ACCESS_BACKGROUND_LOCATION` is not requested.
+- It runs as a foreground service with a permanent notification, "Rasamuthu ERP: location tracking on". `ACCESS_BACKGROUND_LOCATION` is not requested.
 - The default interval is 60 s (adjustable from 15 to 900 s), with a 25 m distance filter. Points are saved to SQLite first and uploaded in batches of 200 as `gps_points` through `mobile/sync`. Each point has a ULID, so a re-upload is idempotent on the server.
 - Tracking stops when the user presses Stop or signs out. Failed uploads stay queued for the next attempt.
 - The map shows only points stored on the device for today (see G12). No route history is invented.

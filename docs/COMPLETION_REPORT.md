@@ -1,6 +1,6 @@
 # Technical Completion Report: ERP Backend & Database Foundation
 
-**Project:** Wellawaya Integrated ERP · **By:** CodePlay Studios · **Scope:** backend, database and API foundation (no frontend, no mobile app) · **Date:** 2026-12-10
+**Project:** Rasamuthu Integrated ERP · **By:** CodePlay Studios · **Scope:** backend, database and API foundation (no frontend, no mobile app) · **Date:** 2026-12-10
 
 ## Summary
 

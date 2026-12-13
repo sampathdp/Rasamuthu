@@ -29,6 +29,30 @@ trait BuildsSalesFixtures
         ]);
     }
 
+    /**
+     * A representative's own cash float (decision BD-12): cash and cheques they collect go here.
+     */
+    protected function representativeCashAccountId(int $representativeId, string $glCode = '1030'): int
+    {
+        return (int) DB::table('cash_bank_accounts')->insertGetId([
+            'ulid' => (string) Str::ulid(), 'code' => 'FLOAT'.$representativeId, 'name' => 'Rep float '.$representativeId, 'account_kind' => 'cash',
+            'branch_id' => $this->branch->id, 'currency_code' => 'LKR', 'gl_account_id' => $this->accountId($glCode),
+            'sales_representative_id' => $representativeId, 'is_active' => true, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    /**
+     * The company bank account; transfers and card payments go here.
+     */
+    protected function bankAccountId(string $glCode = '1100'): int
+    {
+        return (int) DB::table('cash_bank_accounts')->insertGetId([
+            'ulid' => (string) Str::ulid(), 'code' => 'BANK'.$glCode, 'name' => 'Bank '.$glCode, 'account_kind' => 'bank',
+            'branch_id' => $this->branch->id, 'currency_code' => 'LKR', 'gl_account_id' => $this->accountId($glCode),
+            'is_active' => true, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
     protected function paymentMethodId(string $code = 'CASH'): int
     {
         return (int) DB::table('payment_methods')->where('code', $code)->value('id');

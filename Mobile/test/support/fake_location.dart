@@ -1,6 +1,6 @@
 import 'dart:async';
 
-import 'package:wellawaya_erp_mobile/features/location/data/location_platform.dart';
+import 'package:rasamuthu_erp_mobile/features/location/data/location_platform.dart';
 
 class FakeLocationPlatform implements LocationPlatform {
   FakeLocationPlatform({this.access = LocationAccess.whileInUse, this.afterRequest});

@@ -43,7 +43,7 @@ class CustomerReceiptService
     ) {}
 
     /**
-     * @param  array{branch_id: int, customer_id: int, receipt_date: string, sales_representative_id?: int|null, daily_sales_session_id?: int|null, notes?: string|null, origin?: string, client_reference?: string|null, mobile_device_id?: int|null, payments: array<array-key, array{payment_method_id: int, cash_bank_account_id: int, amount: string, cheque_id?: int|null, reference?: string|null}>}  $data
+     * @param  array{branch_id: int, customer_id: int, receipt_date: string, sales_representative_id?: int|null, daily_sales_session_id?: int|null, cash_sale_invoice_id?: int|null, notes?: string|null, origin?: string, client_reference?: string|null, mobile_device_id?: int|null, payments: array<array-key, array{payment_method_id: int, cash_bank_account_id: int, amount: string, cheque_id?: int|null, reference?: string|null}>}  $data
      */
     public function create(array $data): CustomerReceipt
     {
@@ -66,6 +66,7 @@ class CustomerReceiptService
                 'customer_id' => $data['customer_id'],
                 'sales_representative_id' => $data['sales_representative_id'] ?? null,
                 'daily_sales_session_id' => $data['daily_sales_session_id'] ?? null,
+                'cash_sale_invoice_id' => $data['cash_sale_invoice_id'] ?? null,
                 'receipt_date' => $data['receipt_date'],
                 'currency_code' => config('erp.base_currency'),
                 'total_amount' => (string) $total,

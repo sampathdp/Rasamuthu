@@ -1,11 +1,11 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:wellawaya_erp_mobile/features/authentication/application/session_controller.dart';
-import 'package:wellawaya_erp_mobile/features/authentication/data/auth_models.dart';
-import 'package:wellawaya_erp_mobile/features/location/application/tracking_controller.dart';
-import 'package:wellawaya_erp_mobile/features/location/data/gps_store.dart';
-import 'package:wellawaya_erp_mobile/features/location/data/location_platform.dart';
+import 'package:rasamuthu_erp_mobile/features/authentication/application/session_controller.dart';
+import 'package:rasamuthu_erp_mobile/features/authentication/data/auth_models.dart';
+import 'package:rasamuthu_erp_mobile/features/location/application/tracking_controller.dart';
+import 'package:rasamuthu_erp_mobile/features/location/data/gps_store.dart';
+import 'package:rasamuthu_erp_mobile/features/location/data/location_platform.dart';
 
 import '../support/fake_api.dart';
 import '../support/fake_location.dart';

@@ -1,6 +1,6 @@
-# Wellawaya Integrated ERP — Web Client
+# Rasamuthu Integrated ERP — Web Client
 
-The browser front end of the Wellawaya Integrated ERP, built by CodePlay Studios. It reads and writes all data through the Laravel API in [`../backend`](../backend). It keeps no business data of its own.
+The browser front end of the Rasamuthu Integrated ERP, built by CodePlay Studios. It reads and writes all data through the Laravel API in [`../backend`](../backend). It keeps no business data of its own.
 
 ## Requirements
 
@@ -10,7 +10,7 @@ The browser front end of the Wellawaya Integrated ERP, built by CodePlay Studios
 
 ## Run it
 
-First run only, in `../backend` (local MySQL on port 3306 with the `wellawaya_erp` database; see the Development Guide):
+First run only, in `../backend` (local MySQL on port 3306 with the `rasamuthu_erp` database; see the Development Guide):
 
 ```bash
 composer install

@@ -2,6 +2,7 @@
 
 namespace App\Modules\MobileSync\Handlers;
 
+use App\Modules\Collections\Services\CollectionAccountPolicy;
 use App\Modules\Collections\Services\CustomerReceiptService;
 use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Customers\Models\Customer;
@@ -23,6 +24,7 @@ class CustomerReceiptSyncHandler implements SyncHandler
     public function __construct(
         private readonly CustomerReceiptService $receipts,
         private readonly CustomerVisibility $customers,
+        private readonly CollectionAccountPolicy $accountPolicy,
     ) {}
 
     public function type(): string
@@ -58,8 +60,13 @@ class CustomerReceiptSyncHandler implements SyncHandler
         if (! $this->customers->canSee($context->user, $customer)) {
             throw new BusinessRuleException('CUSTOMER_NOT_ASSIGNED', "Customer {$customer->code} is not assigned to your sales representative.", status: 403);
         }
-        $methods = PaymentMethod::query()->whereIn('code', array_column($payload['payments'], 'payment_method_code'))->pluck('id', 'code');
-        $accounts = CashBankAccount::query()->whereIn('ulid', array_column($payload['payments'], 'cash_bank_account_id'))->pluck('id', 'ulid');
+        $methodModels = PaymentMethod::query()->whereIn('code', array_column($payload['payments'], 'payment_method_code'))->get()->keyBy('code');
+        $accountModels = CashBankAccount::query()->whereIn('ulid', array_column($payload['payments'], 'cash_bank_account_id'))->get()->keyBy('ulid');
+        foreach ($payload['payments'] as $payment) {
+            $this->accountPolicy->assertAllowed($context->salesRepresentativeId, $methodModels[$payment['payment_method_code']], $accountModels[$payment['cash_bank_account_id']]);
+        }
+        $methods = $methodModels->map(fn (PaymentMethod $m): int => (int) $m->id);
+        $accounts = $accountModels->map(fn (CashBankAccount $a): int => (int) $a->id);
 
         $receipt = $this->receipts->create([
             'branch_id' => $customer->branch_id,

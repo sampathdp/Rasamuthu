@@ -13,22 +13,14 @@ class InvoiceRepository {
 
   final ApiClient _api;
 
-  Future<Paginated<SalesInvoice>> list({
-    int page = 1,
-    int perPage = 25,
-    String search = '',
-    InvoiceQuery query = const InvoiceQuery(),
-  }) =>
-      _api.getPage('sales/invoices', SalesInvoice.fromJson, query: {
-        'page': page,
-        'per_page': perPage,
-        'search': search,
-        'sort': '-invoice_date',
-        ...query.toQuery(),
-      });
+  Future<Paginated<SalesInvoice>> list({int page = 1, int perPage = 25, String search = '', InvoiceQuery query = const InvoiceQuery()}) =>
+      _api.getPage(
+        'sales/invoices',
+        SalesInvoice.fromJson,
+        query: {'page': page, 'per_page': perPage, 'search': search, 'sort': '-invoice_date', ...query.toQuery()},
+      );
 
-  Future<SalesInvoice> get(String id) async =>
-      SalesInvoice.fromJson(asMap(await _api.getData('sales/invoices/$id')) ?? const {});
+  Future<SalesInvoice> get(String id) async => SalesInvoice.fromJson(asMap(await _api.getData('sales/invoices/$id')) ?? const {});
 
   /// Finds one of the representative's invoices by its exact invoice number. Used when the
   /// sync acknowledgement carries only the number (a `duplicate` answer has no server id).
@@ -55,15 +47,14 @@ class InvoiceRepository {
 
 final invoiceRepositoryProvider = Provider<InvoiceRepository>((ref) => InvoiceRepository(ref.watch(apiClientProvider)));
 
-final invoiceProvider =
-    FutureProvider.autoDispose.family<SalesInvoice, String>((ref, id) => ref.watch(invoiceRepositoryProvider).get(id));
+final invoiceProvider = FutureProvider.autoDispose.family<SalesInvoice, String>((ref, id) => ref.watch(invoiceRepositoryProvider).get(id));
 
-final invoiceByNumberProvider = FutureProvider.autoDispose
-    .family<SalesInvoice?, String>((ref, number) => ref.watch(invoiceRepositoryProvider).findByNumber(number));
+final invoiceByNumberProvider = FutureProvider.autoDispose.family<SalesInvoice?, String>(
+  (ref, number) => ref.watch(invoiceRepositoryProvider).findByNumber(number),
+);
 
 /// Outstanding (posted, unpaid or partly paid) invoices of one customer.
-final customerOutstandingInvoicesProvider =
-    FutureProvider.autoDispose.family<List<SalesInvoice>, String>((ref, customerId) async {
+final customerOutstandingInvoicesProvider = FutureProvider.autoDispose.family<List<SalesInvoice>, String>((ref, customerId) async {
   final repo = ref.watch(invoiceRepositoryProvider);
   final unpaid = await repo.all(InvoiceQuery(customerId: customerId, status: 'posted', paymentStatus: 'unpaid'), maxPages: 3);
   final partial = await repo.all(InvoiceQuery(customerId: customerId, status: 'posted', paymentStatus: 'partial'), maxPages: 3);
@@ -73,8 +64,7 @@ final customerOutstandingInvoicesProvider =
 });
 
 /// The latest invoices of one customer.
-final customerRecentInvoicesProvider =
-    FutureProvider.autoDispose.family<List<SalesInvoice>, String>((ref, customerId) async {
+final customerRecentInvoicesProvider = FutureProvider.autoDispose.family<List<SalesInvoice>, String>((ref, customerId) async {
   final page = await ref.watch(invoiceRepositoryProvider).list(perPage: 10, query: InvoiceQuery(customerId: customerId));
   return page.items;
 });

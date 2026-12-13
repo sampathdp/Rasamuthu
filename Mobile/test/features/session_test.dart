@@ -1,9 +1,9 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wellawaya_erp_mobile/core/auth/secure_store.dart';
-import 'package:wellawaya_erp_mobile/core/errors/api_exception.dart';
-import 'package:wellawaya_erp_mobile/core/providers.dart';
-import 'package:wellawaya_erp_mobile/features/authentication/application/session_controller.dart';
-import 'package:wellawaya_erp_mobile/features/authentication/data/auth_models.dart';
+import 'package:rasamuthu_erp_mobile/core/auth/secure_store.dart';
+import 'package:rasamuthu_erp_mobile/core/errors/api_exception.dart';
+import 'package:rasamuthu_erp_mobile/core/providers.dart';
+import 'package:rasamuthu_erp_mobile/features/authentication/application/session_controller.dart';
+import 'package:rasamuthu_erp_mobile/features/authentication/data/auth_models.dart';
 
 import '../support/fake_api.dart';
 
@@ -22,7 +22,7 @@ void main() {
     expect(store.values[SecureKeys.accessToken], '1|secret-token');
     expect(store.values.values, isNot(contains('p@ss')));
     final login = api.calls('POST', 'auth/login').single.json;
-    expect(login['device_name'], 'Test Phone (Wellawaya Mobile)');
+    expect(login['device_name'], 'Test Phone (Rasamuthu Mobile)');
     expect(login['device_identifier'], testDevice.identifier);
     final reg = api.calls('POST', 'mobile/devices').single.json;
     expect(reg['platform'], 'android');

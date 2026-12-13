@@ -5,6 +5,7 @@ namespace App\Modules\Collections\Services;
 use App\Modules\Collections\Models\CustomerReceipt;
 use App\Modules\Identity\Models\User;
 use App\Modules\Representatives\Models\SalesRepresentative;
+use Illuminate\Contracts\Database\Eloquent\Builder;
 
 /**
  * Row-level scope for customer receipts, the same rule sales invoices use: without
@@ -24,6 +25,19 @@ class ReceiptVisibility
         }
 
         return (int) (SalesRepresentative::query()->where('user_id', $user->id)->value('id') ?? 0);
+    }
+
+    /**
+     * Limits a receipt query to the rows the user may see.
+     */
+    public function apply(Builder $query, User $user): Builder
+    {
+        $representativeId = $this->restrictedRepresentativeId($user);
+        if ($representativeId !== null) {
+            $query->where('sales_representative_id', $representativeId);
+        }
+
+        return $query;
     }
 
     public function canSee(User $user, CustomerReceipt $receipt): bool

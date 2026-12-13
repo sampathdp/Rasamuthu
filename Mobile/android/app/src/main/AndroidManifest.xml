@@ -11,7 +11,7 @@
     <!-- Android 13+: needed to show the tracking notification. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
-        android:label="Wellawaya ERP"
+        android:label="Rasamuthu ERP"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
         <activity

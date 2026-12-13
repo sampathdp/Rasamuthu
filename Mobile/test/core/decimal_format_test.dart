@@ -1,6 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
-import 'package:wellawaya_erp_mobile/core/utils/decimal.dart';
-import 'package:wellawaya_erp_mobile/core/utils/format.dart';
+import 'package:rasamuthu_erp_mobile/core/utils/decimal.dart';
+import 'package:rasamuthu_erp_mobile/core/utils/format.dart';
 
 void main() {
   test('Dec multiplies server strings without float error', () {

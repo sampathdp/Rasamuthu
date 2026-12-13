@@ -151,7 +151,7 @@ class MoreScreen extends ConsumerWidget {
         FutureBuilder(
           future: ref.read(deviceIdentityProvider).facts(),
           builder: (_, snap) => Center(
-            child: Text('Wellawaya ERP Mobile ${snap.data?.appVersion ?? ''}',
+            child: Text('Rasamuthu ERP Mobile ${snap.data?.appVersion ?? ''}',
                 style: const TextStyle(color: AppColors.fgSubtle, fontSize: 12)),
           ),
         ),

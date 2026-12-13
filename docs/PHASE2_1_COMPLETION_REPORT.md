@@ -1,6 +1,6 @@
 # Phase 2.1 Completion Report: Master Data Management
 
-**Project:** Wellawaya Integrated ERP · **Scope:** master data APIs and foundations (backend only) · **Date:** 2026-12-11
+**Project:** Rasamuthu Integrated ERP · **Scope:** master data APIs and foundations (backend only) · **Date:** 2026-12-11
 **Audit and plan:** [PHASE2_MASTER_DATA_AUDIT.md](PHASE2_MASTER_DATA_AUDIT.md) · **API reference:** [api/MASTER_DATA_API.md](api/MASTER_DATA_API.md)
 
 ## Summary

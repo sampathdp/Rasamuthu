@@ -16,24 +16,10 @@ enum SaleType { cash, credit }
 
 /// Remote value with explicit loading / error states.
 class Remote<T> {
-  const Remote.loading()
-      : value = null,
-        error = null,
-        isLoading = true,
-        hasValue = false;
-  const Remote.data(this.value)
-      : error = null,
-        isLoading = false,
-        hasValue = true;
-  const Remote.error(Object this.error)
-      : value = null,
-        isLoading = false,
-        hasValue = false;
-  const Remote.none()
-      : value = null,
-        error = null,
-        isLoading = false,
-        hasValue = false;
+  const Remote.loading() : value = null, error = null, isLoading = true, hasValue = false;
+  const Remote.data(this.value) : error = null, isLoading = false, hasValue = true;
+  const Remote.error(Object this.error) : value = null, isLoading = false, hasValue = false;
+  const Remote.none() : value = null, error = null, isLoading = false, hasValue = false;
 
   final T? value;
   final Object? error;
@@ -140,17 +126,16 @@ class DraftLine {
     Remote<StockBalance?>? stock,
     Remote<DiscountCheck>? discount,
     Remote<TaxPreview>? tax,
-  }) =>
-      DraftLine(
-        key: key,
-        product: product,
-        quantityText: quantityText ?? this.quantityText,
-        discountPercentText: discountPercentText ?? this.discountPercentText,
-        price: price ?? this.price,
-        stock: stock ?? this.stock,
-        discount: discount ?? this.discount,
-        tax: tax ?? this.tax,
-      );
+  }) => DraftLine(
+    key: key,
+    product: product,
+    quantityText: quantityText ?? this.quantityText,
+    discountPercentText: discountPercentText ?? this.discountPercentText,
+    price: price ?? this.price,
+    stock: stock ?? this.stock,
+    discount: discount ?? this.discount,
+    tax: tax ?? this.tax,
+  );
 
   static String _errorText(Object e) => e is ApiException ? e.userMessage : e.toString();
 }
@@ -236,17 +221,16 @@ class InvoiceDraft {
     bool? submitting,
     SubmitOutcome? lastOutcome,
     bool clearOutcome = false,
-  }) =>
-      InvoiceDraft(
-        customer: customer ?? this.customer,
-        warehouse: warehouse ?? this.warehouse,
-        saleType: saleType ?? this.saleType,
-        lines: lines ?? this.lines,
-        notes: notes ?? this.notes,
-        credit: credit ?? this.credit,
-        submitting: submitting ?? this.submitting,
-        lastOutcome: clearOutcome ? null : (lastOutcome ?? this.lastOutcome),
-      );
+  }) => InvoiceDraft(
+    customer: customer ?? this.customer,
+    warehouse: warehouse ?? this.warehouse,
+    saleType: saleType ?? this.saleType,
+    lines: lines ?? this.lines,
+    notes: notes ?? this.notes,
+    credit: credit ?? this.credit,
+    submitting: submitting ?? this.submitting,
+    lastOutcome: clearOutcome ? null : (lastOutcome ?? this.lastOutcome),
+  );
 }
 
 final invoiceDraftProvider = NotifierProvider.autoDispose<InvoiceDraftController, InvoiceDraft>(InvoiceDraftController.new);
@@ -448,14 +432,17 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
       final fix = ref.read(trackingProvider).recentFix;
       final payload = buildPayload(latitude: fix?.latitude, longitude: fix?.longitude);
       final outbox = ref.read(invoiceOutboxProvider);
-      final entry = await outbox.enqueue(payload: payload, summary: {
-        'customer_name': state.customer!.name,
-        'customer_code': state.customer!.code,
-        'warehouse': state.warehouse!.name,
-        'sale_type': state.saleType.name,
-        'line_count': state.lines.length,
-        'net_preview': state.netPreview?.toFixed(2),
-      });
+      final entry = await outbox.enqueue(
+        payload: payload,
+        summary: {
+          'customer_name': state.customer!.name,
+          'customer_code': state.customer!.code,
+          'warehouse': state.warehouse!.name,
+          'sale_type': state.saleType.name,
+          'line_count': state.lines.length,
+          'net_preview': state.netPreview?.toFixed(2),
+        },
+      );
       final outcome = await outbox.send(entry.clientTransactionId);
       state = state.copyWith(submitting: false, lastOutcome: outcome);
       return outcome;

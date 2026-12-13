@@ -1,4 +1,4 @@
-package lk.codeplay.wellawaya_erp_mobile
+package lk.codeplay.rasamuthu_erp_mobile
 
 import io.flutter.embedding.android.FlutterActivity
 

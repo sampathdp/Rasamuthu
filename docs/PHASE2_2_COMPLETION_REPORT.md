@@ -1,6 +1,6 @@
 # Phase 2.2 Completion Report: Product Pricing, Tax Configuration and Commercial Rules
 
-**Project:** Wellawaya Integrated ERP · **Scope:** pricing, discount, tax and commercial-rule foundations (backend only) · **Date:** 2026-12-11
+**Project:** Rasamuthu Integrated ERP · **Scope:** pricing, discount, tax and commercial-rule foundations (backend only) · **Date:** 2026-12-11
 **Plan:** [PHASE2_2_IMPLEMENTATION_PLAN.md](PHASE2_2_IMPLEMENTATION_PLAN.md) · **API:** [api/PRICING_TAX_API.md](api/PRICING_TAX_API.md) · **Design:** [pricing/PRICING_DESIGN.md](pricing/PRICING_DESIGN.md), [tax/TAX_DESIGN.md](tax/TAX_DESIGN.md), [accounting/ACCOUNTING_INTEGRATION.md](accounting/ACCOUNTING_INTEGRATION.md)
 
 ## Summary

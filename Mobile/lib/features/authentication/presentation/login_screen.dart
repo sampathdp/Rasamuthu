@@ -111,7 +111,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> with SingleTickerProv
                                 const SizedBox(width: 14),
                                 Expanded(
                                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                                    const Text('Wellawaya ERP',
+                                    const Text('Rasamuthu ERP',
                                         style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w700, letterSpacing: -0.2)),
                                     const SizedBox(height: 2),
                                     Text('SALES REPRESENTATIVE',

@@ -532,7 +532,7 @@ class _LocalRouteCard extends ConsumerWidget {
                   children: [
                     TileLayer(
                       urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                      userAgentPackageName: 'lk.codeplay.wellawaya_erp_mobile',
+                      userAgentPackageName: 'lk.codeplay.rasamuthu_erp_mobile',
                     ),
                     if (latLngs.length > 1)
                       PolylineLayer(polylines: [Polyline(points: latLngs, strokeWidth: 4, color: AppColors.accent)]),
@@ -580,7 +580,7 @@ class _PermissionExplainer extends StatelessWidget {
             Text('Why location is needed', style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
             const SizedBox(height: 12),
             const Text(
-              '• While tracking is on, your location is recorded at the interval you choose and sent to the Wellawaya ERP.\n'
+              '• While tracking is on, your location is recorded at the interval you choose and sent to the Rasamuthu ERP.\n'
               '• It is used for route records and to stamp invoices with where they were made.\n'
               '• Tracking starts only when you press Start and stops when you press Stop.\n'
               '• A notification is shown the whole time tracking is on.\n'

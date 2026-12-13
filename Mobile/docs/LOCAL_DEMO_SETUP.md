@@ -11,7 +11,7 @@ All tools are portable and live in `D:\React\devtools`. Nothing is installed sys
 | PHP 8.4 (NTS x64) | `D:\React\devtools\php84` | The backend needs PHP ≥ 8.3; XAMPP's PHP 8.2 is too old. Extensions enabled in `php.ini`: curl, fileinfo, intl, mbstring, openssl, pdo_mysql, sodium, zip, bcmath, gd, exif, mysqli, sockets |
 | Composer | `D:\React\devtools\composer.phar` | |
 | MySQL 8.4.10 | `D:\React\devtools\mysql84`, data in `D:\React\devtools\mysql-data` | Listens on `127.0.0.1:3306` only. `my.ini` sets `skip-log-bin` (the audit triggers need it on a dev server), `mysqlx=OFF`, and `innodb_flush_log_at_trx_commit=2` (dev speed) |
-| Backend | `D:\React\Rasamuthu\backend` | `.env` copied from `.env.example` (DB `wellawaya_erp`, user `erp`, local-only password) |
+| Backend | `D:\React\Rasamuthu\backend` | `.env` copied from `.env.example` (DB `rasamuthu_erp`, user `erp`, local-only password) |
 
 Credentials are generated at random, never hard-coded, and kept outside every repository:
 - `D:\React\devtools\demo-credentials.txt`: application users
@@ -32,7 +32,7 @@ For a physical phone on Wi-Fi, use `--host=0.0.0.0`, allow port 8000 in the Wind
 
 ## How the database was built (one time)
 
-1. Create the databases `wellawaya_erp` and `wellawaya_erp_test` (utf8mb4), and the user `erp`@localhost/127.0.0.1 with rights on both.
+1. Create the databases `rasamuthu_erp` and `rasamuthu_erp_test` (utf8mb4), and the user `erp`@localhost/127.0.0.1 with rights on both.
 2. Run `composer install`, then `php artisan key:generate`, then `php artisan migrate:fresh --seed`. This loads reference data only: units, chart of accounts, tax types/categories, payment methods and roles.
 3. Run `php artisan erp:create-admin --username=admin --generate-password`.
 4. Create the company record with tinker (gap G16: no API or command exists). The fields match `tests/Concerns/BuildsErpFixtures.php`.

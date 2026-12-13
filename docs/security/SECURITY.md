@@ -54,7 +54,7 @@ The password is entered interactively (hidden), or a random 20-character passwor
 ## Database safety
 
 - Tests refuse to run unless the database name ends with `_test` (`Tests\TestCase`). The concurrency worker script has the same guard.
-- The tests use their own database, `wellawaya_erp_test`. Never point `phpunit.xml` at a real database.
+- The tests use their own database, `rasamuthu_erp_test`. Never point `phpunit.xml` at a real database.
 - Production DB user: DML plus EXECUTE only. No `DROP`, `TRUNCATE` or `ALTER` (migrations run with a separate deploy user). `TRUNCATE` would bypass the append-only triggers.
 
 ## Mobile

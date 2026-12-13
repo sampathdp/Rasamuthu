@@ -74,7 +74,7 @@ class GeolocatorPlatformImpl implements LocationPlatform {
       // though location is on, and tracking never receives a fix.
       forceLocationManager: true,
       foregroundNotificationConfig: const ForegroundNotificationConfig(
-        notificationTitle: 'Wellawaya ERP: location tracking on',
+        notificationTitle: 'Rasamuthu ERP: location tracking on',
         notificationText: 'Your location is shared with the ERP while tracking is on. Stop it in the app.',
         notificationChannelName: 'Location tracking',
         enableWakeLock: false,

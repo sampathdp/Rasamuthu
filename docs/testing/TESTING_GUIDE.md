@@ -2,7 +2,7 @@
 
 ## Isolated test database
 
-Tests run against a **dedicated database** `wellawaya_erp_test` on the local MySQL 8.4 server (port 3306), never the development or production database:
+Tests run against a **dedicated database** `rasamuthu_erp_test` on the local MySQL 8.4 server (port 3306), never the development or production database:
 
 - `phpunit.xml` points `DB_*` at it and forces `CACHE_STORE=array`, `QUEUE_CONNECTION=sync`.
 - `Tests\TestCase` aborts if the database name does not end with `_test`.

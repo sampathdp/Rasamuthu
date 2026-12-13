@@ -57,19 +57,19 @@ class OutboxEntry {
   String get customerName => asString(summary['customer_name']) ?? 'Customer';
 
   factory OutboxEntry.fromRow(Map<String, Object?> r) => OutboxEntry(
-        clientTransactionId: r['client_transaction_id'] as String,
-        type: r['type'] as String,
-        payloadJson: r['payload'] as String,
-        summary: asMap(jsonDecode(r['summary'] as String)) ?? const {},
-        clientCreatedAt: r['client_created_at'] as String,
-        status: OutboxStatus.values.byName(r['status'] as String),
-        attempts: (r['attempts'] as int?) ?? 0,
-        lastAttemptAt: r['last_attempt_at'] as String?,
-        serverId: r['server_id'] as String?,
-        serverReference: r['server_reference'] as String?,
-        errorCode: r['error_code'] as String?,
-        errorMessage: r['error_message'] as String?,
-      );
+    clientTransactionId: r['client_transaction_id'] as String,
+    type: r['type'] as String,
+    payloadJson: r['payload'] as String,
+    summary: asMap(jsonDecode(r['summary'] as String)) ?? const {},
+    clientCreatedAt: r['client_created_at'] as String,
+    status: OutboxStatus.values.byName(r['status'] as String),
+    attempts: (r['attempts'] as int?) ?? 0,
+    lastAttemptAt: r['last_attempt_at'] as String?,
+    serverId: r['server_id'] as String?,
+    serverReference: r['server_reference'] as String?,
+    errorCode: r['error_code'] as String?,
+    errorMessage: r['error_message'] as String?,
+  );
 }
 
 /// Outcome of one submission attempt.
@@ -96,35 +96,34 @@ class SubmitOutcome {
 ///    original invoice if it already applied it, so no second invoice can be created.
 /// 3. Only a `processed`/`duplicate` acknowledgement marks the entry synced.
 class InvoiceOutbox {
-  InvoiceOutbox(this._db, this._sync);
+  InvoiceOutbox(this._db, this._sync, {this.type = invoiceType, this.noun = 'invoice'});
 
   final LocalDb _db;
   final SyncClient _sync;
 
+  /// The sync item type this outbox sends and lists; each document type keeps its own entries.
+  final String type;
+
+  /// How messages stored on an entry name the document ('invoice', 'receipt').
+  final String noun;
+
   static const _table = 'outbox';
   static const invoiceType = 'sales_invoice';
+  static const receiptType = 'customer_receipt';
 
-  Future<OutboxEntry> enqueue({
-    required Map<String, dynamic> payload,
-    required Map<String, dynamic> summary,
-    String? clientTransactionId,
-  }) async {
+  Future<OutboxEntry> enqueue({required Map<String, dynamic> payload, required Map<String, dynamic> summary, String? clientTransactionId}) async {
     final db = await _db.db;
     final id = clientTransactionId ?? SyncClient.newId();
     final now = DateTime.now().toUtc().toIso8601String();
-    await db.insert(
-      _table,
-      {
-        'client_transaction_id': id,
-        'type': invoiceType,
-        'payload': jsonEncode(payload),
-        'summary': jsonEncode(summary),
-        'client_created_at': now,
-        'status': OutboxStatus.pending.name,
-        'attempts': 0,
-      },
-      conflictAlgorithm: ConflictAlgorithm.abort,
-    );
+    await db.insert(_table, {
+      'client_transaction_id': id,
+      'type': type,
+      'payload': jsonEncode(payload),
+      'summary': jsonEncode(summary),
+      'client_created_at': now,
+      'status': OutboxStatus.pending.name,
+      'attempts': 0,
+    }, conflictAlgorithm: ConflictAlgorithm.abort);
     return (await find(id))!;
   }
 
@@ -138,16 +137,15 @@ class InvoiceOutbox {
     final db = await _db.db;
     final rows = await db.query(
       _table,
-      where: status == null ? null : 'status = ?',
-      whereArgs: status == null ? null : [status.name],
+      where: status == null ? 'type = ?' : 'type = ? AND status = ?',
+      whereArgs: status == null ? [type] : [type, status.name],
       orderBy: 'client_created_at DESC',
     );
     return rows.map(OutboxEntry.fromRow).toList();
   }
 
   /// Entries the server has not confirmed (pending or rejected).
-  Future<List<OutboxEntry>> unconfirmed() async =>
-      (await list()).where((e) => e.status != OutboxStatus.synced).toList();
+  Future<List<OutboxEntry>> unconfirmed() async => (await list()).where((e) => e.status != OutboxStatus.synced).toList();
 
   /// Sends in progress, per client transaction id. A second call for the same entry while
   /// one is in flight (double tap on Retry, or Retry racing the automatic resume retry)
@@ -189,7 +187,7 @@ class InvoiceOutbox {
           'attempts': entry.attempts + 1,
           'last_attempt_at': attemptAt,
           'error_code': 'NO_ACKNOWLEDGEMENT',
-          'error_message': 'The server did not acknowledge this invoice. Retry to confirm.',
+          'error_message': 'The server did not acknowledge this $noun. Retry to confirm.',
         });
         return SubmitOutcome(entry: (await find(id))!);
       }
@@ -219,7 +217,7 @@ class InvoiceOutbox {
           'attempts': entry.attempts + 1,
           'last_attempt_at': attemptAt,
           'error_code': ack.errorCode ?? 'SERVER_ERROR',
-          'error_message': ack.errorMessage ?? 'The server could not process the invoice; retry later.',
+          'error_message': ack.errorMessage ?? 'The server could not process the $noun; retry later.',
         });
       }
       return SubmitOutcome(entry: (await find(id))!, errorDetails: ack.errorDetails);
@@ -259,19 +257,16 @@ class InvoiceOutbox {
   Future<void> pruneSynced({Duration age = const Duration(days: 7)}) async {
     final db = await _db.db;
     final cutoff = DateTime.now().toUtc().subtract(age).toIso8601String();
-    await db.delete(_table, where: 'status = ? AND client_created_at < ?', whereArgs: [OutboxStatus.synced.name, cutoff]);
+    await db.delete(_table, where: 'type = ? AND status = ? AND client_created_at < ?', whereArgs: [type, OutboxStatus.synced.name, cutoff]);
   }
 
   Future<void> _update(Database db, String id, Map<String, Object?> values) =>
       db.update(_table, values, where: 'client_transaction_id = ?', whereArgs: [id]);
 }
 
-final syncClientProvider =
-    Provider<SyncClient>((ref) => SyncClient(ref.watch(apiClientProvider), ref.watch(deviceIdentityProvider)));
+final syncClientProvider = Provider<SyncClient>((ref) => SyncClient(ref.watch(apiClientProvider), ref.watch(deviceIdentityProvider)));
 
-final invoiceOutboxProvider =
-    Provider<InvoiceOutbox>((ref) => InvoiceOutbox(ref.watch(localDbProvider), ref.watch(syncClientProvider)));
+final invoiceOutboxProvider = Provider<InvoiceOutbox>((ref) => InvoiceOutbox(ref.watch(localDbProvider), ref.watch(syncClientProvider)));
 
 /// Unconfirmed invoices (pending or rejected), refreshed by invalidation.
-final unconfirmedInvoicesProvider =
-    FutureProvider.autoDispose<List<OutboxEntry>>((ref) => ref.watch(invoiceOutboxProvider).unconfirmed());
+final unconfirmedInvoicesProvider = FutureProvider.autoDispose<List<OutboxEntry>>((ref) => ref.watch(invoiceOutboxProvider).unconfirmed());
