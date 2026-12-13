@@ -30,6 +30,8 @@ export interface User {
   last_login_at: Timestamp | null;
   /** Role codes, e.g. "super_administrator". */
   roles?: string[];
+  default_branch?: { id: Ulid; code: string; name: string } | null;
+  created_at?: Timestamp | null;
 }
 
 export interface Lookup {

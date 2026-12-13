@@ -53,6 +53,12 @@ class UserService
      */
     public function update(User $user, array $data): User
     {
+        $this->guardProtectedUser($user);
+        $actor = Auth::user();
+        if ($actor instanceof User && $actor->is($user) && isset($data['status']) && (string) $data['status'] !== $user->status->value) {
+            throw new BusinessRuleException('CANNOT_CHANGE_OWN_STATUS', 'You cannot change the status of your own account.');
+        }
+
         return DB::transaction(function () use ($user, $data): User {
             $user->fill($data);
             if ($user->isDirty()) {
@@ -72,6 +78,8 @@ class UserService
      */
     public function syncRoles(User $user, array $roleCodes): void
     {
+        $this->guardProtectedUser($user);
+
         $roles = Role::query()->whereIn('code', $roleCodes)->get();
         if ($roles->count() !== count(array_unique($roleCodes))) {
             throw new BusinessRuleException('UNKNOWN_ROLE', 'One or more roles do not exist.');
@@ -95,6 +103,8 @@ class UserService
 
     public function resetPassword(User $user, string $temporaryPassword): void
     {
+        $this->guardProtectedUser($user);
+
         DB::transaction(function () use ($user, $temporaryPassword): void {
             $user->forceFill([
                 'password' => $temporaryPassword,
@@ -107,5 +117,18 @@ class UserService
 
             $this->auditLogger->record('password_reset_by_admin', 'identity', $user, description: 'Temporary password issued; all sessions revoked');
         });
+    }
+
+    /**
+     * Only a super administrator may change a super administrator's account, roles or password;
+     * otherwise users.manage or roles.manage would be enough to take over the highest account.
+     * Console callers (no authenticated user) are trusted.
+     */
+    private function guardProtectedUser(User $user): void
+    {
+        $actor = Auth::user();
+        if ($actor instanceof User && ! $actor->isSuperAdministrator() && $user->isSuperAdministrator()) {
+            throw new BusinessRuleException('PROTECTED_USER', 'Only a super administrator can change a super administrator account.', status: 403);
+        }
     }
 }

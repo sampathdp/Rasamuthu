@@ -21,7 +21,7 @@ class RoleController extends Controller
 
     public function index(): AnonymousResourceCollection
     {
-        return RoleResource::collection(Role::query()->with('permissions')->orderBy('name')->get());
+        return RoleResource::collection(Role::query()->with('permissions')->withCount('users')->orderBy('name')->get());
     }
 
     public function store(Request $request): JsonResponse

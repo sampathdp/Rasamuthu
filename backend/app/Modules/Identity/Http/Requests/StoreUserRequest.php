@@ -2,11 +2,20 @@
 
 namespace App\Modules\Identity\Http\Requests;
 
+use App\Modules\Core\Http\PublicIdInput;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rules\Password;
 
 class StoreUserRequest extends FormRequest
 {
+    /**
+     * The default branch may be an internal id or a public ULID (ADR-0002 transition).
+     */
+    protected function prepareForValidation(): void
+    {
+        PublicIdInput::toInternalIds($this, ['default_branch_id' => 'branches']);
+    }
+
     /**
      * @return array<string, mixed>
      */

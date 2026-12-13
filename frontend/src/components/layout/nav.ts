@@ -5,6 +5,7 @@ import {
   MapPinned,
   Route,
   ScrollText,
+  ShieldCheck,
   UserPlus,
   Boxes,
   Building2,
@@ -98,6 +99,8 @@ export const NAV: NavSection[] = [
     title: "Settings",
     items: [
       { href: "/settings/business", label: "Business & Branches", icon: Settings, permission: "master_data.lookups.view" },
+      { href: "/settings/users", label: "Users", icon: Users, permission: "users.view" },
+      { href: "/settings/roles", label: "Roles & Permissions", icon: ShieldCheck, permission: "roles.view" },
       { href: "/settings/audit-log", label: "Audit Log", icon: ScrollText, permission: "audit.view" },
       { href: "/settings/profile", label: "User Profile", icon: UserCog },
     ],

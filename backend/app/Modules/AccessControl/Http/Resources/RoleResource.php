@@ -21,6 +21,7 @@ class RoleResource extends JsonResource
             'name' => $this->name,
             'description' => $this->description,
             'is_system' => $this->is_system,
+            'users_count' => $this->whenCounted('users'),
             'permissions' => $this->whenLoaded('permissions', fn () => $this->permissions->pluck('code')->sort()->values()),
         ];
     }

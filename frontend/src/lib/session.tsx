@@ -15,6 +15,8 @@ interface SessionValue {
   loading: boolean;
   /** True when the signed-in user holds the permission (super administrators hold all). */
   can: (permission: string) => boolean;
+  /** True for super administrators (some accounts and roles only they may change). */
+  isSuperAdministrator: boolean;
   signOut: () => Promise<void>;
   refresh: () => Promise<void>;
 }
@@ -49,7 +51,7 @@ export function SessionProvider({ children, enabled }: { children: ReactNode; en
   }, []);
 
   const value = useMemo<SessionValue>(
-    () => ({ user: data?.user ?? null, loading, can, signOut, refresh: refetch }),
+    () => ({ user: data?.user ?? null, loading, can, isSuperAdministrator: Boolean(data?.is_super_administrator), signOut, refresh: refetch }),
     [data, loading, can, signOut, refetch],
   );
 

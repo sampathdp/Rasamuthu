@@ -3,6 +3,7 @@
 namespace App\Modules\Identity\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Http\ApiResponse;
 use App\Modules\Core\Http\ListQuery;
 use App\Modules\Identity\Http\Requests\StoreUserRequest;
@@ -33,7 +34,7 @@ class UserController extends Controller
         ]));
 
         $query = User::query()
-            ->with('roles')
+            ->with(['roles', 'defaultBranch'])
             ->when($validated['status'] ?? null, fn ($q, string $status) => $q->where('status', $status))
             ->when($validated['role'] ?? null, fn ($q, string $role) => $q->whereHas('roles', fn ($r) => $r->where('code', $role)));
         ListQuery::search($query, $validated['search'] ?? null, ['name', 'username', 'email', 'phone']);
@@ -42,21 +43,29 @@ class UserController extends Controller
         return UserResource::collection($query->paginate(ListQuery::perPage($validated)));
     }
 
+    /**
+     * Create a user. Giving roles at creation needs roles.manage, the same as changing them later.
+     */
     public function store(StoreUserRequest $request): JsonResponse
     {
-        $user = $this->users->create($request->validated());
+        $data = $request->validated();
+        if (! empty($data['roles']) && ! $request->user()->hasPermission('roles.manage')) {
+            throw new BusinessRuleException('FORBIDDEN', 'Assigning roles needs the roles.manage permission.', status: 403);
+        }
 
-        return ApiResponse::success(new UserResource($user->load('roles')), 201);
+        $user = $this->users->create($data);
+
+        return ApiResponse::success(new UserResource($user->load(['roles', 'defaultBranch'])), 201);
     }
 
     public function show(User $user): UserResource
     {
-        return new UserResource($user->load('roles'));
+        return new UserResource($user->load(['roles', 'defaultBranch']));
     }
 
     public function update(UpdateUserRequest $request, User $user): UserResource
     {
-        return new UserResource($this->users->update($user, $request->validated())->load('roles'));
+        return new UserResource($this->users->update($user, $request->validated())->load(['roles', 'defaultBranch']));
     }
 
     /**
@@ -71,7 +80,7 @@ class UserController extends Controller
 
         $this->users->syncRoles($user, $validated['roles']);
 
-        return new UserResource($user->load('roles'));
+        return new UserResource($user->load(['roles', 'defaultBranch']));
     }
 
     /**
