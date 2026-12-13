@@ -11,11 +11,13 @@ name: Deploy to Production
 #   /rasamuthu/backend         Laravel app without public/ (outside the web root, so .env is never served)
 #   /rasamuthu/frontend        start.js + app/ (.next/standalone) + tmp/restart.txt
 #   /public_html/backend       Laravel public/ (index.php, ops.php, .htaccess)
+#   /public_html/backend/downloads/mobile   Android APK + latest.json (download card on Mobile Devices)
 #
 # Laravel's public folder is called "backend", not "api", so it does not clash with the Next.js
 # routes under /api, and Laravel's own /api/v1 prefix stays intact (no SCRIPT_NAME rewrite needed).
 #
 # Secrets: FTP_HOST, FTP_USERNAME, FTP_PASSWORD, OPS_TOKEN (same value as OPS_TOKEN in the server .env)
+#          ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS (release signing key)
 # Variables: SITE_URL (e.g. https://erp.example.lk), optional REMOTE_WEB_DIR, REMOTE_APP_DIR
 
 on:
@@ -31,6 +33,10 @@ on:
         description: "First install: also create this super administrator (generated password is printed once in the log)"
         type: string
         default: ""
+      build_mobile:
+        description: "Build and publish the Android app even if Mobile/ did not change"
+        type: boolean
+        default: false
 
 # Never run two deploys against the same FTP account at once.
 concurrency:
@@ -340,3 +346,199 @@ jobs:
           code=$(curl -sS -o /dev/null -w '%{http_code}' "$SITE_URL/login")
           echo "GET /login -> $code"
           [ "$code" = "200" ] || { echo "::error::frontend did not answer 200 on /login"; exit 1; }
+
+  # Builds the Android app only when this push changed Mobile/ (or on a manual run with
+  # build_mobile ticked). Runs in parallel with the deploys: it does not touch FTP.
+  build-mobile:
+    name: Build Android app
+    runs-on: ubuntu-latest
+    outputs:
+      built: ${{ steps.changes.outputs.build }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Detect mobile app changes
+        id: changes
+        run: |
+          if [ '${{ github.event_name }}' = 'workflow_dispatch' ] && [ '${{ inputs.build_mobile }}' = 'true' ]; then
+            echo "Manual run with build_mobile ticked"; echo "build=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          BEFORE='${{ github.event.before }}'
+          SHA='${{ github.sha }}'
+          if [ -z "$BEFORE" ] || ! git rev-parse -q --verify "$BEFORE^{commit}" >/dev/null 2>&1; then
+            BEFORE="$(git rev-parse -q --verify "$SHA^" || echo "$SHA")"
+          fi
+          if git diff --quiet "$BEFORE" "$SHA" -- Mobile/; then
+            echo "Mobile/ unchanged in $BEFORE..$SHA - skipping the app build"; echo "build=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Mobile/ changed in $BEFORE..$SHA"; echo "build=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      # Every published APK must carry the same signature, or phones refuse to update over
+      # the installed version. So never fall back to a throw-away debug key here.
+      - name: Check signing secrets
+        if: steps.changes.outputs.build == 'true'
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          [ -n "$KEYSTORE" ] && [ -n "$PASSWORD" ] && [ -n "$ALIAS" ] || {
+            echo "::error::Set the secrets ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD and ANDROID_KEY_ALIAS"; exit 1; }
+
+      - name: Setup Java
+        if: steps.changes.outputs.build == 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Flutter
+        if: steps.changes.outputs.build == 'true'
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.4'
+          channel: stable
+          cache: true
+
+      - name: Get packages
+        if: steps.changes.outputs.build == 'true'
+        working-directory: Mobile
+        run: flutter pub get
+
+      - name: Run tests
+        if: steps.changes.outputs.build == 'true'
+        working-directory: Mobile
+        run: flutter test
+
+      - name: Install signing key
+        if: steps.changes.outputs.build == 'true'
+        working-directory: Mobile/android
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          printf '%s' "$KEYSTORE" | base64 -d > release.jks
+          printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$PASSWORD" "$ALIAS" "$PASSWORD" > key.properties
+
+      # versionName comes from pubspec.yaml (e.g. 1.0.0); versionCode is the workflow run number,
+      # which only grows, so each published build installs over the previous one.
+      - name: Build release APK
+        if: steps.changes.outputs.build == 'true'
+        working-directory: Mobile
+        run: |
+          name=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' pubspec.yaml)
+          code='${{ github.run_number }}'
+          echo "VERSION_NAME=$name" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$code" >> "$GITHUB_ENV"
+          flutter build apk --release --build-name="$name" --build-number="$code" \
+            --dart-define=API_BASE_URL="$SITE_URL/$BACKEND_PATH/api/v1"
+
+      - name: Package APK and latest.json
+        if: steps.changes.outputs.build == 'true'
+        run: |
+          file="rasamuthu-erp-${VERSION_NAME}-${VERSION_CODE}.apk"
+          mkdir -p dist
+          cp Mobile/build/app/outputs/flutter-apk/app-release.apk "dist/$file"
+          jq -n \
+            --arg version "${VERSION_NAME}+${VERSION_CODE}" \
+            --arg version_name "$VERSION_NAME" \
+            --argjson version_code "$VERSION_CODE" \
+            --arg file "$file" \
+            --argjson size "$(stat -c %s "dist/$file")" \
+            --arg sha256 "$(sha256sum "dist/$file" | cut -d' ' -f1)" \
+            --arg built_at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+            --arg commit "${GITHUB_SHA::7}" \
+            '{version: $version, version_name: $version_name, version_code: $version_code, file: $file, size: $size, sha256: $sha256, built_at: $built_at, commit: $commit}' \
+            > dist/latest.json
+          cat dist/latest.json
+
+      - name: Remove signing key from the runner
+        if: always() && steps.changes.outputs.build == 'true'
+        run: rm -f Mobile/android/release.jks Mobile/android/key.properties
+
+      - name: Keep the APK as a workflow artifact
+        if: steps.changes.outputs.build == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-app
+          path: dist/
+          retention-days: 30
+
+  # Uploads the new APK next to the Laravel public files, after the other deploys so FTP
+  # sessions never overlap. It needs only the backend deploy to have succeeded: a failed
+  # frontend deploy does not hold back an app release.
+  publish-mobile:
+    name: Publish Android app
+    runs-on: ubuntu-latest
+    needs: [build-mobile, deploy-backend, deploy-frontend]
+    if: always() && needs.build-mobile.result == 'success' && needs.build-mobile.outputs.built == 'true' && needs.deploy-backend.result == 'success'
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-app
+          path: dist
+
+      # Serve .apk with Android's MIME type, and never cache latest.json, so the web app
+      # always sees the newest build.
+      - name: Prepare download folder
+        run: |
+          cat > dist/.htaccess <<'EOF2'
+          AddType application/vnd.android.package-archive .apk
+          <IfModule mod_headers.c>
+              <FilesMatch "\.json$">
+                  Header set Cache-Control "no-cache, must-revalidate"
+              </FilesMatch>
+          </IfModule>
+          EOF2
+          ls -la dist
+
+      - name: Install lftp
+        run: sudo apt-get update && sudo apt-get install -y lftp
+
+      - name: Configure lftp
+        run: |
+          cat > ~/.lftprc <<'EOF2'
+          set ftp:ssl-allow yes
+          set ftp:ssl-protect-data yes
+          set ssl:verify-certificate no
+          set net:max-retries 5
+          set net:reconnect-interval-base 5
+          set net:reconnect-interval-multiplier 1
+          set net:timeout 60
+          set ftp:passive-mode true
+          EOF2
+
+      # The APK goes up first and latest.json last, so latest.json never names a file that is
+      # not there yet. The final mirror only deletes older APKs.
+      - name: Upload APK via lftp
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          dir="${REMOTE_WEB_DIR}/${BACKEND_PATH}/downloads/mobile"
+          apk=$(cd dist && ls *.apk)
+          lftp -c "
+            open -u \"$FTP_USERNAME\",\"$FTP_PASSWORD\" \"$FTP_HOST\";
+            mkdir -p -f $dir;
+            put -O $dir ./dist/$apk;
+            put -O $dir ./dist/.htaccess;
+            put -O $dir ./dist/latest.json;
+            mirror -R --delete --only-newer --no-perms ./dist $dir;
+            bye;
+          "
+
+      - name: Check the published release
+        run: |
+          expected=$(jq -r .version dist/latest.json)
+          file=$(jq -r .file dist/latest.json)
+          live=$(curl -sS "$SITE_URL/$BACKEND_PATH/downloads/mobile/latest.json" | jq -r .version)
+          code=$(curl -sS -o /dev/null -w '%{http_code}' -I "$SITE_URL/$BACKEND_PATH/downloads/mobile/$file")
+          echo "latest.json: $live (expected $expected), APK HTTP $code"
+          [ "$live" = "$expected" ] && [ "$code" = "200" ] || { echo "::error::published release is not reachable"; exit 1; }
+          echo "### Android app $expected published" >> "$GITHUB_STEP_SUMMARY"
+          echo "$SITE_URL/$BACKEND_PATH/downloads/mobile/$file" >> "$GITHUB_STEP_SUMMARY"

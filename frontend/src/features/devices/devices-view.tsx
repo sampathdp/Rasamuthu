@@ -17,6 +17,7 @@ import { invalidate, useQuery } from "@/lib/api/query";
 import { PATHS, useReps } from "@/lib/api/resources";
 import type { MobileDevice, MobileDeviceStatus } from "@/lib/api/types";
 import { dateTime, int } from "@/lib/format";
+import { MobileAppCard, useLatestMobileRelease } from "./mobile-app-card";
 
 const STATUS: Record<MobileDeviceStatus, { label: string; tone: Tone }> = {
   pending: { label: "Pending approval", tone: "warning" },
@@ -39,6 +40,7 @@ export function MobileDevicesView() {
   const all = useMemo(() => devices.data ?? [], [devices.data]);
   const rows = statusFilter ? all.filter((d) => d.status === statusFilter) : all;
   const count = (s: MobileDeviceStatus) => all.filter((d) => d.status === s).length;
+  const latestApp = useLatestMobileRelease().data;
 
   const columns: Column<MobileDevice>[] = [
     {
@@ -52,6 +54,11 @@ export function MobileDevicesView() {
           <div className="text-[12px] text-fg-subtle">
             {[d.platform, d.os_version, d.app_version && `app ${d.app_version}`].filter(Boolean).join(" · ")}
           </div>
+          {latestApp && d.app_version && d.app_version !== latestApp.version && d.status !== "retired" && (
+            <Badge tone="warning" className="mt-1">
+              Update to {latestApp.version}
+            </Badge>
+          )}
         </div>
       ),
     },
@@ -147,6 +154,7 @@ export function MobileDevicesView() {
         <StatCard label="Active" value={int(count("active"))} icon={CheckCircle2} tone="success" />
         <StatCard label="Blocked" value={int(count("blocked"))} icon={Ban} tone="info" />
       </div>
+      <MobileAppCard />
       <QueryGate query={devices}>
         <Card>
           <CardHeader

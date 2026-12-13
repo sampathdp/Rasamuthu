@@ -8,15 +8,19 @@ Every push to `main` deploys both apps. The workflow is [.github/workflows/deplo
 
 | URL | What answers | Where it lives on the server |
 |---|---|---|
-| `https://yourdomain/` | Next.js web app (cPanel Node.js app) | `~/rasamuthu/frontend` |
-| `https://yourdomain/backend/` | Laravel API entry point | `~/public_html/backend` |
-| (not reachable from the web) | Laravel code, `.env`, `storage/` | `~/rasamuthu/backend` |
+| `https://yourdomain/` | Next.js web app (cPanel Node.js app) | `FTP_ROOT/rasamuthu/frontend` |
+| `https://yourdomain/backend/` | Laravel API entry point | `FTP_ROOT/public_html/backend` |
+| (not reachable from the web) | Laravel code, `.env`, `storage/` | `FTP_ROOT/rasamuthu/backend` |
 
 - The web app's server calls the API at `https://yourdomain/backend/api/v1`. The browser never calls Laravel directly.
 - The mobile app calls `https://yourdomain/backend/api/v1` directly.
 - Laravel's public folder is named `backend`, not `api`, because the Next.js app already uses `/api/...` for its own routes.
 
 In this guide, `yourdomain` stands for your real domain (for example `erp.example.lk`), and `USER` for your cPanel username.
+
+`FTP_ROOT` is the folder your FTP account opens in, and every path in the workflow is relative to it. For the main cPanel account, that is your home folder, `/home/USER`. An FTP account made for one subdomain usually opens in that subdomain's folder instead, for example `/home/USER/rasamuthu.codeplaystudios.com`. Everything the deploy uploads, and the `.env` file you create, goes inside `FTP_ROOT`.
+
+The domain's **Document Root** (cPanel → Domains → Manage) must be `FTP_ROOT/public_html`. If it is `FTP_ROOT` itself, `/backend` returns 404, and worse, the Laravel code and `.env` in `FTP_ROOT/rasamuthu` become downloadable from the web.
 
 ## Before you start: check the hosting
 
@@ -62,7 +66,7 @@ Note the full database name, username and password. cPanel adds your username as
 
 In cPanel, open **Files → File Manager**.
 
-1. In your home folder (the one that contains `public_html`), create the folder `rasamuthu`, and inside it a folder named `backend`.
+1. In `FTP_ROOT`, the folder that contains this domain's `public_html`, create the folder `rasamuthu`, and inside it a folder named `backend`. After the first deploy, this is the folder that contains `app`, `vendor` and `artisan`.
 2. In `rasamuthu/backend`, create a file named `.env`. To see it again later, enable **Settings → Show Hidden Files**.
 3. Paste in the following, replacing every `<...>` value:
 
@@ -120,7 +124,7 @@ On the **Secrets** tab, add these four repository secrets:
 | Name | Value |
 |---|---|
 | `FTP_HOST` | Your FTP server, for example `ftp.yourdomain` or the server hostname the host gave you |
-| `FTP_USERNAME` | The **main** cPanel FTP account (its root must be your home folder, not `public_html`) |
+| `FTP_USERNAME` | An FTP account whose root is `FTP_ROOT`, the folder that contains the domain's `public_html` (not `public_html` itself) |
 | `FTP_PASSWORD` | Its password |
 | `OPS_TOKEN` | The same value as `OPS_TOKEN` in the server `.env` |
 
@@ -198,7 +202,7 @@ The ERP runs scheduled tasks: nightly inventory reconciliation, and pruning of e
 In cPanel, go to **Advanced → Cron Jobs**, choose **Once Per Minute**, and add this command:
 
 ```
-/usr/local/bin/ea-php84 /home/USER/rasamuthu/backend/artisan schedule:run >> /dev/null 2>&1
+/usr/local/bin/ea-php84 /home/USER/<FTP_ROOT folder>/rasamuthu/backend/artisan schedule:run >> /dev/null 2>&1
 ```
 
 The PHP 8.4 path differs between hosts. Common ones are `/usr/local/bin/ea-php84`, `/opt/cpanel/ea-php84/root/usr/bin/php` and `/opt/alt/php84/usr/bin/php`. If you are not sure which one yours uses, ask the host.
@@ -215,34 +219,74 @@ The PHP 8.4 path differs between hosts. Common ones are `/usr/local/bin/ea-php84
 
 ## Mobile app
 
-Build the Flutter app with the production API address:
+The workflow builds and publishes the Android app by itself. When a push changes anything under `Mobile/`, the **Build Android app** job:
+
+1. runs the Flutter tests;
+2. builds a release APK pointed at `SITE_URL/backend/api/v1`;
+3. signs it with the release key.
+
+The **Publish Android app** job then uploads the APK to `public_html/backend/downloads/mobile/`.
+
+The web app's **Mobile Devices** page shows an **Android app** card with the latest version, a **Download APK** button and **Copy link**. Devices running an older build get an "Update to …" badge.
+
+To publish without changing the app, run the workflow by hand with **Build mobile app** ticked.
+
+### One-time: the signing key
+
+Android installs an update only if it is signed with the same key as the installed app. Create one key and keep it forever:
+
+```powershell
+keytool -genkeypair -v -keystore rasamuthu-release.jks -storetype PKCS12 -alias rasamuthu `
+  -keyalg RSA -keysize 4096 -validity 10000 -dname "CN=Rasamuthu ERP, O=Codeplay Studios, C=LK"
+```
+
+Then add three repository secrets:
+
+| Secret | Value |
+|---|---|
+| `ANDROID_KEYSTORE_BASE64` | The keystore as base64. In PowerShell: `[Convert]::ToBase64String([IO.File]::ReadAllBytes("rasamuthu-release.jks"))` |
+| `ANDROID_KEYSTORE_PASSWORD` | The keystore password (also used as the key password) |
+| `ANDROID_KEY_ALIAS` | `rasamuthu` |
+
+Back up the `.jks` file and its password somewhere safe, outside the repository. If the key is lost, every phone has to uninstall the app (which loses data not yet synced) and install it again.
+
+### Version numbers
+
+- The version name comes from `version:` in `Mobile/pubspec.yaml`, for example `1.0.0`.
+- The build number is the workflow run number, so it only goes up.
+
+The app reports itself as, for example, `1.0.0+57`. This is what the Mobile Devices page compares.
+
+### Local builds
+
+On a developer machine without `Mobile/android/key.properties`, release builds fall back to the debug key. Such an APK cannot be installed over a published one. Building by hand is still possible:
 
 ```
 flutter build apk --release --dart-define=API_BASE_URL=https://yourdomain/backend/api/v1
 ```
 
-The address must use `https://`. Register the device in the web app (**Mobile devices**) the same way you do in development.
+The address must use `https://`. Register the device in the web app (**Mobile Devices**) the same way you do in development.
 
 ## Day-to-day use
 
 - **Deploying:** push to `main`. The backend deploys first (code, cache clearing, new migrations), then the web app (upload, then restart).
 - **Migrations:** only migration files **added or changed in that push** run. A failed migration shows a yellow warning in the run, and the deploy carries on. Fix the migration and push again.
 - **Seeders** never run on a normal deploy.
-- **Settings:** edit `~/rasamuthu/backend/.env` in File Manager. Then push again, or rerun the latest workflow run, to clear the config cache.
+- **Settings:** edit `FTP_ROOT/rasamuthu/backend/.env` in File Manager. Then push again, or rerun the latest workflow run, to clear the config cache.
 - **Restarting the web app:** use the **Restart** button in Setup Node.js App.
 
 ## Troubleshooting
 
 | Symptom | Likely cause and fix |
 |---|---|
-| "Create storage directories" fails with HTTP 403 | `OPS_TOKEN` in the server `.env` and the GitHub secret differ, or the token is shorter than 32 characters. |
-| Same step fails with HTTP 404 | `SITE_URL` or `REMOTE_WEB_DIR` is wrong, so the files went to a folder the domain does not serve. Check the domain's document root under **Domains**. |
-| Same step fails with HTTP 500 | Usually the PHP version is not 8.4, a PHP extension is missing, or `.env` is missing or has a typo. Read `~/rasamuthu/backend/storage/logs/laravel-*.log`, or the `error_log` file in `public_html/backend`. |
+| "Create storage directories" fails with HTTP 403 | Laravel did not find a matching `OPS_TOKEN`. Either `.env` is not in `FTP_ROOT/rasamuthu/backend` (next to `artisan`), or its `OPS_TOKEN` differs from the GitHub secret, or the token is shorter than 32 characters. |
+| Same step fails with HTTP 404 | The files went to a folder the domain does not serve. The domain's Document Root must be `FTP_ROOT/public_html`; see "How it fits on one domain". |
+| Same step fails with HTTP 500 | Usually the PHP version is not 8.4, a PHP extension is missing, or `.env` is missing or has a typo. Read `FTP_ROOT/rasamuthu/backend/storage/logs/laravel-*.log`, or the `error_log` file in `public_html/backend`. |
 | `/backend/...` shows the Next.js 404 page | The host ignored `PassengerEnabled off`. Ask the host to allow it, or move the API to a subdomain such as `api.yourdomain`. |
 | `/backend/...` returns 500 "Internal Server Error" right after the first deploy | The host does not allow `PassengerEnabled` in `.htaccess`. Delete the first three lines of `public_html/backend/.htaccess` and ask the host how to exclude a folder from the Node.js app. |
 | First install fails on `CREATE TRIGGER` | The database user lacks the TRIGGER privilege, or binary logging requires SUPER. Re-grant ALL PRIVILEGES (step 2). If it still fails, ask the host to set `log_bin_trust_function_creators=1`, or to move you to MySQL 8. |
 | The web app shows "The ERP server is not reachable" | `API_BASE_URL` in the Node.js app is wrong, or the host blocks the server from calling its own domain. Try `https://yourdomain/backend` in a browser, then restart the Node.js app. |
-| The Node.js app will not start | Open the app's `stderr.log` in `~/rasamuthu/frontend`. Check that the startup file is `start.js`, the Node version is 20.9 or newer, and that "Run NPM Install" was not used. If it was, delete the `node_modules` link in `~/rasamuthu/frontend` and restart. |
+| The Node.js app will not start | Open the app's `stderr.log` in `FTP_ROOT/rasamuthu/frontend`. Check that the startup file is `start.js`, the Node version is 20.9 or newer, and that "Run NPM Install" was not used. If it was, delete the `node_modules` link in `FTP_ROOT/rasamuthu/frontend` and restart. |
 | FTP step fails with "Timeout (control socket)" | A temporary host problem. Rerun the failed jobs. The upload resumes. |
 | A migration warning in a normal deploy | Read the JSON output above the warning, fix the migration, and push again. |
 
