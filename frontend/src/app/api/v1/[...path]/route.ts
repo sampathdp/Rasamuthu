@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { SESSION_COOKIE, backendUrl, errorResponse } from "@/lib/server/backend";
+import { SESSION_COOKIE, backendUrl, errorResponse, isCrossSiteWrite } from "@/lib/server/backend";
 
 /**
  * Forwards /api/v1/* from the browser to the Laravel API, adding the bearer token from the
@@ -13,6 +13,9 @@ async function forward(request: Request, ctx: RouteContext<"/api/v1/[...path]">)
   const { path } = await ctx.params;
   if (path.some((segment) => segment === ".." || segment === ".")) {
     return errorResponse(400, "BAD_REQUEST", "Invalid path.");
+  }
+  if (isCrossSiteWrite(request)) {
+    return errorResponse(403, "CROSS_SITE_REQUEST", "This request did not come from the ERP site.");
   }
 
   const jar = await cookies();

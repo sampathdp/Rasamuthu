@@ -75,17 +75,21 @@ final class PermissionRegistry
             'sales.invoices.cancel' => 'Cancel draft invoices and reverse posted invoices',
             'sales.credit_limit.override' => 'Post credit sales above the customer credit limit',
             'sales.discounts.override' => 'Apply discounts above the configured discount limits (audited)',
+            'sales.prices.override' => 'Enter a selling price other than the configured price on web invoices (never below the minimum price)',
+            'sales.free_issue.create' => 'Mark invoice lines as free issues (zero price; cost charged to the free-issue expense)',
             'sales.returns.create' => 'Create sales returns',
             'sales.returns.post' => 'Post sales returns and credit notes',
 
             // Collections
             'collections.receipts.view' => 'View customer receipts',
+            'collections.receipts.view_all' => 'View receipts of all sales representatives',
             'collections.receipts.create' => 'Create customer receipts',
             'collections.receipts.post' => 'Post and allocate customer receipts',
             'collections.receipts.reverse' => 'Reverse posted customer receipts',
 
             // Expenses
             'expenses.view' => 'View expenses',
+            'expenses.view_all' => 'View expenses of all sales representatives',
             'expenses.create' => 'Create expenses',
             'expenses.approve' => 'Approve or reject expenses',
             'expenses.post' => 'Post approved expenses to the ledger',
@@ -164,7 +168,7 @@ final class PermissionRegistry
                 'name' => 'Sales Manager',
                 'permissions' => [...array_diff($byPrefix('sales.', 'collections.', 'reports.sales', 'reports.receivables'), ['sales.discounts.override']),
                     ...$masterDataViewAll, 'pricing.view', 'master_data.customers.create', 'master_data.customers.update',
-                    'inventory.view', 'inventory.costs.view', 'inventory.transfer', 'gps.view', 'expenses.view', 'expenses.approve',
+                    'inventory.view', 'inventory.costs.view', 'inventory.transfer', 'gps.view', 'expenses.view', 'expenses.view_all', 'expenses.approve',
                     'distribution.routes.view', 'distribution.routes.manage'],
             ],
             'sales_representative' => [
@@ -191,6 +195,8 @@ final class PermissionRegistry
                 'permissions' => array_values(array_unique([
                     ...array_filter($all, fn (string $code): bool => str_ends_with($code, '.view')),
                     'master_data.customers.view_all',
+                    'collections.receipts.view_all',
+                    'expenses.view_all',
                 ])),
             ],
         ];

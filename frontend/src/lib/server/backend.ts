@@ -20,6 +20,26 @@ export function sessionCookieOptions(expiresAt: string | null) {
   };
 }
 
+/**
+ * True when a state-changing request comes from another site. Browsers send `Origin` on every
+ * cross-site POST/PUT/PATCH/DELETE, so a mismatch against this site's host means a forged
+ * request riding on the session cookie (CSRF). Requests without `Origin` come from non-browser
+ * clients, which cannot carry the httpOnly cookie on a victim's behalf.
+ */
+export function isCrossSiteWrite(request: Request): boolean {
+  if (request.method === "GET" || request.method === "HEAD" || request.method === "OPTIONS") return false;
+  const origin = request.headers.get("origin");
+  if (!origin) return false;
+  let originHost: string;
+  try {
+    originHost = new URL(origin).host;
+  } catch {
+    return true;
+  }
+  const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? new URL(request.url).host;
+  return originHost !== host.split(",")[0].trim();
+}
+
 /** JSON error in the backend's envelope, for failures that happen in the Next.js layer itself. */
 export function errorResponse(status: number, code: string, message: string): Response {
   return Response.json({ message, error: { code }, request_id: null }, { status });

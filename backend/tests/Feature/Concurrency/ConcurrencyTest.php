@@ -89,17 +89,26 @@ class ConcurrencyTest extends TestCase
         $product = $this->product('50.0000');
         $warehouse = $this->warehouse();
         $this->receiveStock($product, $warehouse, '30', '20');
-        $user = $this->userWithPermissions(['mobile.sync']);
+        $user = $this->userWithPermissions(['mobile.sync', 'sales.invoices.create']);
+        $representativeId = DB::table('sales_representatives')->insertGetId([
+            'ulid' => (string) Str::ulid(), 'branch_id' => $this->branch->id, 'user_id' => $user->id,
+            'code' => 'REP-PAR', 'name' => 'Parallel rep', 'cash_holding_limit' => '0', 'status' => 'active',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
         $deviceId = DB::table('mobile_devices')->insertGetId([
             'ulid' => (string) Str::ulid(), 'device_identifier' => 'parallel-device', 'platform' => 'android',
             'status' => 'active', 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        DB::table('device_assignments')->insert([
+            'mobile_device_id' => $deviceId, 'sales_representative_id' => $representativeId,
+            'assigned_from' => now()->subMinute(), 'created_at' => now(), 'updated_at' => now(),
         ]);
 
         $item = [
             'client_transaction_id' => (string) Str::ulid(),
             'type' => 'sales_invoice',
             'payload' => [
-                'customer_id' => $this->customer()->ulid,
+                'customer_id' => $this->customer(['default_sales_representative_id' => $representativeId])->ulid,
                 'warehouse_id' => $warehouse->ulid,
                 'sale_type' => 'cash',
                 'invoice_date' => '2026-12-05',

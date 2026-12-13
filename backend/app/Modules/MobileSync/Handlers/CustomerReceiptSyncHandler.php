@@ -5,6 +5,7 @@ namespace App\Modules\MobileSync\Handlers;
 use App\Modules\Collections\Services\CustomerReceiptService;
 use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Customers\Models\Customer;
+use App\Modules\Customers\Services\CustomerVisibility;
 use App\Modules\MasterData\Models\CashBankAccount;
 use App\Modules\MasterData\Models\PaymentMethod;
 use App\Modules\MobileSync\Contracts\SyncHandler;
@@ -19,11 +20,19 @@ use App\Modules\Sales\Models\SalesInvoice;
  */
 class CustomerReceiptSyncHandler implements SyncHandler
 {
-    public function __construct(private readonly CustomerReceiptService $receipts) {}
+    public function __construct(
+        private readonly CustomerReceiptService $receipts,
+        private readonly CustomerVisibility $customers,
+    ) {}
 
     public function type(): string
     {
         return 'customer_receipt';
+    }
+
+    public function requiredPermission(): string
+    {
+        return 'collections.receipts.create';
     }
 
     public function rules(): array
@@ -46,6 +55,9 @@ class CustomerReceiptSyncHandler implements SyncHandler
     public function handle(array $payload, string $clientTransactionId, SyncContext $context): SyncResult
     {
         $customer = Customer::query()->where('ulid', $payload['customer_id'])->firstOrFail();
+        if (! $this->customers->canSee($context->user, $customer)) {
+            throw new BusinessRuleException('CUSTOMER_NOT_ASSIGNED', "Customer {$customer->code} is not assigned to your sales representative.", status: 403);
+        }
         $methods = PaymentMethod::query()->whereIn('code', array_column($payload['payments'], 'payment_method_code'))->pluck('id', 'code');
         $accounts = CashBankAccount::query()->whereIn('ulid', array_column($payload['payments'], 'cash_bank_account_id'))->pluck('id', 'ulid');
 

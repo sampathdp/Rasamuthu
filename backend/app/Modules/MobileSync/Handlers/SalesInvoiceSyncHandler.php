@@ -2,7 +2,9 @@
 
 namespace App\Modules\MobileSync\Handlers;
 
+use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Customers\Models\Customer;
+use App\Modules\Customers\Services\CustomerVisibility;
 use App\Modules\MobileSync\Contracts\SyncHandler;
 use App\Modules\MobileSync\Data\SyncContext;
 use App\Modules\MobileSync\Data\SyncResult;
@@ -15,14 +17,25 @@ use App\Modules\Warehouses\Models\Warehouse;
 /**
  * Creates and posts a sales invoice captured offline. Prices, discounts limits, tax and totals
  * are recalculated by SalesInvoiceService; client amounts are ignored.
+ *
+ * The customer must be assigned to the uploading representative, and free-issue lines need
+ * "sales.free_issue.create" (a representative cannot give goods away at zero price by flag).
  */
 class SalesInvoiceSyncHandler implements SyncHandler
 {
-    public function __construct(private readonly SalesInvoiceService $invoices) {}
+    public function __construct(
+        private readonly SalesInvoiceService $invoices,
+        private readonly CustomerVisibility $customers,
+    ) {}
 
     public function type(): string
     {
         return 'sales_invoice';
+    }
+
+    public function requiredPermission(): string
+    {
+        return 'sales.invoices.create';
     }
 
     public function rules(): array
@@ -47,13 +60,22 @@ class SalesInvoiceSyncHandler implements SyncHandler
 
     public function handle(array $payload, string $clientTransactionId, SyncContext $context): SyncResult
     {
+        $customer = Customer::query()->where('ulid', $payload['customer_id'])->firstOrFail();
+        if (! $this->customers->canSee($context->user, $customer)) {
+            throw new BusinessRuleException('CUSTOMER_NOT_ASSIGNED', "Customer {$customer->code} is not assigned to your sales representative.", status: 403);
+        }
+        $hasFreeIssue = array_filter($payload['items'], fn (array $item): bool => (bool) ($item['is_free_issue'] ?? false)) !== [];
+        if ($hasFreeIssue && ! $context->user->hasPermission('sales.free_issue.create')) {
+            throw new BusinessRuleException('FREE_ISSUE_NOT_ALLOWED', 'You are not allowed to issue goods free of charge.', status: 403);
+        }
+
         $warehouse = Warehouse::query()->where('ulid', $payload['warehouse_id'])->firstOrFail();
         $products = Product::query()->whereIn('ulid', array_column($payload['items'], 'product_id'))->pluck('id', 'ulid');
         $units = UnitOfMeasure::query()->whereIn('code', array_column($payload['items'], 'unit_code'))->pluck('id', 'code');
 
         $invoice = $this->invoices->createDraft([
             'branch_id' => $warehouse->branch_id,
-            'customer_id' => Customer::query()->where('ulid', $payload['customer_id'])->value('id'),
+            'customer_id' => $customer->id,
             'warehouse_id' => $warehouse->id,
             'sale_type' => $payload['sale_type'],
             'invoice_date' => $payload['invoice_date'],

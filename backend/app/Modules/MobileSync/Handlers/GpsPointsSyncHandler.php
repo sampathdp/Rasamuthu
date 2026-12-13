@@ -16,6 +16,11 @@ class GpsPointsSyncHandler implements SyncHandler
         return 'gps_points';
     }
 
+    public function requiredPermission(): string
+    {
+        return 'mobile.sync';
+    }
+
     public function rules(): array
     {
         $max = (int) config('erp.sync.max_gps_points_per_item');

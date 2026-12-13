@@ -119,25 +119,22 @@ class MobileSyncController extends Controller
     }
 
     /**
-     * Approve a device and optionally assign it to a sales representative
-     * (internal id or public ULID).
+     * Approve a device and assign it to a sales representative (internal id or public ULID).
+     * The representative is required: synchronised documents are credited to them.
      */
     public function approve(Request $request, MobileDevice $device): JsonResponse
     {
         $validated = $request->validate([
-            'sales_representative_id' => ['nullable', 'max:26'],
+            'sales_representative_id' => ['required', 'max:26'],
         ]);
 
-        $representativeId = null;
-        $reference = isset($validated['sales_representative_id']) ? (string) $validated['sales_representative_id'] : '';
-        if ($reference !== '') {
-            $representativeId = SalesRepresentative::query()->where(ctype_digit($reference) ? 'id' : 'ulid', $reference)->value('id');
-            if ($representativeId === null) {
-                throw ValidationException::withMessages(['sales_representative_id' => 'The selected sales representative does not exist.']);
-            }
+        $reference = (string) $validated['sales_representative_id'];
+        $representativeId = SalesRepresentative::query()->where(ctype_digit($reference) ? 'id' : 'ulid', $reference)->value('id');
+        if ($representativeId === null) {
+            throw ValidationException::withMessages(['sales_representative_id' => 'The selected sales representative does not exist.']);
         }
 
-        $device = $this->devices->approve($device, $representativeId !== null ? (int) $representativeId : null);
+        $device = $this->devices->approve($device, (int) $representativeId);
 
         return ApiResponse::success(['device_id' => $device->ulid, 'status' => $device->status->value]);
     }

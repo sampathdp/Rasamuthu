@@ -92,7 +92,7 @@ class SalesApiTest extends TestCase
 
     public function test_expense_requires_approval_before_posting_and_posts_a_balanced_journal(): void
     {
-        $this->actingWithPermissions(['expenses.create', 'expenses.view', 'expenses.approve', 'expenses.post']);
+        $this->actingWithPermissions(['expenses.create', 'expenses.view', 'expenses.view_all', 'expenses.approve', 'expenses.post']);
 
         $expense = $this->postJson('/api/v1/expenses', [
             'branch_id' => $this->branch->id,

@@ -6,6 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Http\ApiResponse;
 use App\Modules\Core\Http\PublicIdInput;
+use App\Modules\Customers\Models\Customer;
+use App\Modules\Customers\Services\CustomerVisibility;
 use App\Modules\Identity\Models\User;
 use App\Modules\Sales\Http\Requests\StoreSalesInvoiceRequest;
 use App\Modules\Sales\Http\Resources\SalesInvoiceResource;
@@ -26,6 +28,7 @@ class SalesInvoiceController extends Controller
     public function __construct(
         private readonly SalesInvoiceService $invoices,
         private readonly InvoiceVisibility $visibility,
+        private readonly CustomerVisibility $customers,
     ) {}
 
     /**
@@ -72,7 +75,13 @@ class SalesInvoiceController extends Controller
 
     public function store(StoreSalesInvoiceRequest $request): JsonResponse
     {
-        $data = $request->validated() + ['origin' => 'web'];
+        $user = $this->user($request);
+        $data = $this->withOwnRepresentativeScope($user, $request->validated()) + ['origin' => 'web'];
+        $data['allow_price_override'] = $user->hasPermission('sales.prices.override');
+        $hasFreeIssue = array_filter($data['items'], fn (array $item): bool => (bool) ($item['is_free_issue'] ?? false)) !== [];
+        if ($hasFreeIssue && ! $user->hasPermission('sales.free_issue.create')) {
+            throw new BusinessRuleException('FREE_ISSUE_NOT_ALLOWED', 'You are not allowed to issue goods free of charge.', status: 403);
+        }
         $post = (bool) ($data['post'] ?? false);
         if ($post) {
             Gate::authorize('sales.invoices.post');
@@ -125,6 +134,32 @@ class SalesInvoiceController extends Controller
         if (! $this->visibility->canSee($this->user($request), $invoice)) {
             throw new BusinessRuleException('NOT_FOUND', 'The requested resource was not found.', status: 404);
         }
+    }
+
+    /**
+     * A user linked to a sales representative, without "sales.invoices.view_all", creates
+     * invoices only under their own representative and only for customers assigned to them.
+     * Users with no linked representative (office staff) are not restricted here.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function withOwnRepresentativeScope(User $user, array $data): array
+    {
+        $ownRepresentativeId = $this->visibility->restrictedRepresentativeId($user);
+        if ($ownRepresentativeId === null || $ownRepresentativeId === 0) {
+            return $data;
+        }
+
+        if (isset($data['sales_representative_id']) && (int) $data['sales_representative_id'] !== $ownRepresentativeId) {
+            throw new BusinessRuleException('FORBIDDEN', 'You can only create invoices for your own sales representative.', status: 403);
+        }
+        $customer = Customer::query()->findOrFail($data['customer_id']);
+        if (! $this->customers->canSee($user, $customer)) {
+            throw new BusinessRuleException('CUSTOMER_NOT_ASSIGNED', "Customer {$customer->code} is not assigned to your sales representative.", status: 403);
+        }
+
+        return ['sales_representative_id' => $ownRepresentativeId] + $data;
     }
 
     private function user(Request $request): User

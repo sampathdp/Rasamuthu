@@ -14,6 +14,12 @@ interface SyncHandler
     public function type(): string;
 
     /**
+     * Permission the uploading user must hold for this transaction type, in addition to
+     * "mobile.sync" (which only allows using the sync endpoint).
+     */
+    public function requiredPermission(): string;
+
+    /**
      * Laravel validation rules for the payload.
      *
      * @return array<string, mixed>

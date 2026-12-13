@@ -21,6 +21,11 @@ class ExpenseSyncHandler implements SyncHandler
         return 'expense';
     }
 
+    public function requiredPermission(): string
+    {
+        return 'expenses.create';
+    }
+
     public function rules(): array
     {
         return [

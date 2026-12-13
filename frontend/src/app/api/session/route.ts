@@ -1,5 +1,5 @@
 import { cookies } from "next/headers";
-import { SESSION_COOKIE, backendUrl, errorResponse, sessionCookieOptions } from "@/lib/server/backend";
+import { SESSION_COOKIE, backendUrl, errorResponse, isCrossSiteWrite, sessionCookieOptions } from "@/lib/server/backend";
 
 /**
  * Session endpoint for the browser.
@@ -23,6 +23,7 @@ async function backendJson(path: string, init: RequestInit & { token?: string })
 }
 
 export async function POST(request: Request) {
+  if (isCrossSiteWrite(request)) return errorResponse(403, "CROSS_SITE_REQUEST", "This request did not come from the ERP site.");
   const input = (await request.json().catch(() => null)) as { login?: unknown; password?: unknown } | null;
   if (!input || typeof input.login !== "string" || typeof input.password !== "string") {
     return errorResponse(422, "VALIDATION_FAILED", "Enter your username or email and password.");
@@ -53,7 +54,8 @@ export async function GET() {
   return Response.json(result.body, { status: result.res.status });
 }
 
-export async function DELETE() {
+export async function DELETE(request: Request) {
+  if (isCrossSiteWrite(request)) return errorResponse(403, "CROSS_SITE_REQUEST", "This request did not come from the ERP site.");
   const jar = await cookies();
   const token = jar.get(SESSION_COOKIE)?.value;
   if (token) await backendJson("auth/logout", { method: "POST", token });

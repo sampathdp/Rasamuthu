@@ -3,8 +3,14 @@
 namespace Tests\Feature\Sales;
 
 use App\Modules\AccessControl\Support\PermissionRegistry;
+use App\Modules\Collections\Models\CustomerReceipt;
+use App\Modules\Collections\Services\CustomerReceiptService;
+use App\Modules\Customers\Models\Customer;
+use App\Modules\Expenses\Models\Expense;
+use App\Modules\Expenses\Services\ExpenseService;
 use App\Modules\Representatives\Models\SalesRepresentative;
 use App\Modules\Sales\Models\SalesInvoice;
+use Illuminate\Support\Facades\DB;
 use Laravel\Sanctum\Sanctum;
 use Tests\Concerns\BuildsErpFixtures;
 use Tests\Concerns\BuildsMasterDataFixtures;
@@ -146,5 +152,172 @@ class RepresentativeDataSecurityTest extends TestCase
 
         $this->assertNotContains('inventory.costs.view', $roles['sales_representative']['permissions']);
         $this->assertContains('inventory.costs.view', $roles['accountant']['permissions']);
+    }
+
+    private function receiptOf(SalesRepresentative $representative): CustomerReceipt
+    {
+        $service = app(CustomerReceiptService::class);
+
+        return $service->post($service->create([
+            'branch_id' => $this->branch->id,
+            'customer_id' => $this->customer()->id,
+            'receipt_date' => '2026-12-06',
+            'sales_representative_id' => $representative->id,
+            'payments' => [['payment_method_id' => $this->paymentMethodId(), 'cash_bank_account_id' => $this->cashAccountId(), 'amount' => '100.00']],
+        ]));
+    }
+
+    private function expenseOf(SalesRepresentative $representative): Expense
+    {
+        return app(ExpenseService::class)->submit([
+            'branch_id' => $this->branch->id,
+            'expense_category_id' => DB::table('expense_categories')->where('code', 'FUEL')->value('id'),
+            'expense_date' => '2026-12-05',
+            'net_amount' => '500.00',
+            'paid_from_account_id' => $this->cashAccountId(),
+            'sales_representative_id' => $representative->id,
+            'origin' => 'web',
+        ]);
+    }
+
+    public function test_a_representative_cannot_read_or_reverse_another_representatives_receipt(): void
+    {
+        $foreign = $this->receiptOf($this->representative());
+        Sanctum::actingAs($this->representativeUser(['collections.receipts.view', 'collections.receipts.reverse']));
+
+        $this->getJson("/api/v1/collections/receipts/{$foreign->ulid}")
+            ->assertNotFound()
+            ->assertJsonMissing(['receipt_number' => $foreign->receipt_number]);
+        $this->postJson("/api/v1/collections/receipts/{$foreign->ulid}/reverse", ['reason' => 'probe'], ['Idempotency-Key' => (string) str()->uuid()])
+            ->assertNotFound();
+
+        $this->assertSame('posted', $foreign->fresh()->status->value);
+    }
+
+    public function test_a_representative_can_read_their_own_receipt_and_view_all_users_any_receipt(): void
+    {
+        $user = $this->representativeUser(['collections.receipts.view']);
+        $own = $this->receiptOf(SalesRepresentative::query()->where('user_id', $user->id)->firstOrFail());
+        Sanctum::actingAs($user);
+        $this->getJson("/api/v1/collections/receipts/{$own->ulid}")->assertOk()->assertJsonPath('data.receipt_number', $own->receipt_number);
+
+        $this->actingWithPermissions(['collections.receipts.view', 'collections.receipts.view_all']);
+        $this->getJson("/api/v1/collections/receipts/{$own->ulid}")->assertOk();
+    }
+
+    public function test_a_representative_cannot_read_or_act_on_another_representatives_expense(): void
+    {
+        $foreign = $this->expenseOf($this->representative());
+        Sanctum::actingAs($this->representativeUser(['expenses.view', 'expenses.approve']));
+
+        $this->getJson("/api/v1/expenses/{$foreign->ulid}")->assertNotFound();
+        $this->postJson("/api/v1/expenses/{$foreign->ulid}/approve")->assertNotFound();
+
+        $this->assertSame('submitted', $foreign->fresh()->status->value);
+    }
+
+    public function test_a_representative_records_web_expenses_only_under_their_own_name(): void
+    {
+        $other = $this->representative();
+        $user = $this->representativeUser(['expenses.create', 'expenses.view']);
+        Sanctum::actingAs($user);
+        $payload = [
+            'branch_id' => $this->branch->id,
+            'expense_category_id' => DB::table('expense_categories')->where('code', 'FUEL')->value('id'),
+            'expense_date' => '2026-12-05',
+            'net_amount' => '250.00',
+            'paid_from_account_id' => $this->cashAccountId(),
+        ];
+
+        $this->postJson('/api/v1/expenses', $payload + ['sales_representative_id' => $other->id])->assertForbidden();
+
+        $id = $this->postJson('/api/v1/expenses', $payload)->assertCreated()->json('data.id');
+        $this->assertSame(
+            SalesRepresentative::query()->where('user_id', $user->id)->value('id'),
+            DB::table('expenses')->where('ulid', $id)->value('sales_representative_id'),
+        );
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function webInvoicePayload(Customer $customer, array $line = [], array $extra = []): array
+    {
+        $product = $this->product('100.0000');
+        $warehouse = $this->warehouse();
+        $this->receiveStock($product, $warehouse, '10', '50');
+
+        return $extra + [
+            'branch_id' => $this->branch->id,
+            'customer_id' => $customer->id,
+            'warehouse_id' => $warehouse->id,
+            'sale_type' => 'cash',
+            'invoice_date' => '2026-12-05',
+            'items' => [$line + ['product_id' => $product->id, 'unit_id' => $product->base_unit_id, 'quantity' => '1']],
+        ];
+    }
+
+    public function test_a_representative_creates_web_invoices_only_for_themselves_and_their_customers(): void
+    {
+        $other = $this->representative();
+        $user = $this->representativeUser(self::REP_PERMISSIONS);
+        $ownId = (int) SalesRepresentative::query()->where('user_id', $user->id)->value('id');
+        Sanctum::actingAs($user);
+
+        $this->postJson('/api/v1/sales/invoices', $this->webInvoicePayload($this->customer(['default_sales_representative_id' => $other->id])))
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'CUSTOMER_NOT_ASSIGNED');
+
+        $ownCustomer = $this->customer(['default_sales_representative_id' => $ownId]);
+        $this->postJson('/api/v1/sales/invoices', $this->webInvoicePayload($ownCustomer, extra: ['sales_representative_id' => $other->id]))
+            ->assertForbidden();
+
+        $this->postJson('/api/v1/sales/invoices', $this->webInvoicePayload($ownCustomer))
+            ->assertCreated()
+            ->assertJsonPath('data.sales_representative.code', SalesRepresentative::query()->whereKey($ownId)->value('code'));
+    }
+
+    public function test_changing_the_price_on_a_web_invoice_needs_the_price_override_permission(): void
+    {
+        $customer = $this->customer();
+        $this->actingWithPermissions(['sales.invoices.create']);
+
+        $this->postJson('/api/v1/sales/invoices', $this->webInvoicePayload($customer, ['unit_price' => '150.0000']))
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'PRICE_OVERRIDE_NOT_ALLOWED');
+
+        $this->postJson('/api/v1/sales/invoices', $this->webInvoicePayload($customer, ['unit_price' => '100.0000']))
+            ->assertCreated()
+            ->assertJsonPath('data.items.0.unit_price', '100.0000');
+
+        $this->actingWithPermissions(['sales.invoices.create', 'sales.prices.override']);
+        $this->postJson('/api/v1/sales/invoices', $this->webInvoicePayload($customer, ['unit_price' => '150.0000']))
+            ->assertCreated()
+            ->assertJsonPath('data.items.0.unit_price', '150.0000');
+    }
+
+    public function test_free_issue_lines_on_web_invoices_need_the_free_issue_permission(): void
+    {
+        $customer = $this->customer();
+        $this->actingWithPermissions(['sales.invoices.create']);
+
+        $this->postJson('/api/v1/sales/invoices', $this->webInvoicePayload($customer, ['is_free_issue' => true]))
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'FREE_ISSUE_NOT_ALLOWED');
+        $this->assertSame(0, SalesInvoice::query()->count());
+
+        $this->actingWithPermissions(['sales.invoices.create', 'sales.free_issue.create']);
+        $this->postJson('/api/v1/sales/invoices', $this->webInvoicePayload($customer, ['is_free_issue' => true]))->assertCreated();
+    }
+
+    public function test_the_default_sales_representative_role_holds_no_scope_or_override_permissions(): void
+    {
+        $roles = PermissionRegistry::defaultRoles();
+
+        foreach (['collections.receipts.view_all', 'expenses.view_all', 'sales.prices.override', 'sales.free_issue.create'] as $code) {
+            $this->assertNotContains($code, $roles['sales_representative']['permissions'], $code);
+        }
+        $this->assertContains('collections.receipts.view_all', $roles['accountant']['permissions']);
+        $this->assertContains('expenses.view_all', $roles['sales_manager']['permissions']);
     }
 }

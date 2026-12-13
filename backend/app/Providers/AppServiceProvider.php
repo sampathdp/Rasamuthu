@@ -36,7 +36,12 @@ class AppServiceProvider extends ServiceProvider
             Limit::perMinute(30)->by($request->ip()),
         ]);
 
-        RateLimiter::for('sync', fn (Request $request) => Limit::perMinute(60)->by($request->header('X-Device-Id') ?: $request->ip()));
+        // Keyed on the user as well: X-Device-Id is client-supplied, so changing it alone must
+        // not buy a fresh allowance.
+        RateLimiter::for('sync', fn (Request $request) => [
+            Limit::perMinute(60)->by('device|'.($request->user()?->id ?: $request->ip()).'|'.$request->header('X-Device-Id')),
+            Limit::perMinute(120)->by('user|'.($request->user()?->id ?: $request->ip())),
+        ]);
     }
 
     private function configureApiDocumentation(): void

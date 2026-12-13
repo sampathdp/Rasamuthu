@@ -3,9 +3,12 @@
 namespace App\Modules\Expenses\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Http\ApiResponse;
 use App\Modules\Expenses\Models\Expense;
 use App\Modules\Expenses\Services\ExpenseService;
+use App\Modules\Expenses\Services\ExpenseVisibility;
+use App\Modules\Identity\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -14,7 +17,10 @@ use Illuminate\Http\Request;
  */
 class ExpenseController extends Controller
 {
-    public function __construct(private readonly ExpenseService $expenses) {}
+    public function __construct(
+        private readonly ExpenseService $expenses,
+        private readonly ExpenseVisibility $visibility,
+    ) {}
 
     public function store(Request $request): JsonResponse
     {
@@ -34,29 +40,59 @@ class ExpenseController extends Controller
             'sales_representative_id' => ['nullable', 'integer', 'exists:sales_representatives,id'],
         ]);
 
+        /** @var User $user */
+        $user = $request->user();
+        $ownRepresentativeId = $this->visibility->restrictedRepresentativeId($user);
+        if ($ownRepresentativeId !== null && $ownRepresentativeId !== 0) {
+            // A representative records expenses only under their own name.
+            if (isset($validated['sales_representative_id']) && (int) $validated['sales_representative_id'] !== $ownRepresentativeId) {
+                throw new BusinessRuleException('FORBIDDEN', 'You can only record expenses for your own sales representative.', status: 403);
+            }
+            $validated['sales_representative_id'] = $ownRepresentativeId;
+        }
+
         return ApiResponse::success($this->present($this->expenses->submit($validated + ['origin' => 'web'])), 201);
     }
 
-    public function show(Expense $expense): JsonResponse
+    public function show(Request $request, Expense $expense): JsonResponse
     {
+        $this->ensureVisible($request, $expense);
+
         return ApiResponse::success($this->present($expense));
     }
 
-    public function approve(Expense $expense): JsonResponse
+    public function approve(Request $request, Expense $expense): JsonResponse
     {
+        $this->ensureVisible($request, $expense);
+
         return ApiResponse::success($this->present($this->expenses->approve($expense)));
     }
 
     public function reject(Request $request, Expense $expense): JsonResponse
     {
+        $this->ensureVisible($request, $expense);
         $validated = $request->validate(['reason' => ['required', 'string', 'max:500']]);
 
         return ApiResponse::success($this->present($this->expenses->reject($expense, $validated['reason'])));
     }
 
-    public function post(Expense $expense): JsonResponse
+    public function post(Request $request, Expense $expense): JsonResponse
     {
+        $this->ensureVisible($request, $expense);
+
         return ApiResponse::success($this->present($this->expenses->post($expense)));
+    }
+
+    /**
+     * Out-of-scope expenses answer 404 so another representative's expense ids cannot be probed.
+     */
+    private function ensureVisible(Request $request, Expense $expense): void
+    {
+        /** @var User $user */
+        $user = $request->user();
+        if (! $this->visibility->canSee($user, $expense)) {
+            throw new BusinessRuleException('NOT_FOUND', 'The requested resource was not found.', status: 404);
+        }
     }
 
     /**

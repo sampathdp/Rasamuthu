@@ -5,7 +5,10 @@ namespace App\Modules\Collections\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\Collections\Models\CustomerReceipt;
 use App\Modules\Collections\Services\CustomerReceiptService;
+use App\Modules\Collections\Services\ReceiptVisibility;
+use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Http\ApiResponse;
+use App\Modules\Identity\Models\User;
 use App\Modules\Sales\Models\SalesInvoice;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -16,7 +19,10 @@ use Illuminate\Support\Facades\DB;
  */
 class CustomerReceiptController extends Controller
 {
-    public function __construct(private readonly CustomerReceiptService $receipts) {}
+    public function __construct(
+        private readonly CustomerReceiptService $receipts,
+        private readonly ReceiptVisibility $visibility,
+    ) {}
 
     /**
      * Create and post a receipt, then allocate it to invoices (explicitly or oldest-first).
@@ -60,16 +66,31 @@ class CustomerReceiptController extends Controller
         return ApiResponse::success($this->present($receipt), 201);
     }
 
-    public function show(CustomerReceipt $customerReceipt): JsonResponse
+    public function show(Request $request, CustomerReceipt $customerReceipt): JsonResponse
     {
+        $this->ensureVisible($request, $customerReceipt);
+
         return ApiResponse::success($this->present($customerReceipt));
     }
 
     public function reverse(Request $request, CustomerReceipt $customerReceipt): JsonResponse
     {
+        $this->ensureVisible($request, $customerReceipt);
         $validated = $request->validate(['reason' => ['required', 'string', 'max:500']]);
 
         return ApiResponse::success($this->present($this->receipts->reverse($customerReceipt, $validated['reason'])));
+    }
+
+    /**
+     * Out-of-scope receipts answer 404 so another representative's receipt ids cannot be probed.
+     */
+    private function ensureVisible(Request $request, CustomerReceipt $receipt): void
+    {
+        /** @var User $user */
+        $user = $request->user();
+        if (! $this->visibility->canSee($user, $receipt)) {
+            throw new BusinessRuleException('NOT_FOUND', 'The requested resource was not found.', status: 404);
+        }
     }
 
     /**

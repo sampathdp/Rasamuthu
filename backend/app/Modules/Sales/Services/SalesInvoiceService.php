@@ -92,6 +92,8 @@ class SalesInvoiceService
             $date = (string) $data['invoice_date'];
             $priceListId = $data['price_list_id'] ?? $customer->price_list_id;
             $trustClientPrices = ($data['origin'] ?? 'web') === 'web';
+            // Web callers say whether the user may enter their own price (sales.prices.override).
+            $allowPriceOverride = (bool) ($data['allow_price_override'] ?? true);
 
             if ($customer->status !== 'active') {
                 throw new BusinessRuleException('CUSTOMER_NOT_ACTIVE', "Customer {$customer->code} is {$customer->status}.");
@@ -110,7 +112,7 @@ class SalesInvoiceService
 
                 $isFree = (bool) ($item['is_free_issue'] ?? false);
                 $resolved = $this->prices->resolve($product->id, (int) $item['unit_id'], $data['price_list_id'] ?? null, $date, $customer);
-                $unitPrice = $this->determinePrice($product, $item, $resolved, $isFree, $trustClientPrices);
+                $unitPrice = $this->determinePrice($product, $item, $resolved, $isFree, $trustClientPrices, $allowPriceOverride);
                 $lineIncludesTax = $resolved['includes_tax'] ?? false;
                 $pricesIncludeTax ??= $lineIncludesTax;
 
@@ -513,13 +515,25 @@ class SalesInvoiceService
      * @param  array<string, mixed>  $item
      * @param  array{price: string, minimum_price: string, includes_tax: bool, price_list_id: int}|null  $resolved
      */
-    private function determinePrice(Product $product, array $item, ?array $resolved, bool $isFree, bool $trustClientPrices): BigDecimal
+    private function determinePrice(Product $product, array $item, ?array $resolved, bool $isFree, bool $trustClientPrices, bool $allowPriceOverride = true): BigDecimal
     {
         if ($isFree) {
             return BigDecimal::zero();
         }
 
         $requested = isset($item['unit_price']) ? Decimal::of($item['unit_price']) : null;
+
+        if ($trustClientPrices && ! $allowPriceOverride && $requested !== null) {
+            // The user may confirm the configured price but not replace it.
+            if ($resolved === null) {
+                throw new BusinessRuleException('PRICE_NOT_FOUND', "No selling price is configured for {$product->code} on this date.");
+            }
+            if (! $requested->isEqualTo($resolved['price'])) {
+                throw new BusinessRuleException('PRICE_OVERRIDE_NOT_ALLOWED', "You are not allowed to change the price of {$product->code}; the configured price is {$resolved['price']}.", status: 403);
+            }
+
+            return Decimal::of($resolved['price'])->toScale(4);
+        }
 
         if ($resolved === null) {
             if ($requested === null || ! $trustClientPrices) {

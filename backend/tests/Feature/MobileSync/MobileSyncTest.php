@@ -26,6 +26,8 @@ class MobileSyncTest extends TestCase
 
     private Warehouse $vehicleStore;
 
+    private int $representativeId;
+
     private string $deviceIdentifier = 'android-test-device-0001';
 
     protected function setUp(): void
@@ -33,8 +35,8 @@ class MobileSyncTest extends TestCase
         parent::setUp();
         $this->setUpErp();
 
-        $this->rep = $this->userWithPermissions(['mobile.sync']);
-        $representativeId = DB::table('sales_representatives')->insertGetId([
+        $this->rep = $this->userWithPermissions(['mobile.sync', 'sales.invoices.create', 'collections.receipts.create', 'expenses.create']);
+        $this->representativeId = $representativeId = DB::table('sales_representatives')->insertGetId([
             'ulid' => (string) Str::ulid(), 'branch_id' => $this->branch->id, 'user_id' => $this->rep->id,
             'code' => 'REP01', 'name' => 'Route rep', 'cash_holding_limit' => '0', 'status' => 'active',
             'created_at' => now(), 'updated_at' => now(),
@@ -67,7 +69,7 @@ class MobileSyncTest extends TestCase
             'type' => 'sales_invoice',
             'client_created_at' => '2026-12-05T08:15:00+05:30',
             'payload' => [
-                'customer_id' => $this->customer()->ulid,
+                'customer_id' => $this->customer(['default_sales_representative_id' => $this->representativeId])->ulid,
                 'warehouse_id' => $this->vehicleStore->ulid,
                 'sale_type' => 'cash',
                 'invoice_date' => '2026-12-05',
@@ -192,5 +194,114 @@ class MobileSyncTest extends TestCase
         $this->sync([['client_transaction_id' => (string) Str::ulid()] + $item])->assertJsonPath('data.results.0.status', 'processed');
 
         $this->assertSame(2, DB::table('gps_locations')->count());
+    }
+
+    public function test_a_duplicate_acknowledgement_returns_the_original_server_id(): void
+    {
+        $item = $this->invoiceItem((string) Str::ulid());
+
+        $first = $this->sync([$item])->assertJsonPath('data.results.0.status', 'processed');
+        $serverId = $first->json('data.results.0.server_id');
+        $this->assertNotNull($serverId);
+
+        $this->sync([$item])
+            ->assertJsonPath('data.results.0.status', 'duplicate')
+            ->assertJsonPath('data.results.0.server_id', $serverId);
+    }
+
+    public function test_an_invoice_for_a_customer_of_another_representative_is_rejected(): void
+    {
+        $item = $this->invoiceItem((string) Str::ulid());
+        $item['payload']['customer_id'] = $this->customer()->ulid;
+
+        $this->sync([$item])
+            ->assertJsonPath('data.results.0.status', 'rejected')
+            ->assertJsonPath('data.results.0.error_code', 'CUSTOMER_NOT_ASSIGNED');
+
+        $this->assertSame(0, DB::table('sales_invoices')->count());
+    }
+
+    public function test_a_receipt_for_a_customer_of_another_representative_is_rejected(): void
+    {
+        $item = [
+            'client_transaction_id' => (string) Str::ulid(),
+            'type' => 'customer_receipt',
+            'payload' => [
+                'customer_id' => $this->customer()->ulid,
+                'receipt_date' => '2026-12-05',
+                'payments' => [[
+                    'payment_method_code' => 'CASH',
+                    'cash_bank_account_id' => DB::table('cash_bank_accounts')->where('id', $this->cashAccountId())->value('ulid'),
+                    'amount' => '100.00',
+                ]],
+            ],
+        ];
+
+        $this->sync([$item])
+            ->assertJsonPath('data.results.0.status', 'rejected')
+            ->assertJsonPath('data.results.0.error_code', 'CUSTOMER_NOT_ASSIGNED');
+
+        $this->assertSame(0, DB::table('customer_receipts')->count());
+    }
+
+    public function test_free_issue_lines_need_the_free_issue_permission(): void
+    {
+        $this->sync([$this->invoiceItem((string) Str::ulid(), '2', ['is_free_issue' => true])])
+            ->assertJsonPath('data.results.0.status', 'rejected')
+            ->assertJsonPath('data.results.0.error_code', 'FREE_ISSUE_NOT_ALLOWED');
+
+        $this->assertSame(0, DB::table('sales_invoices')->count());
+        $this->assertSame('50.0000', app(InventoryLedgerService::class)->availableQuantity($this->productA->id, $this->vehicleStore->id));
+    }
+
+    public function test_each_transaction_type_needs_its_own_permission(): void
+    {
+        $limitedUser = $this->userWithPermissions(['mobile.sync']);
+        $limitedRepresentativeId = DB::table('sales_representatives')->insertGetId([
+            'ulid' => (string) Str::ulid(), 'branch_id' => $this->branch->id, 'user_id' => $limitedUser->id,
+            'code' => 'REP02', 'name' => 'Limited rep', 'cash_holding_limit' => '0', 'status' => 'active',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $deviceId = DB::table('mobile_devices')->where('device_identifier', $this->deviceIdentifier)->value('id');
+        DB::table('device_assignments')->where('mobile_device_id', $deviceId)->update(['assigned_to' => now()]);
+        DB::table('device_assignments')->insert([
+            'mobile_device_id' => $deviceId, 'sales_representative_id' => $limitedRepresentativeId,
+            'assigned_from' => now()->subSecond(), 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        Sanctum::actingAs($limitedUser);
+
+        $item = $this->invoiceItem((string) Str::ulid());
+        $item['payload']['customer_id'] = $this->customer(['default_sales_representative_id' => $limitedRepresentativeId])->ulid;
+
+        $this->sync([$item])
+            ->assertJsonPath('data.results.0.status', 'rejected')
+            ->assertJsonPath('data.results.0.error_code', 'FORBIDDEN');
+
+        $this->assertSame(0, DB::table('sales_invoices')->count());
+    }
+
+    public function test_a_device_without_a_representative_cannot_sync(): void
+    {
+        $deviceId = DB::table('mobile_devices')->where('device_identifier', $this->deviceIdentifier)->value('id');
+        DB::table('device_assignments')->where('mobile_device_id', $deviceId)->update(['assigned_to' => now()]);
+
+        $this->sync([$this->invoiceItem((string) Str::ulid())])
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'DEVICE_NOT_ASSIGNED');
+
+        $this->assertSame(0, DB::table('sales_invoices')->count());
+    }
+
+    public function test_a_device_cannot_be_approved_without_a_representative(): void
+    {
+        $this->postJson('/api/v1/mobile/devices', ['device_identifier' => 'unassigned-device', 'platform' => 'android'])->assertCreated();
+        Sanctum::actingAs($this->userWithPermissions(['mobile.devices.manage']));
+        $deviceUlid = DB::table('mobile_devices')->where('device_identifier', 'unassigned-device')->value('ulid');
+
+        $this->postJson("/api/v1/mobile/devices/{$deviceUlid}/approve", [])
+            ->assertUnprocessable()
+            ->assertJsonPath('error.code', 'VALIDATION_FAILED');
+
+        $this->assertSame('pending', DB::table('mobile_devices')->where('ulid', $deviceUlid)->value('status'));
     }
 }

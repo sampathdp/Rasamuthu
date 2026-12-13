@@ -40,8 +40,15 @@ class SyncBatchProcessor
      */
     public function process(User $user, MobileDevice $device, string $clientBatchId, array $items, ?string $appVersion = null): array
     {
+        $representativeId = $device->currentSalesRepresentativeId();
+        if ($representativeId === null) {
+            // Without an assignment, documents would be credited to the customer's default
+            // representative instead of the person who made the sale.
+            throw new BusinessRuleException('DEVICE_NOT_ASSIGNED', 'This device is not assigned to a sales representative. Ask an administrator to assign it.', status: 403);
+        }
+
         $batch = $this->openBatch($user, $device, $clientBatchId, count($items), $appVersion);
-        $context = new SyncContext($user, $device, $batch, $device->currentSalesRepresentativeId());
+        $context = new SyncContext($user, $device, $batch, $representativeId);
 
         $results = [];
         foreach ($items as $item) {
@@ -124,6 +131,9 @@ class SyncBatchProcessor
         if ($handler === null) {
             return $this->fail($record, SyncItemStatus::Rejected, 'UNSUPPORTED_TYPE', "Unsupported transaction type [{$item['type']}].");
         }
+        if (! $context->user->hasPermission($handler->requiredPermission())) {
+            return $this->fail($record, SyncItemStatus::Rejected, 'FORBIDDEN', "You are not allowed to submit {$item['type']} transactions.");
+        }
 
         try {
             $payload = Validator::make($item['payload'], $handler->rules())->validate();
@@ -142,6 +152,7 @@ class SyncBatchProcessor
                     'server_entity_type' => $result->entityType,
                     'server_entity_id' => $result->entityId,
                     'server_reference' => $result->reference,
+                    'server_public_id' => $result->publicId,
                     'error_code' => null,
                     'error_message' => null,
                     'attempts' => $locked->attempts + 1,
@@ -201,7 +212,7 @@ class SyncBatchProcessor
             'status' => $status->value,
             'server_entity_type' => $record?->server_entity_type,
             'server_reference' => $record?->server_reference,
-            'server_id' => $publicId,
+            'server_id' => $publicId ?? $record?->server_public_id,
             'error_code' => $errorCode,
             'error_message' => $errorMessage,
             'error_details' => $details ?: null,

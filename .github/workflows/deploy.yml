@@ -50,9 +50,100 @@ env:
   BACKEND_PATH: backend
 
 jobs:
+  # Test gate: nothing is deployed unless the backend test suite and the frontend checks pass.
+  test-backend:
+    name: Test Backend (PHPUnit)
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: root
+          MYSQL_DATABASE: rasamuthu_erp_test
+          MYSQL_USER: erp
+          MYSQL_PASSWORD: erp_local_only
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=10s --health-timeout=5s --health-retries=10
+    steps:
+      - uses: actions/checkout@v4
+
+      # MySQL 8.4 enables binary logging by default; matches the local test database setup.
+      - name: Allow stored functions and triggers
+        run: mysql -h 127.0.0.1 -uroot -proot -e "SET GLOBAL log_bin_trust_function_creators = 1;"
+
+      - name: Setup PHP
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, bcmath, intl, pdo, pdo_mysql, tokenizer, xml, ctype, json, fileinfo, openssl, zip
+          tools: composer:v2
+          coverage: none
+
+      - name: Install composer dependencies (with dev)
+        working-directory: backend
+        run: composer install --prefer-dist --no-interaction --no-progress
+
+      - name: Prepare environment
+        working-directory: backend
+        run: |
+          cp .env.example .env
+          php artisan key:generate --no-interaction
+
+      # Informational until the existing code base is confirmed clean: flip continue-on-error to false then.
+      - name: Code style (Pint)
+        working-directory: backend
+        continue-on-error: true
+        run: vendor/bin/pint --test
+
+      - name: Static analysis (Larastan)
+        working-directory: backend
+        continue-on-error: true
+        run: vendor/bin/phpstan analyse --no-progress --memory-limit=1G
+
+      # Explicit DB_* env wins over phpunit.xml (which only sets values that are not already set).
+      - name: Run test suite
+        working-directory: backend
+        env:
+          DB_CONNECTION: mysql
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_DATABASE: rasamuthu_erp_test
+          DB_USERNAME: erp
+          DB_PASSWORD: erp_local_only
+        run: php artisan test --compact
+
+  test-frontend:
+    name: Test Frontend (lint & types)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install dependencies
+        working-directory: frontend
+        run: npm ci
+
+      - name: Lint
+        working-directory: frontend
+        run: npm run lint
+
+      - name: Type check
+        working-directory: frontend
+        run: npm run typecheck
+
   deploy-backend:
     name: Build & Deploy Backend (Laravel)
     runs-on: ubuntu-latest
+    needs: [test-backend, test-frontend]
     steps:
       # fetch-depth: 0 so the "new migrations" step below can diff the pushed
       # commit range (default shallow checkout has no history to compare).
