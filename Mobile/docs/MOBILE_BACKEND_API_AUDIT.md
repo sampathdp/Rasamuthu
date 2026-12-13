@@ -48,7 +48,7 @@ Legend for "Usable": **Yes** = usable by a user with the default sales represent
 | `/auth/login` | POST | none (throttle `login`) | — | `login` (username or email), `password`, `device_name` (required, ≤100), `device_identifier` (optional) | `data`: `token_type`, `access_token`, `expires_at`, `user` (UserResource), `permissions[]` | Yes |
 | `/auth/me` | GET | bearer | — | — | `data`: `user`, `permissions[]`, `is_super_administrator` | Yes |
 | `/auth/logout` | POST | bearer | — | — | `data.signed_out` | Yes |
-| `/auth/change-password` | POST | bearer | — | `current_password`, `password` (+confirmation per request class) | `data.password_changed` | Yes (not used in v1 of the app) |
+| `/auth/change-password` | POST | bearer | — | `current_password`, `password` (+confirmation per request class) | `data.password_changed` | Yes (forced first-login password change) |
 
 UserResource fields: `id`, `name`, `username`, `email`, `phone`, `status`, `must_change_password`, `last_login_at`, `roles[]` (codes), `created_at`.
 

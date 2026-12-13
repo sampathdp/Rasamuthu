@@ -7,7 +7,7 @@
 - **Lockout:** after `ERP_MAX_FAILED_LOGINS` (5) failures, the account locks for `ERP_LOCKOUT_MINUTES` (15) (`423 ACCOUNT_LOCKED`).
 - Every attempt is recorded in `login_histories` (user, login, success, reason, IP, user agent, device).
 - Login is rate limited (10/min per login+IP, 30/min per IP).
-- **Passwords:** bcrypt (Laravel `hashed` cast). Policy: at least 10 characters with mixed case, letters and numbers. A password change requires the current password and revokes all other tokens. Admin-set passwords set `must_change_password`.
+- **Passwords:** bcrypt (Laravel `hashed` cast). Policy: at least 10 characters with mixed case, letters and numbers. A password change requires the current password and revokes all other tokens. Admin-set passwords (new account, reset, `erp:create-admin`) set `must_change_password`; until the user changes it, every API route except `auth/me`, `auth/logout` and `auth/change-password` answers 403 `PASSWORD_CHANGE_REQUIRED`. The web app and the mobile app send the user straight to a change-password screen.
 - Only `active` users can sign in. Suspended or disabled users are also denied by the Gate even with an existing token.
 
 ## Authorization

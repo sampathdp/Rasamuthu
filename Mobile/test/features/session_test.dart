@@ -31,6 +31,38 @@ void main() {
     expect(s.needsDeviceGate, isTrue);
   });
 
+  test('an administrator-set password must be changed before the device is registered', () async {
+    final api = FakeApi();
+    stubSignIn(api);
+    final firstLogin = {
+      'data': {
+        'token_type': 'Bearer',
+        'access_token': '1|secret-token',
+        'user': userJson(mustChangePassword: true),
+        'permissions': repPermissions,
+      }
+    };
+    api.reply('POST', 'auth/login', 200, firstLogin);
+    api.reply('POST', 'auth/change-password', 200, {'data': {'password_changed': true}});
+    final c = makeContainer(api);
+
+    await c.read(sessionProvider.notifier).login('nimal', 'Temp-Passw0rd-1');
+
+    expect(c.read(sessionProvider).needsPasswordChange, isTrue);
+    expect(c.read(sessionProvider).needsDeviceGate, isFalse);
+    expect(api.calls('POST', 'mobile/devices'), isEmpty);
+
+    await c.read(sessionProvider.notifier).changePassword(currentPassword: 'Temp-Passw0rd-1', newPassword: 'Own-Passw0rd-22');
+
+    final body = api.calls('POST', 'auth/change-password').single.json;
+    expect(body['current_password'], 'Temp-Passw0rd-1');
+    expect(body['password'], 'Own-Passw0rd-22');
+    expect(body['password_confirmation'], 'Own-Passw0rd-22');
+    expect(c.read(sessionProvider).needsPasswordChange, isFalse);
+    expect(api.calls('POST', 'mobile/devices'), hasLength(1));
+    expect(c.read(sessionProvider).deviceActive, isTrue);
+  });
+
   test('wrong credentials surface INVALID_CREDENTIALS and keep the user signed out', () async {
     final api = FakeApi();
     api.reply('POST', 'auth/login', 401, {'message': 'The username or password is incorrect.', 'error': {'code': 'INVALID_CREDENTIALS'}});

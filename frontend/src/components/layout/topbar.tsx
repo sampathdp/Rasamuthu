@@ -1,10 +1,11 @@
 "use client";
 
-import { Building2, ChevronDown, LogOut, Menu, Moon, Sun, UserCog } from "lucide-react";
+import { Building2, ChevronDown, Download, LogOut, Menu, Moon, Smartphone, Sun, UserCog } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { THEME_KEY } from "@/lib/config";
 import { label, longDate } from "@/lib/format";
+import { mobileReleaseUrl, useLatestMobileRelease } from "@/lib/mobile-release";
 import { useSession } from "@/lib/session";
 
 function initials(name: string) {
@@ -18,6 +19,8 @@ function initials(name: string) {
 
 export function Topbar({ onOpenMobile }: { onOpenMobile: () => void }) {
   const { user, signOut } = useSession();
+  // Shown only once the deploy workflow has published a build.
+  const app = useLatestMobileRelease().data;
   const [menuOpen, setMenuOpen] = useState(false);
   const [theme, setTheme] = useState<"light" | "dark" | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -70,6 +73,20 @@ export function Topbar({ onOpenMobile }: { onOpenMobile: () => void }) {
       <div className="hidden min-w-0 text-[13px] text-fg-muted md:block">{user ? longDate(new Date()) : " "}</div>
 
       <div className="ml-auto flex items-center gap-1.5 sm:gap-2">
+        {app && (
+          <a
+            href={mobileReleaseUrl(app)}
+            download={app.file}
+            className="inline-flex h-9 items-center gap-2 rounded-lg border border-accent-line bg-accent-soft px-2.5 text-[13px] font-medium text-accent hover:bg-accent-line/30 sm:px-3"
+            title={`Download the Android app, version ${app.version}`}
+            aria-label={`Download the Android app, version ${app.version}`}
+          >
+            <Smartphone className="size-4 shrink-0" aria-hidden />
+            <span className="hidden sm:inline">Get the app</span>
+            <Download className="size-4 shrink-0" aria-hidden />
+          </a>
+        )}
+
         <button
           type="button"
           onClick={toggleTheme}

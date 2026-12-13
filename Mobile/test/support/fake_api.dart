@@ -102,14 +102,14 @@ ProviderContainer makeContainer(FakeApi api, {MemorySecureStore? store, List<Ove
   return container;
 }
 
-Map<String, dynamic> userJson({String name = 'Nimal Perera'}) => {
+Map<String, dynamic> userJson({String name = 'Nimal Perera', bool mustChangePassword = false}) => {
       'id': '01JUSER0000000000000000000',
       'name': name,
       'username': 'nimal',
       'email': 'nimal@example.lk',
       'phone': '0770000000',
       'status': 'active',
-      'must_change_password': false,
+      'must_change_password': mustChangePassword,
       'roles': ['sales_representative'],
     };
 

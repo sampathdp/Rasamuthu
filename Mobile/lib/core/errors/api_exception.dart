@@ -154,6 +154,8 @@ String friendlyMessageFor(String? code, String serverMessage) {
     'INVALID_CREDENTIALS': 'Incorrect username or password',
     'ACCOUNT_LOCKED': 'Account temporarily locked',
     'ACCOUNT_DISABLED': 'Account is not active',
+    'PASSWORD_CHANGE_REQUIRED': 'Choose a new password first',
+    'INVALID_CURRENT_PASSWORD': 'Current password is incorrect',
     'UNAUTHENTICATED': 'Your session has expired',
     'VALIDATION_FAILED': 'Some values are invalid',
     'TOO_MANY_REQUESTS': 'Too many requests, wait a moment',

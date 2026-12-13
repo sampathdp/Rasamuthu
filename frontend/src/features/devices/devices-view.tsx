@@ -17,7 +17,8 @@ import { invalidate, useQuery } from "@/lib/api/query";
 import { PATHS, useReps } from "@/lib/api/resources";
 import type { MobileDevice, MobileDeviceStatus } from "@/lib/api/types";
 import { dateTime, int } from "@/lib/format";
-import { MobileAppCard, useLatestMobileRelease } from "./mobile-app-card";
+import { useLatestMobileRelease } from "@/lib/mobile-release";
+import { MobileAppCard } from "./mobile-app-card";
 
 const STATUS: Record<MobileDeviceStatus, { label: string; tone: Tone }> = {
   pending: { label: "Pending approval", tone: "warning" },

@@ -39,9 +39,13 @@ class SessionState {
 
   bool get deviceActive => device == DeviceApproval.active;
 
+  /// The password was set by an administrator (new account or reset). The server refuses
+  /// every other call until the representative chooses their own, so this comes first.
+  bool get needsPasswordChange => status == SessionStatus.authenticated && (user?.mustChangePassword ?? false);
+
   /// Whether the device gate screen must be shown.
   bool get needsDeviceGate =>
-      status == SessionStatus.authenticated && !deviceActive && !viewOnlyAcknowledged;
+      status == SessionStatus.authenticated && !needsPasswordChange && !deviceActive && !viewOnlyAcknowledged;
 
   SessionState copyWith({
     SessionStatus? status,
@@ -127,9 +131,20 @@ class SessionController extends Notifier<SessionState> {
     await refreshDevice();
   }
 
+  /// Sets the representative's own password, then reloads the profile (which clears
+  /// [SessionState.needsPasswordChange]) and registers the device.
+  /// Throws [ApiException] on failure so the form can show the message.
+  Future<void> changePassword({required String currentPassword, required String newPassword}) async {
+    final repo = ref.read(authRepositoryProvider);
+    await repo.changePassword(currentPassword: currentPassword, newPassword: newPassword);
+    final me = await repo.me();
+    state = state.copyWith(user: me.user, permissions: me.permissions, isSuperAdministrator: me.isSuperAdministrator);
+    await refreshDevice();
+  }
+
   /// Registers (or refreshes) the device to learn its approval status.
   Future<void> refreshDevice() async {
-    if (state.status != SessionStatus.authenticated) return;
+    if (state.status != SessionStatus.authenticated || state.needsPasswordChange) return;
     if (!state.can(Perm.mobileSync)) {
       state = state.copyWith(device: DeviceApproval.notPermitted, clearDeviceError: true);
       return;

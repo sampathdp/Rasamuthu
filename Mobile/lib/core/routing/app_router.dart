@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../features/authentication/application/session_controller.dart';
+import '../../features/authentication/presentation/change_password_screen.dart';
 import '../../features/authentication/presentation/device_gate_screen.dart';
 import '../../features/authentication/presentation/login_screen.dart';
 import '../../features/collections/presentation/collections_screen.dart';
@@ -50,13 +51,15 @@ final routerProvider = Provider<GoRouter>((ref) {
         return loc == '/splash' ? null : '/splash';
       }
       if (s.status == SessionStatus.unauthenticated) return loc == '/login' ? null : '/login';
+      if (s.needsPasswordChange) return loc == '/password' ? null : '/password';
       if (s.needsDeviceGate) return loc == '/device' ? null : '/device';
-      if (loc == '/login' || loc == '/splash' || loc == '/device') return '/home';
+      if (loc == '/login' || loc == '/splash' || loc == '/device' || loc == '/password') return '/home';
       return null;
     },
     routes: [
       GoRoute(path: '/splash', builder: (_, _) => const SplashScreen()),
       GoRoute(path: '/login', pageBuilder: (_, s) => _fade(s, const LoginScreen())),
+      GoRoute(path: '/password', builder: (_, _) => const ChangePasswordScreen()),
       GoRoute(path: '/device', builder: (_, _) => const DeviceGateScreen()),
       StatefulShellRoute.indexedStack(
         builder: (context, state, shell) => _HomeShell(shell: shell),

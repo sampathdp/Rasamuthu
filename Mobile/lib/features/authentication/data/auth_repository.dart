@@ -28,7 +28,8 @@ class DeviceRegistration {
   final DeviceApproval status;
 }
 
-/// Endpoints: `POST auth/login`, `GET auth/me`, `POST auth/logout`, `POST mobile/devices`.
+/// Endpoints: `POST auth/login`, `GET auth/me`, `POST auth/logout`, `POST auth/change-password`,
+/// `POST mobile/devices`.
 class AuthRepository {
   AuthRepository(this._api, this._device);
 
@@ -62,6 +63,15 @@ class AuthRepository {
   }
 
   Future<void> logout() => _api.postData('auth/logout');
+
+  /// `POST auth/change-password`. The server clears `must_change_password` and revokes the
+  /// user's other tokens; this device keeps its token.
+  Future<void> changePassword({required String currentPassword, required String newPassword}) =>
+      _api.postData('auth/change-password', body: {
+        'current_password': currentPassword,
+        'password': newPassword,
+        'password_confirmation': newPassword,
+      });
 
   /// Registers or refreshes this device. Returns the current approval status.
   Future<DeviceRegistration> registerDevice() async {

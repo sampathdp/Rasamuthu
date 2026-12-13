@@ -1,10 +1,11 @@
 "use client";
 
-import { LogIn } from "lucide-react";
+import { Download, LogIn, Smartphone } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
 import { Notice } from "@/components/ui/states";
+import { mobileReleaseUrl, useLatestMobileRelease } from "@/lib/mobile-release";
 
 /** Only same-site paths are accepted as the post-login destination. */
 function safeNext(): string {
@@ -17,6 +18,7 @@ export function LoginView() {
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const app = useLatestMobileRelease().data;
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -76,6 +78,22 @@ export function LoginView() {
           </Button>
         </form>
         <p className="mt-4 text-center text-[12px] text-fg-subtle">Accounts lock for 15 minutes after 5 failed attempts.</p>
+        {app && (
+          <a
+            href={mobileReleaseUrl(app)}
+            download={app.file}
+            className="mt-4 flex items-center gap-3 rounded-xl border border-border bg-surface px-4 py-3 text-left shadow-card hover:bg-surface-2"
+          >
+            <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-accent-soft text-accent">
+              <Smartphone className="size-[18px]" aria-hidden />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block text-[13px] font-medium text-fg">Sales representative? Get the Android app</span>
+              <span className="block text-[12px] text-fg-muted">Version {app.version} · open this page on the phone and tap to install</span>
+            </span>
+            <Download className="size-4 shrink-0 text-fg-subtle" aria-hidden />
+          </a>
+        )}
       </div>
     </main>
   );

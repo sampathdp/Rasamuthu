@@ -7,6 +7,7 @@ use App\Modules\Core\Http\Middleware\EnforceIdempotency;
 use App\Modules\Core\Http\Middleware\LogApiRequest;
 use App\Modules\Core\Models\IdempotencyKey;
 use App\Modules\GPS\Services\GpsIngestionService;
+use App\Modules\Identity\Http\Middleware\EnsurePasswordChanged;
 use Illuminate\Auth\Access\AuthorizationException;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
@@ -30,7 +31,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
-        $middleware->alias(['idempotent' => EnforceIdempotency::class]);
+        $middleware->alias(['idempotent' => EnforceIdempotency::class, 'password.changed' => EnsurePasswordChanged::class]);
         $middleware->api(prepend: [AssignRequestId::class], append: [LogApiRequest::class]);
     })
     ->withSchedule(function (): void {

@@ -116,6 +116,45 @@ class AuthenticationTest extends TestCase
         $this->assertSame(1, DB::table('personal_access_tokens')->where('tokenable_id', $user->id)->count());
     }
 
+    public function test_administrator_set_password_blocks_the_api_until_the_user_chooses_a_new_one(): void
+    {
+        $user = $this->userWithPermissions(['master_data.customers.view'], ['must_change_password' => true]);
+        $token = $user->createToken('phone')->plainTextToken;
+
+        $this->withToken($token)->getJson('/api/v1/customers')
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'PASSWORD_CHANGE_REQUIRED');
+        $this->withToken($token)->postJson('/api/v1/mobile/devices', ['device_identifier' => 'abc'])
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'PASSWORD_CHANGE_REQUIRED');
+        $this->withToken($token)->getJson('/api/v1/auth/me')
+            ->assertOk()
+            ->assertJsonPath('data.user.must_change_password', true);
+
+        $this->withToken($token)->postJson('/api/v1/auth/change-password', [
+            'current_password' => UserFactory::TEST_PASSWORD,
+            'password' => 'N3w-Secure-Passw0rd!',
+            'password_confirmation' => 'N3w-Secure-Passw0rd!',
+        ])->assertOk();
+
+        $this->assertFalse($user->fresh()->must_change_password);
+        $this->withToken($token)->getJson('/api/v1/customers')->assertOk();
+    }
+
+    public function test_user_created_by_an_administrator_must_change_the_password_on_first_sign_in(): void
+    {
+        $this->actingWithPermissions(['users.manage']);
+        $this->postJson('/api/v1/users', [
+            'name' => 'Rep One',
+            'username' => 'rep_one',
+            'password' => 'Temp-Passw0rd-1',
+        ])->assertSuccessful();
+
+        $this->postJson('/api/v1/auth/login', ['login' => 'rep_one', 'password' => 'Temp-Passw0rd-1', 'device_name' => 'phone'])
+            ->assertOk()
+            ->assertJsonPath('data.user.must_change_password', true);
+    }
+
     public function test_passwords_and_tokens_are_never_written_to_the_audit_log(): void
     {
         $user = $this->userWithPermissions([]);
