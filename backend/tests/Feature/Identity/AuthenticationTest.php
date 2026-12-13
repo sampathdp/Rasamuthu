@@ -121,7 +121,7 @@ class AuthenticationTest extends TestCase
         $user = $this->userWithPermissions(['master_data.customers.view'], ['must_change_password' => true]);
         $token = $user->createToken('phone')->plainTextToken;
 
-        $this->withToken($token)->getJson('/api/v1/customers')
+        $this->withToken($token)->getJson('/api/v1/master-data/customers')
             ->assertForbidden()
             ->assertJsonPath('error.code', 'PASSWORD_CHANGE_REQUIRED');
         $this->withToken($token)->postJson('/api/v1/mobile/devices', ['device_identifier' => 'abc'])

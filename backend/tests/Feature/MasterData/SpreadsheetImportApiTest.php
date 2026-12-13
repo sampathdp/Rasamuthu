@@ -54,7 +54,7 @@ class SpreadsheetImportApiTest extends TestCase
         $this->postJson('/api/v1/master-data/customers/import', ['rows' => [
             ['code' => 'C-OK', 'name' => 'Valid', 'branch_code' => 'HO'],
             ['code' => 'C-BAD', 'name' => 'Invalid', 'branch_code' => 'NOPE', 'email' => 'not-an-email'],
-            ['name' => 'No code', 'branch_code' => 'HO'],
+            ['code' => 'C-NONAME', 'branch_code' => 'HO'],
         ]])->assertStatus(422)
             ->assertJsonPath('error.code', 'IMPORT_FAILED')
             ->assertJsonCount(2, 'error.details.rows')
