@@ -15,8 +15,12 @@ use App\Modules\Sales\Services\SalesInvoiceService;
 use App\Modules\Warehouses\Models\Warehouse;
 
 /**
- * Creates and posts a sales invoice captured offline. Prices, discounts limits, tax and totals
- * are recalculated by SalesInvoiceService; client amounts are ignored.
+ * Creates and posts a sales invoice captured offline. Discount limits, tax and totals are
+ * recalculated by SalesInvoiceService; client amounts are ignored.
+ *
+ * A line's "unit_price" is used only when the user holds "sales.prices.override", and never
+ * below the product's minimum price; for anyone else it is ignored and the configured price is
+ * charged, so an invoice captured offline is never rejected just for carrying a price.
  *
  * The customer must be assigned to the uploading representative, and free-issue lines need
  * "sales.free_issue.create" (a representative cannot give goods away at zero price by flag).
@@ -55,6 +59,7 @@ class SalesInvoiceSyncHandler implements SyncHandler
             'items.*.quantity' => ['required', 'decimal:0,4', 'gt:0'],
             'items.*.discount_percent' => ['nullable', 'decimal:0,4', 'between:0,100'],
             'items.*.is_free_issue' => ['nullable', 'boolean'],
+            'items.*.unit_price' => ['nullable', 'decimal:0,4', 'gt:0', 'max:99999999999999'],
         ];
     }
 
@@ -69,6 +74,8 @@ class SalesInvoiceSyncHandler implements SyncHandler
             throw new BusinessRuleException('FREE_ISSUE_NOT_ALLOWED', 'You are not allowed to issue goods free of charge.', status: 403);
         }
 
+        $canOverridePrice = $context->user->hasPermission('sales.prices.override');
+
         $warehouse = Warehouse::query()->where('ulid', $payload['warehouse_id'])->firstOrFail();
         $products = Product::query()->whereIn('ulid', array_column($payload['items'], 'product_id'))->pluck('id', 'ulid');
         $units = UnitOfMeasure::query()->whereIn('code', array_column($payload['items'], 'unit_code'))->pluck('id', 'code');
@@ -82,6 +89,8 @@ class SalesInvoiceSyncHandler implements SyncHandler
             'invoice_discount_amount' => $payload['invoice_discount_amount'] ?? 0,
             'sales_representative_id' => $context->salesRepresentativeId,
             'origin' => 'mobile',
+            'trust_client_prices' => $canOverridePrice,
+            'allow_price_override' => $canOverridePrice,
             'client_reference' => $clientTransactionId,
             'mobile_device_id' => $context->device->id,
             'latitude' => $payload['latitude'] ?? null,
@@ -93,7 +102,7 @@ class SalesInvoiceSyncHandler implements SyncHandler
                 'quantity' => $item['quantity'],
                 'discount_percent' => $item['discount_percent'] ?? 0,
                 'is_free_issue' => (bool) ($item['is_free_issue'] ?? false),
-            ], $payload['items']),
+            ] + ($canOverridePrice && isset($item['unit_price']) ? ['unit_price' => $item['unit_price']] : []), $payload['items']),
         ]);
 
         if ($invoice->status === DocumentStatus::Draft) {

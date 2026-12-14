@@ -75,7 +75,7 @@ final class PermissionRegistry
             'sales.invoices.cancel' => 'Cancel draft invoices and reverse posted invoices',
             'sales.credit_limit.override' => 'Post credit sales above the customer credit limit',
             'sales.discounts.override' => 'Apply discounts above the configured discount limits (audited)',
-            'sales.prices.override' => 'Enter a selling price other than the configured price on web invoices (never below the minimum price)',
+            'sales.prices.override' => 'Enter a selling price other than the configured price on web and mobile invoices (never below the minimum price)',
             'sales.free_issue.create' => 'Mark invoice lines as free issues (zero price; cost charged to the free-issue expense)',
             'sales.returns.create' => 'Create sales returns',
             'sales.returns.post' => 'Post sales returns and credit notes',

@@ -2,6 +2,9 @@
 
 namespace Tests\Feature\MobileSync;
 
+use App\Modules\AccessControl\Models\Permission;
+use App\Modules\AccessControl\Models\Role;
+use App\Modules\AccessControl\Services\PermissionResolver;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Services\InventoryLedgerService;
 use App\Modules\Products\Models\Product;
@@ -242,6 +245,39 @@ class MobileSyncTest extends TestCase
             ->assertJsonPath('data.results.0.error_code', 'CUSTOMER_NOT_ASSIGNED');
 
         $this->assertSame(0, DB::table('customer_receipts')->count());
+    }
+
+    public function test_a_representative_with_price_override_can_set_the_price(): void
+    {
+        $this->grantRepresentative('sales.prices.override');
+        $clientId = (string) Str::ulid();
+
+        $this->sync([$this->invoiceItem($clientId, '2', ['unit_price' => '110.00'])])
+            ->assertJsonPath('data.results.0.status', 'processed');
+
+        $invoice = DB::table('sales_invoices')->where('client_reference', $clientId)->first();
+        $this->assertSame('220.00', $invoice->grand_total);
+        $this->assertSame('110.0000', DB::table('sales_invoice_items')->where('sales_invoice_id', $invoice->id)->value('unit_price'));
+    }
+
+    public function test_an_overridden_price_below_the_minimum_is_rejected(): void
+    {
+        $this->grantRepresentative('sales.prices.override');
+        DB::table('product_prices')->where('product_id', $this->productA->id)->update(['minimum_price' => '100.0000']);
+
+        $this->sync([$this->invoiceItem((string) Str::ulid(), '2', ['unit_price' => '90.00'])])
+            ->assertJsonPath('data.results.0.status', 'rejected')
+            ->assertJsonPath('data.results.0.error_code', 'PRICE_BELOW_MINIMUM');
+
+        $this->assertSame(0, DB::table('sales_invoices')->count());
+    }
+
+    private function grantRepresentative(string $permission): void
+    {
+        $role = Role::query()->create(['code' => 'test_'.Str::lower(Str::random(8)), 'name' => 'Extra', 'is_system' => false]);
+        $role->permissions()->sync(Permission::query()->where('code', $permission)->pluck('id'));
+        $this->rep->roles()->attach($role->id);
+        app(PermissionResolver::class)->flush();
     }
 
     public function test_free_issue_lines_need_the_free_issue_permission(): void

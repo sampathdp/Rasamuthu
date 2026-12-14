@@ -35,6 +35,7 @@ class DraftLine {
     required this.product,
     this.quantityText = '1',
     this.discountPercentText = '',
+    this.priceText = '',
     this.price = const Remote.loading(),
     this.stock = const Remote.none(),
     this.discount = const Remote.none(),
@@ -45,6 +46,9 @@ class DraftLine {
   final Product product;
   final String quantityText;
   final String discountPercentText;
+
+  /// Unit price typed by the representative; empty means the configured price.
+  final String priceText;
   final Remote<PriceLookup> price;
   final Remote<StockBalance?> stock;
   final Remote<DiscountCheck> discount;
@@ -61,13 +65,31 @@ class DraftLine {
 
   bool get hasDiscount => !discountPercent.isZero;
 
+  bool get hasPriceOverride => priceText.isNotEmpty;
+
+  /// The price typed by the representative, or null when it is not a valid amount.
+  Dec? get overridePrice {
+    final v = Dec.tryParse(priceText);
+    if (v == null || v.isNegative || v.isZero) return null;
+    if (priceText.contains('.') && priceText.split('.').last.length > 4) return null;
+    return v;
+  }
+
+  /// The unit price the invoice will use: the typed price, else the configured one.
+  Dec? get unitPrice {
+    if (hasPriceOverride) return overridePrice;
+    final p = price.value;
+    if (p == null || !p.found) return null;
+    return Dec.tryParse(p.price);
+  }
+
   /// Price x quantity, both from the server/representative, rounded to 2 places.
   /// A preview only: the posted invoice carries the authoritative amounts.
   Dec? get grossPreview {
-    final p = price.value;
+    final p = unitPrice;
     final q = quantity;
-    if (p == null || !p.found || q == null) return null;
-    return (Dec.parse(p.price) * q).round(2);
+    if (p == null || q == null) return null;
+    return (p * q).round(2);
   }
 
   /// Discount amount as returned by the server discount check.
@@ -93,8 +115,16 @@ class DraftLine {
     if (discountPercentText.isNotEmpty && (pd == null || pd.isNegative || pd > Dec.fromInt(100))) {
       out.add('Discount must be between 0 and 100%.');
     }
-    if (price.error != null) out.add(_errorText(price.error!));
-    if (price.value != null && !price.value!.found) out.add('No selling price is configured for this product.');
+    if (hasPriceOverride && overridePrice == null) out.add('Enter a price greater than zero (up to 4 decimals).');
+    final minimum = Dec.tryParse(price.value?.minimumPrice);
+    final typed = overridePrice;
+    if (typed != null && minimum != null && typed < minimum) {
+      out.add('Price is below the minimum selling price ${money(price.value!.minimumPrice)}.');
+    }
+    if (!hasPriceOverride) {
+      if (price.error != null) out.add(_errorText(price.error!));
+      if (price.value != null && !price.value!.found) out.add('No selling price is configured for this product.');
+    }
     final dc = discount.value;
     if (hasDiscount && dc != null && dc.limitsConfigured && !dc.withinLimits && !dc.canOverride) {
       out.add('Discount exceeds the allowed limit${dc.maxPercent != null ? ' (max ${quantity2(dc.maxPercent)}%)' : ''}.');
@@ -122,6 +152,7 @@ class DraftLine {
   DraftLine copyWith({
     String? quantityText,
     String? discountPercentText,
+    String? priceText,
     Remote<PriceLookup>? price,
     Remote<StockBalance?>? stock,
     Remote<DiscountCheck>? discount,
@@ -131,6 +162,7 @@ class DraftLine {
     product: product,
     quantityText: quantityText ?? this.quantityText,
     discountPercentText: discountPercentText ?? this.discountPercentText,
+    priceText: priceText ?? this.priceText,
     price: price ?? this.price,
     stock: stock ?? this.stock,
     discount: discount ?? this.discount,
@@ -183,7 +215,7 @@ class InvoiceDraft {
 
   bool get pricesIncludeTax => lines.any((l) => l.price.value?.pricesIncludeTax == true);
 
-  bool get anyLoading => lines.any((l) => l.price.isLoading || l.discount.isLoading) || credit.isLoading;
+  bool get anyLoading => lines.any((l) => (l.price.isLoading && !l.hasPriceOverride) || l.discount.isLoading) || credit.isLoading;
 
   List<String> get problems {
     final out = <String>[];
@@ -235,8 +267,10 @@ class InvoiceDraft {
 
 final invoiceDraftProvider = NotifierProvider.autoDispose<InvoiceDraftController, InvoiceDraft>(InvoiceDraftController.new);
 
-/// Builds a sales invoice on the device. Every price, discount decision and stock figure comes
-/// from the backend; submission goes through [InvoiceOutbox].
+/// Builds a sales invoice on the device. Prices, discount decisions and stock figures come from
+/// the backend; a representative holding `sales.prices.override` may type a different unit
+/// price, which the server accepts only at or above the minimum price. Submission goes through
+/// [InvoiceOutbox].
 class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
   int _nextKey = 1;
 
@@ -296,6 +330,15 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
 
   void updateDiscount(int key, String text) {
     _patch(key, (l) => l.copyWith(discountPercentText: text.trim()));
+    _refreshDiscount(key);
+    _refreshTax(key);
+    _refreshCredit();
+  }
+
+  /// Only for users holding `sales.prices.override`; empty text restores the configured price.
+  void updatePrice(int key, String text) {
+    if (!ref.read(sessionProvider).can(Perm.pricesOverride)) return;
+    _patch(key, (l) => l.copyWith(priceText: text.trim()));
     _refreshDiscount(key);
     _refreshTax(key);
     _refreshCredit();
@@ -371,13 +414,13 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
     final line = _line(key);
     final net = line?.netPreview;
     final price = line?.price.value;
-    if (line == null || net == null || price == null || net.isZero) {
+    if (line == null || net == null || net.isZero) {
       _patch(key, (l) => l.copyWith(tax: const Remote.none()));
       return;
     }
     _patch(key, (l) => l.copyWith(tax: const Remote.loading()));
     try {
-      final t = await _products.taxPreview(productId: line.product.id, amount: net.toFixed(2), amountIncludesTax: price.pricesIncludeTax);
+      final t = await _products.taxPreview(productId: line.product.id, amount: net.toFixed(2), amountIncludesTax: price?.pricesIncludeTax ?? false);
       _patch(key, (l) => l.copyWith(tax: Remote.data(t)));
     } catch (e) {
       _patch(key, (l) => l.copyWith(tax: Remote.error(e)));
@@ -418,6 +461,7 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
             'unit_code': l.product.invoiceUnit?.code,
             'quantity': l.quantity!.toFixed(4),
             if (l.hasDiscount) 'discount_percent': l.discountPercent.toFixed(4),
+            if (l.hasPriceOverride) 'unit_price': l.overridePrice!.toFixed(4),
             'is_free_issue': false,
           },
       ],

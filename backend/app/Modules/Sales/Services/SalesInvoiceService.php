@@ -40,8 +40,9 @@ use Illuminate\Support\Facades\DB;
 /**
  * Sales invoice lifecycle: draft (server-side pricing and tax) -> posted -> (reversed).
  *
- * The server always recalculates prices, discounts, tax and totals; amounts sent by clients
- * (especially mobile devices) are never trusted for posting.
+ * The server always recalculates discounts, tax and totals. A client's unit price is used only
+ * on web invoices, or when the caller passes "trust_client_prices" (a mobile invoice from a
+ * user holding sales.prices.override); it is never accepted below the minimum price.
  *
  * Draft creation also validates every chargeable line's discount (line discount plus its share
  * of the invoice discount) against the configured discount limits (DiscountPolicyService).
@@ -93,7 +94,7 @@ class SalesInvoiceService
             $saleType = SaleType::from($data['sale_type']);
             $date = (string) $data['invoice_date'];
             $priceListId = $data['price_list_id'] ?? $customer->price_list_id;
-            $trustClientPrices = ($data['origin'] ?? 'web') === 'web';
+            $trustClientPrices = ($data['origin'] ?? 'web') === 'web' || ($data['trust_client_prices'] ?? false) === true;
             // Web callers say whether the user may enter their own price (sales.prices.override).
             $allowPriceOverride = (bool) ($data['allow_price_override'] ?? true);
 

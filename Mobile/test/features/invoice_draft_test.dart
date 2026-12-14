@@ -32,12 +32,12 @@ ProviderContainer _container(FakeApi api, {Set<String>? permissions}) {
   return c;
 }
 
-void _stubPricing(FakeApi api, {String price = '130.0000', bool withinLimits = true}) {
+void _stubPricing(FakeApi api, {String price = '130.0000', String minimumPrice = '0.0000', bool withinLimits = true}) {
   api.reply('GET', 'pricing/price-lookup', 200, {
     'data': {
       'found': true,
       'unit': {'id': 'u', 'code': 'BTL'},
-      'price': {'price': price, 'currency_code': 'LKR', 'prices_include_tax': false},
+      'price': {'price': price, 'minimum_price': minimumPrice, 'currency_code': 'LKR', 'prices_include_tax': false},
     }
   });
   api.reply('GET', 'inventory/balances', 200, page([
@@ -202,5 +202,52 @@ void main() {
     expect(api.calls('POST', 'mobile/sync'), hasLength(1));
     expect(await c.read(invoiceOutboxProvider).list(), hasLength(1));
     expect(results.first!.confirmed, isTrue);
+  });
+
+  test('a representative allowed to override prices can type a unit price; it is sent to the server', () async {
+    final api = FakeApi();
+    _stubPricing(api, minimumPrice: '100.0000');
+    final c = _container(api, permissions: {...repPermissions, Perm.pricesOverride});
+    final ctrl = c.read(invoiceDraftProvider.notifier);
+    ctrl.setCustomer(Customer.fromJson(customerJson()));
+    ctrl.setWarehouse(_warehouse);
+    ctrl.addProduct(Product.fromJson(productJson()));
+    await settleDraft(c);
+    final key = c.read(invoiceDraftProvider).lines.single.key;
+    ctrl.updateQuantity(key, '3');
+    ctrl.updatePrice(key, '120');
+    await settleDraft(c);
+
+    final d = c.read(invoiceDraftProvider);
+    expect(d.grossPreview!.toFixed(2), '360.00');
+    expect(d.canSubmit, isTrue);
+    final items = ctrl.buildPayload()['items'] as List;
+    expect((items.single as Map)['unit_price'], '120.0000');
+
+    ctrl.updatePrice(key, '90');
+    await settleDraft(c);
+    expect(c.read(invoiceDraftProvider).lines.single.problems.single, contains('below the minimum'));
+    expect(c.read(invoiceDraftProvider).canSubmit, isFalse);
+
+    ctrl.updatePrice(key, '');
+    await settleDraft(c);
+    expect(c.read(invoiceDraftProvider).grossPreview!.toFixed(2), '390.00');
+    expect(((ctrl.buildPayload()['items'] as List).single as Map).containsKey('unit_price'), isFalse);
+  });
+
+  test('without the override permission the price cannot be changed', () async {
+    final api = FakeApi();
+    _stubPricing(api);
+    final c = _container(api);
+    final ctrl = c.read(invoiceDraftProvider.notifier);
+    ctrl.setCustomer(Customer.fromJson(customerJson()));
+    ctrl.setWarehouse(_warehouse);
+    ctrl.addProduct(Product.fromJson(productJson()));
+    await settleDraft(c);
+    ctrl.updatePrice(c.read(invoiceDraftProvider).lines.single.key, '1');
+    await settleDraft(c);
+
+    expect(c.read(invoiceDraftProvider).lines.single.hasPriceOverride, isFalse);
+    expect(((ctrl.buildPayload()['items'] as List).single as Map).containsKey('unit_price'), isFalse);
   });
 }

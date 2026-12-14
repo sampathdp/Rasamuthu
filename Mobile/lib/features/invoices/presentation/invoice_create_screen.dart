@@ -4,6 +4,7 @@ import 'package:go_router/go_router.dart';
 
 import '../../../core/errors/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/utils/decimal.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/widgets/common.dart';
 import '../../../core/widgets/state_views.dart';
@@ -267,6 +268,7 @@ class _LineEditor extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final ctrl = ref.read(invoiceDraftProvider.notifier);
     final p = line.price.value;
+    final canEditPrice = ref.watch(sessionProvider.select((s) => s.can(Perm.pricesOverride)));
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(color: AppColors.surface2, borderRadius: BorderRadius.circular(12)),
@@ -318,15 +320,34 @@ class _LineEditor extends ConsumerWidget {
               ),
             ],
           ),
+          if (canEditPrice) ...[
+            const SizedBox(height: 8),
+            TextFormField(
+              key: ValueKey('p${line.key}'),
+              initialValue: line.priceText,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: InputDecoration(
+                labelText: 'Unit price',
+                hintText: p != null && p.found ? money(p.price, withCurrency: false) : null,
+                helperText: p != null && p.found
+                    ? 'Leave empty to use ${money(p.price)}'
+                        '${Dec.tryParse(p.minimumPrice)?.isZero == false ? ' · minimum ${money(p.minimumPrice)}' : ''}'
+                    : null,
+                prefixText: 'LKR ',
+              ),
+              onChanged: (v) => ctrl.updatePrice(line.key, v),
+            ),
+          ],
           const SizedBox(height: 8),
-          if (line.price.isLoading)
+          if (line.price.isLoading && !line.hasPriceOverride)
             const Text('Getting price from server…', style: TextStyle(color: AppColors.fgMuted, fontSize: 12.5))
-          else if (p != null && p.found)
+          else if (line.unitPrice != null)
             Row(
               children: [
                 Expanded(
                   child: Text(
-                    '${money(p.price)} / ${p.unit?.code ?? 'unit'}${p.pricesIncludeTax ? ' (incl. tax)' : ''}',
+                    '${moneyDec(line.unitPrice!)} / ${p?.unit?.code ?? line.product.invoiceUnit?.code ?? 'unit'}'
+                    '${p?.pricesIncludeTax == true ? ' (incl. tax)' : ''}${line.hasPriceOverride ? ' · edited' : ''}',
                     style: const TextStyle(color: AppColors.fgMuted, fontSize: 12.5),
                   ),
                 ),
