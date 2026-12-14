@@ -34,6 +34,20 @@ class CollectionRepository {
         'status': status,
         'sort': '-receipt_date',
       });
+
+  Future<CustomerReceipt> get(String id) async => CustomerReceipt.fromJson(asMap(await _api.getData('collections/receipts/$id')) ?? const {});
+
+  /// The posted receipt that paid [invoiceId], such as the one the server records when a cash
+  /// sale is posted. Null when the invoice has no posted receipt.
+  Future<CustomerReceipt?> paidReceiptFor(String invoiceId) async {
+    final page = await _api.getPage(
+      'collections/receipts',
+      ReceiptSummary.fromJson,
+      query: {'sales_invoice_id': invoiceId, 'status': 'posted', 'per_page': 5, 'sort': '-receipt_date'},
+    );
+    final first = page.items.firstOrNull;
+    return first == null ? null : get(first.id);
+  }
 }
 
 final collectionRepositoryProvider = Provider<CollectionRepository>((ref) => CollectionRepository(ref.watch(apiClientProvider)));

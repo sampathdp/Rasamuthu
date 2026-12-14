@@ -93,6 +93,72 @@ class ReceiptSummary {
   );
 }
 
+/// One payment line of a receipt.
+class ReceiptPayment {
+  const ReceiptPayment({this.amount, this.reference, this.methodName, this.accountName});
+
+  final String? amount;
+  final String? reference;
+  final String? methodName;
+  final String? accountName;
+
+  factory ReceiptPayment.fromJson(Map<String, dynamic> j) => ReceiptPayment(
+    amount: asString(j['amount']),
+    reference: asString(j['reference']),
+    methodName: asString(asMap(j['payment_method'])?['name']),
+    accountName: asString(asMap(j['cash_bank_account'])?['name']),
+  );
+}
+
+/// One invoice a receipt was allocated to.
+class ReceiptAllocation {
+  const ReceiptAllocation({required this.invoiceNumber, this.invoiceId, this.invoiceDate, this.amount});
+
+  final String invoiceNumber;
+  final String? invoiceId;
+  final String? invoiceDate;
+  final String? amount;
+
+  factory ReceiptAllocation.fromJson(Map<String, dynamic> j) => ReceiptAllocation(
+    invoiceNumber: asString(j['invoice_number']) ?? '',
+    invoiceId: asString(j['sales_invoice_id']),
+    invoiceDate: asString(j['invoice_date']),
+    amount: asString(j['amount']),
+  );
+}
+
+/// A full receipt from `GET /collections/receipts/{id}`: what the payment slip prints.
+class CustomerReceipt {
+  const CustomerReceipt({
+    required this.summary,
+    this.salesRepresentative,
+    this.notes,
+    this.postedAt,
+    this.payments = const [],
+    this.allocations = const [],
+  });
+
+  final ReceiptSummary summary;
+  final Ref? salesRepresentative;
+  final String? notes;
+  final String? postedAt;
+  final List<ReceiptPayment> payments;
+  final List<ReceiptAllocation> allocations;
+
+  String get id => summary.id;
+  String get receiptNumber => summary.receiptNumber;
+  String get status => summary.status;
+
+  factory CustomerReceipt.fromJson(Map<String, dynamic> j) => CustomerReceipt(
+    summary: ReceiptSummary.fromJson(j),
+    salesRepresentative: Ref.fromJson(j['sales_representative']),
+    notes: asString(j['notes']),
+    postedAt: asString(j['posted_at']),
+    payments: asMapList(j['payments']).map(ReceiptPayment.fromJson).toList(),
+    allocations: asMapList(j['allocations']).map(ReceiptAllocation.fromJson).toList(),
+  );
+}
+
 /// One invoice settled by a collection.
 class Allocation {
   const Allocation(this.invoice, this.amount);

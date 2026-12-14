@@ -40,8 +40,14 @@ class InvoiceDetailScreen extends ConsumerWidget {
               },
             ),
             PopupMenuButton<String>(
-              onSelected: (_) => printInvoiceReceipt(context, ref, invoice.value!, choosePrinter: true),
-              itemBuilder: (_) => const [PopupMenuItem(value: 'printer', child: Text('Print on another printer'))],
+              onSelected: (choice) => choice == 'slip'
+                  ? printInvoicePaymentSlip(context, ref, invoice.value!)
+                  : printInvoiceReceipt(context, ref, invoice.value!, choosePrinter: true),
+              itemBuilder: (_) => [
+                if (invoice.value!.status == 'posted' && Dec0.nonZero(invoice.value!.amountPaid))
+                  const PopupMenuItem(value: 'slip', child: Text('Print payment slip')),
+                const PopupMenuItem(value: 'printer', child: Text('Print on another printer')),
+              ],
             ),
           ],
         ],

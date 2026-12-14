@@ -195,6 +195,14 @@ class _PrintableInvoice extends ConsumerWidget {
         icon: const Icon(Icons.print_rounded),
         label: const Text('Print receipt'),
       ),
+      if (invoice.saleType == 'cash' && invoice.status == 'posted') ...[
+        const SizedBox(height: 8),
+        OutlinedButton.icon(
+          onPressed: () => printInvoicePaymentSlip(context, ref, invoice),
+          icon: const Icon(Icons.receipt_long_rounded),
+          label: const Text('Print payment slip'),
+        ),
+      ],
       Align(
         alignment: Alignment.centerRight,
         child: TextButton.icon(

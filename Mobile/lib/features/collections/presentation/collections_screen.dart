@@ -12,6 +12,7 @@ import '../../../core/widgets/state_views.dart';
 import '../../authentication/application/session_controller.dart';
 import '../../authentication/data/auth_models.dart';
 import '../../invoices/data/invoice_outbox.dart';
+import '../../invoices/printing/print_receipt_action.dart';
 import '../data/collection_models.dart';
 import '../data/collection_repository.dart';
 
@@ -42,6 +43,26 @@ class _CollectionsScreenState extends ConsumerState<CollectionsScreen> {
     ref.invalidate(todayCollectionsProvider);
     ref.invalidate(unconfirmedReceiptsProvider);
     setState(() => _reload++);
+  }
+
+  /// Tapping a posted receipt offers its payment slip, to give the customer proof of payment.
+  Future<void> _confirmPrint(ReceiptSummary r) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text(r.receiptNumber),
+        content: Text('Print the payment slip for ${r.customer?.name ?? 'this customer'} (${money(r.totalAmount)})?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text('Cancel')),
+          FilledButton.icon(
+            onPressed: () => Navigator.of(context).pop(true),
+            icon: const Icon(Icons.print_rounded),
+            label: const Text('Print slip'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) await printPaymentSlipById(context, ref, r.id);
   }
 
   @override
@@ -104,7 +125,11 @@ class _CollectionsScreenState extends ConsumerState<CollectionsScreen> {
               ),
               itemBuilder: (context, r) => Card(
                 margin: const EdgeInsets.only(bottom: 10),
-                child: ReceiptRow(receipt: r),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: r.status == 'posted' ? () => _confirmPrint(r) : null,
+                  child: ReceiptRow(receipt: r),
+                ),
               ),
             ),
     );

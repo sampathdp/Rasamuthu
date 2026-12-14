@@ -157,6 +157,28 @@ class CustomerReceiptApiTest extends TestCase
         $this->getJson('/api/v1/collections/receipts?search='.$kept->receipt_number)->assertOk()->assertJsonCount(1, 'data');
     }
 
+    public function test_the_receipt_list_finds_the_receipt_that_paid_a_cash_sale_by_its_invoice(): void
+    {
+        $customer = $this->creditCustomer();
+        $product = $this->product('100.0000');
+        $warehouse = $this->warehouse();
+        $this->receiveStock($product, $warehouse, '50', '60');
+        $this->cashAccountId();
+        $cashSale = app(SalesInvoiceService::class)->post(
+            $this->draftInvoice($customer, $warehouse, [['product' => $product, 'quantity' => '2']], 'cash', ['invoice_date' => '2026-12-02'])
+        );
+        $this->receiptFor($customer, null);
+        $this->actingWithPermissions(['collections.receipts.view', 'collections.receipts.view_all']);
+
+        $receiptId = CustomerReceipt::query()->where('cash_sale_invoice_id', $cashSale->id)->value('ulid');
+        $this->assertNotNull($receiptId);
+        $this->getJson("/api/v1/collections/receipts?sales_invoice_id={$cashSale->ulid}")
+            ->assertOk()
+            ->assertJsonCount(1, 'data')
+            ->assertJsonPath('data.0.id', $receiptId)
+            ->assertJsonPath('data.0.total_amount', '200.00');
+    }
+
     public function test_a_representative_records_web_receipts_only_for_themselves_and_their_customers(): void
     {
         $user = $this->representativeUser(['collections.receipts.view', 'collections.receipts.post']);
@@ -195,6 +217,7 @@ class CustomerReceiptApiTest extends TestCase
         $this->assertNotNull($accounts->firstWhere('code', 'CB1010'));
         $this->assertSame($this->branch->ulid, $accounts->firstWhere('code', 'CB1010')['branch_id']);
     }
+
     public function test_a_representative_collects_cash_and_cheques_only_into_their_own_float_and_transfers_only_into_a_bank(): void
     {
         $user = $this->representativeUser(['collections.receipts.view', 'collections.receipts.post']);

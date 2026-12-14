@@ -1,13 +1,70 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../core/errors/api_exception.dart';
+import '../../collections/data/collection_models.dart';
+import '../../collections/data/collection_repository.dart';
 import '../data/invoice_models.dart';
+import 'payment_slip_layout.dart';
 import 'receipt_layout.dart';
 import 'receipt_printer.dart';
 
 /// Prints [invoice] on the saved Bluetooth printer, asking for one first when none is saved
 /// (or always when [choosePrinter] is set).
-Future<void> printInvoiceReceipt(BuildContext context, WidgetRef ref, SalesInvoice invoice, {bool choosePrinter = false}) async {
+Future<void> printInvoiceReceipt(BuildContext context, WidgetRef ref, SalesInvoice invoice, {bool choosePrinter = false}) => _printDocument(
+  context,
+  ref,
+  noun: 'Receipt',
+  choosePrinter: choosePrinter,
+  layout: (issuer) async => ReceiptLayout().build(invoice, issuer),
+  retry: () => printInvoiceReceipt(context, ref, invoice, choosePrinter: true),
+);
+
+/// Prints the payment slip of [receipt]: the customer's proof that the money was received.
+Future<void> printPaymentSlip(BuildContext context, WidgetRef ref, CustomerReceipt receipt, {bool choosePrinter = false}) => _printDocument(
+  context,
+  ref,
+  noun: 'Payment slip',
+  choosePrinter: choosePrinter,
+  layout: (issuer) async => PaymentSlipLayout().build(receipt, issuer),
+  retry: () => printPaymentSlip(context, ref, receipt, choosePrinter: true),
+);
+
+/// Prints the payment slip of the receipt that paid [invoice]. The server records that receipt
+/// when it posts a cash sale, so the slip is available as soon as the invoice is confirmed.
+Future<void> printInvoicePaymentSlip(BuildContext context, WidgetRef ref, SalesInvoice invoice, {bool choosePrinter = false}) => _printDocument(
+  context,
+  ref,
+  noun: 'Payment slip',
+  choosePrinter: choosePrinter,
+  layout: (issuer) async {
+    final receipt = await ref.read(collectionRepositoryProvider).paidReceiptFor(invoice.id);
+    if (receipt == null) {
+      throw PrinterException('No payment is recorded for ${invoice.invoiceNumber}, so there is no payment slip to print.');
+    }
+    return PaymentSlipLayout().build(receipt, issuer);
+  },
+  retry: () => printInvoicePaymentSlip(context, ref, invoice, choosePrinter: true),
+);
+
+/// Prints the payment slip of the receipt with [receiptId], loading it from the server first.
+Future<void> printPaymentSlipById(BuildContext context, WidgetRef ref, String receiptId, {bool choosePrinter = false}) => _printDocument(
+  context,
+  ref,
+  noun: 'Payment slip',
+  choosePrinter: choosePrinter,
+  layout: (issuer) async => PaymentSlipLayout().build(await ref.read(collectionRepositoryProvider).get(receiptId), issuer),
+  retry: () => printPaymentSlipById(context, ref, receiptId, choosePrinter: true),
+);
+
+Future<void> _printDocument(
+  BuildContext context,
+  WidgetRef ref, {
+  required String noun,
+  required bool choosePrinter,
+  required Future<List<ReceiptLine>> Function(ReceiptIssuer issuer) layout,
+  required VoidCallback retry,
+}) async {
   final printer = ref.read(receiptPrinterProvider);
   final messenger = ScaffoldMessenger.of(context);
   void say(String text, {SnackBarAction? action}) {
@@ -27,13 +84,13 @@ Future<void> printInvoiceReceipt(BuildContext context, WidgetRef ref, SalesInvoi
     }
     say('Printing on ${target.name}...');
     final issuer = await ref.read(receiptIssuerProvider.future);
-    await printer.print(target, ReceiptLayout().build(invoice, issuer));
-    say('Receipt printed on ${target.name}.');
+    await printer.print(target, await layout(issuer));
+    say('$noun printed on ${target.name}.');
   } catch (e) {
     if (!context.mounted) return;
     say(
-      e is PrinterException ? e.message : 'Printing failed: $e',
-      action: SnackBarAction(label: 'Change printer', onPressed: () => printInvoiceReceipt(context, ref, invoice, choosePrinter: true)),
+      e is PrinterException ? e.message : 'Printing failed: ${e is ApiException ? e.message : e}',
+      action: SnackBarAction(label: 'Change printer', onPressed: retry),
     );
   }
 }

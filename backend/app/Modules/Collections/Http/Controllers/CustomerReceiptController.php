@@ -38,15 +38,18 @@ class CustomerReceiptController extends Controller
     /**
      * List receipts, newest first. Representatives without `collections.receipts.view_all`
      * see only their own. `search` matches the receipt number or the customer's code or name.
+     * `sales_invoice_id` keeps the receipts allocated to that invoice, such as the receipt that
+     * paid a cash sale, so the mobile app can print its payment slip.
      */
     public function index(Request $request): JsonResponse
     {
-        PublicIdInput::toInternalIds($request, ['customer_id' => 'customers', 'sales_representative_id' => 'sales_representatives']);
+        PublicIdInput::toInternalIds($request, ['customer_id' => 'customers', 'sales_representative_id' => 'sales_representatives', 'sales_invoice_id' => 'sales_invoices']);
         $validated = $request->validate([
             'date_from' => ['nullable', 'date_format:Y-m-d'],
             'date_to' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date_from'],
             'customer_id' => ['nullable', 'integer'],
             'sales_representative_id' => ['nullable', 'integer'],
+            'sales_invoice_id' => ['nullable', 'integer'],
             'status' => ['nullable', 'in:draft,posted,reversed'],
             'origin' => ['nullable', 'in:web,mobile,api,import'],
             'search' => ['nullable', 'string', 'max:60'],
@@ -65,6 +68,7 @@ class CustomerReceiptController extends Controller
             ->when($validated['date_to'] ?? null, fn ($q, $d) => $q->where('receipt_date', '<=', $d))
             ->when($validated['customer_id'] ?? null, fn ($q, $id) => $q->where('customer_id', $id))
             ->when($validated['sales_representative_id'] ?? null, fn ($q, $id) => $q->where('sales_representative_id', $id))
+            ->when($validated['sales_invoice_id'] ?? null, fn ($q, $id) => $q->whereHas('allocations', fn ($a) => $a->where('sales_invoice_id', $id)))
             ->when($validated['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
             ->when($validated['origin'] ?? null, fn ($q, $o) => $q->where('origin', $o))
             ->when($search, fn ($q, string $s) => $q->where(fn ($inner) => $inner
