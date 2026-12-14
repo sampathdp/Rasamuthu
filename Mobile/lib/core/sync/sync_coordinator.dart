@@ -1,0 +1,152 @@
+import 'dart:async';
+
+import 'package:connectivity_plus/connectivity_plus.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../features/authentication/application/session_controller.dart';
+import '../../features/authentication/data/auth_models.dart';
+import '../../features/collections/data/collection_repository.dart';
+import '../../features/invoices/data/invoice_outbox.dart';
+import '../../features/location/application/tracking_controller.dart';
+
+/// Whether the phone has a network the app can use.
+///
+/// `online` means Wi-Fi, mobile data, Ethernet or VPN is up. It does not prove the server is
+/// reachable: a sync attempt that fails with a network error marks the state [offline] until
+/// the platform reports a network change or a later attempt succeeds.
+enum NetworkStatus { unknown, online, offline }
+
+/// Platform network changes. Tests override this with a fake stream.
+final connectivityStreamProvider = Provider<Stream<List<ConnectivityResult>>>((ref) => Connectivity().onConnectivityChanged);
+
+final connectivityCheckProvider = Provider<Future<List<ConnectivityResult>> Function()>((ref) => Connectivity().checkConnectivity);
+
+bool _hasNetwork(List<ConnectivityResult> results) => results.any((r) => r != ConnectivityResult.none);
+
+class SyncState {
+  const SyncState({this.network = NetworkStatus.unknown, this.running = false, this.pending = 0, this.lastSyncAt, this.lastError});
+
+  final NetworkStatus network;
+  final bool running;
+
+  /// Invoices and collections saved on the phone that the server has not confirmed.
+  final int pending;
+  final DateTime? lastSyncAt;
+  final String? lastError;
+
+  bool get offline => network == NetworkStatus.offline;
+
+  SyncState copyWith({NetworkStatus? network, bool? running, int? pending, DateTime? lastSyncAt, String? lastError, bool clearError = false}) => SyncState(
+    network: network ?? this.network,
+    running: running ?? this.running,
+    pending: pending ?? this.pending,
+    lastSyncAt: lastSyncAt ?? this.lastSyncAt,
+    lastError: clearError ? null : (lastError ?? this.lastError),
+  );
+}
+
+/// Sends unconfirmed invoices, collections and GPS points to the server automatically:
+/// when the network comes back, when the user signs in, when the app returns to the
+/// foreground, and every [interval] while something is still waiting.
+///
+/// Every send goes through the outboxes, which reuse the same client transaction id and
+/// payload, so automatic retries can never create a document twice.
+class SyncCoordinator extends Notifier<SyncState> {
+  static Duration interval = const Duration(minutes: 2);
+
+  StreamSubscription<List<ConnectivityResult>>? _sub;
+  Timer? _timer;
+  Future<void>? _running;
+
+  /// Last platform report: false only when the phone has no network interface at all.
+  bool? _platformOnline;
+
+  @override
+  SyncState build() {
+    ref.onDispose(() {
+      _sub?.cancel();
+      _timer?.cancel();
+    });
+    _sub = ref.read(connectivityStreamProvider).listen(_onConnectivity, onError: (_) {});
+    Future.microtask(() async {
+      try {
+        _onConnectivity(await ref.read(connectivityCheckProvider)());
+      } catch (_) {
+        // Platform channel unavailable (tests); stay unknown.
+      }
+    });
+    // Sync right after sign-in, or when a restored session becomes usable.
+    ref.listen(sessionProvider.select((s) => s.status == SessionStatus.authenticated && s.deviceActive), (prev, next) {
+      if (next && prev != true) syncNow();
+    });
+    return const SyncState();
+  }
+
+  /// Tries again after [interval] while documents wait or the last attempt failed with the
+  /// phone still on a network (server down, captive Wi-Fi). With no network at all, the
+  /// reconnect event triggers the next attempt instead.
+  void _scheduleRetry() {
+    _timer?.cancel();
+    _timer = null;
+    if (state.pending == 0 && !state.offline) return;
+    _timer = Timer(interval, () {
+      _timer = null;
+      if (_platformOnline != false) syncNow();
+    });
+  }
+
+  void _onConnectivity(List<ConnectivityResult> results) {
+    final online = _hasNetwork(results);
+    final was = state.network;
+    _platformOnline = online;
+    state = state.copyWith(network: online ? NetworkStatus.online : NetworkStatus.offline);
+    if (online && was != NetworkStatus.online) syncNow();
+  }
+
+  bool get _allowed {
+    final s = ref.read(sessionProvider);
+    return s.status == SessionStatus.authenticated && s.deviceActive && s.can(Perm.mobileSync);
+  }
+
+  /// Sends everything waiting. Concurrent calls join the running sync.
+  Future<void> syncNow() => _running ??= _sync().whenComplete(() => _running = null);
+
+  Future<void> _sync() async {
+    if (!_allowed || _platformOnline == false) return;
+    state = state.copyWith(running: true);
+    final invoices = ref.read(invoiceOutboxProvider);
+    final receipts = ref.read(receiptOutboxProvider);
+    String? error;
+    var networkFailed = false;
+    try {
+      for (final outbox in [invoices, receipts]) {
+        final result = await outbox.retryPendingDetailed();
+        if (result.transportError != null) {
+          error = result.transportError!.userMessage;
+          networkFailed = networkFailed || result.networkFailure;
+        }
+      }
+      final tracking = ref.read(trackingProvider);
+      if (tracking.pendingCount > 0 && !networkFailed) {
+        await ref.read(trackingProvider.notifier).uploadNow();
+      }
+    } catch (e) {
+      error = '$e';
+    } finally {
+      ref.invalidate(unconfirmedInvoicesProvider);
+      ref.invalidate(unconfirmedReceiptsProvider);
+      final pending = (await invoices.list(status: OutboxStatus.pending)).length + (await receipts.list(status: OutboxStatus.pending)).length;
+      state = state.copyWith(
+        running: false,
+        pending: pending,
+        lastSyncAt: error == null ? DateTime.now() : null,
+        lastError: error,
+        clearError: error == null,
+        network: networkFailed ? NetworkStatus.offline : (error == null ? NetworkStatus.online : null),
+      );
+      _scheduleRetry();
+    }
+  }
+}
+
+final syncCoordinatorProvider = NotifierProvider<SyncCoordinator, SyncState>(SyncCoordinator.new);

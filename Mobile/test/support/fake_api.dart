@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -10,6 +11,7 @@ import 'package:rasamuthu_erp_mobile/core/auth/secure_store.dart';
 import 'package:rasamuthu_erp_mobile/core/device/device_identity.dart';
 import 'package:rasamuthu_erp_mobile/core/providers.dart';
 import 'package:rasamuthu_erp_mobile/core/storage/local_db.dart';
+import 'package:rasamuthu_erp_mobile/core/sync/sync_coordinator.dart';
 import 'package:rasamuthu_erp_mobile/features/authentication/application/session_controller.dart';
 
 /// A recorded request.
@@ -91,6 +93,9 @@ ProviderContainer makeContainer(FakeApi api, {MemorySecureStore? store, List<Ove
     secureStoreProvider.overrideWithValue(secure),
     deviceIdentityProvider.overrideWithValue(FixedDeviceIdentity(testDevice)),
     localDbProvider.overrideWithValue(LocalDb.forTesting(databaseFactoryFfi, dbPath)),
+    // No platform channel in tests: the phone reports Wi-Fi and never changes.
+    connectivityStreamProvider.overrideWithValue(const Stream<List<ConnectivityResult>>.empty()),
+    connectivityCheckProvider.overrideWithValue(() async => const [ConnectivityResult.wifi]),
     apiClientProvider.overrideWith((ref) => ApiClient(
           baseUrl: 'http://erp.test/api/v1',
           tokenProvider: ref.watch(tokenStoreProvider).read,

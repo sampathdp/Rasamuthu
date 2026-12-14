@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/errors/api_exception.dart';
+import '../../../core/sync/sync_coordinator.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/widgets/common.dart';
@@ -32,10 +33,8 @@ class _CollectionsScreenState extends ConsumerState<CollectionsScreen> {
     super.initState();
     // Re-send collections that were saved but not confirmed by the server.
     Future.microtask(() async {
-      final confirmed = await ref.read(receiptOutboxProvider).retryPending();
-      if (!mounted) return;
-      ref.invalidate(unconfirmedReceiptsProvider);
-      if (confirmed > 0) _refresh();
+      await ref.read(syncCoordinatorProvider.notifier).syncNow();
+      if (mounted) _refresh();
     });
   }
 
@@ -57,6 +56,7 @@ class _CollectionsScreenState extends ConsumerState<CollectionsScreen> {
               onPressed: () async {
                 await context.push('/collections/new');
                 _refresh();
+                ref.read(syncCoordinatorProvider.notifier).syncNow().ignore();
               },
               icon: const Icon(Icons.add_rounded),
               label: const Text('Record collection'),

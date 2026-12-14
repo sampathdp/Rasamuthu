@@ -3,9 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'core/routing/app_router.dart';
 import 'core/theme/app_theme.dart';
+import 'core/sync/sync_coordinator.dart';
 import 'features/authentication/application/session_controller.dart';
-import 'features/collections/data/collection_repository.dart';
-import 'features/invoices/data/invoice_outbox.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -25,6 +24,8 @@ class _RasamuthuAppState extends ConsumerState<RasamuthuApp> with WidgetsBinding
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     Future.microtask(() => ref.read(sessionProvider.notifier).restore());
+    // Starts watching the network; sends waiting documents on sign-in and reconnect.
+    ref.read(syncCoordinatorProvider);
   }
 
   @override
@@ -39,9 +40,8 @@ class _RasamuthuAppState extends ConsumerState<RasamuthuApp> with WidgetsBinding
       final session = ref.read(sessionProvider);
       if (session.status == SessionStatus.authenticated) {
         ref.read(sessionProvider.notifier).refreshDevice();
-        // Re-send invoices the server has not confirmed (same id, same payload).
-        ref.read(invoiceOutboxProvider).retryPending().then((_) => ref.invalidate(unconfirmedInvoicesProvider)).ignore();
-        ref.read(receiptOutboxProvider).retryPending().then((_) => ref.invalidate(unconfirmedReceiptsProvider)).ignore();
+        // Re-send invoices and collections the server has not confirmed (same id, same payload).
+        ref.read(syncCoordinatorProvider.notifier).syncNow().ignore();
       }
     }
   }

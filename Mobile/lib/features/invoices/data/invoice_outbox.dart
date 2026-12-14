@@ -87,6 +87,18 @@ class SubmitOutcome {
   bool get unconfirmed => entry.status == OutboxStatus.pending;
 }
 
+/// Outcome of retrying every pending entry.
+class RetryResult {
+  const RetryResult({required this.confirmed, this.transportError});
+
+  final int confirmed;
+
+  /// Set when a request got no acknowledgement; the remaining entries were not tried.
+  final ApiException? transportError;
+
+  bool get networkFailure => transportError?.kind == ApiFailureKind.network;
+}
+
 /// Sends invoices through `POST /mobile/sync` (`sales_invoice`), which creates **and posts**
 /// the invoice with server pricing, tax, discount limits, credit and stock checks.
 ///
@@ -234,14 +246,20 @@ class InvoiceOutbox {
   }
 
   /// Retries every pending entry. Returns how many became confirmed.
-  Future<int> retryPending() async {
+  Future<int> retryPending() async => (await retryPendingDetailed()).confirmed;
+
+  /// Retries every pending entry, oldest first. Stops at the first request that got no
+  /// acknowledgement (no network, server down, signed out, device not assigned): the same
+  /// failure would hit every remaining entry, and each attempt costs a timeout.
+  Future<RetryResult> retryPendingDetailed() async {
     var confirmed = 0;
-    for (final e in await list(status: OutboxStatus.pending)) {
+    final pending = (await list(status: OutboxStatus.pending)).reversed;
+    for (final e in pending) {
       final outcome = await send(e.clientTransactionId);
       if (outcome.confirmed) confirmed++;
-      if (outcome.transportError?.kind == ApiFailureKind.network) break;
+      if (outcome.transportError != null) return RetryResult(confirmed: confirmed, transportError: outcome.transportError);
     }
-    return confirmed;
+    return RetryResult(confirmed: confirmed);
   }
 
   /// Removes a rejected entry (the representative will correct and create a new invoice).

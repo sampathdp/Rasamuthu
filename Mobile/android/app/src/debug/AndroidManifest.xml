@@ -5,9 +5,7 @@
          to allow setting breakpoints, to provide hot reload, etc.
     -->
     <uses-permission android:name="android.permission.INTERNET"/>
-    <!-- Debug builds only: allow plain HTTP to a local development backend
-         (http://10.0.2.2:8000 on the emulator, http://<LAN-IP>:8000 on a phone).
-         Release builds keep Android's default (HTTPS only). -->
-    <application
-        android:usesCleartextTraffic="true" />
+    <!-- Plain HTTP to a local development backend is allowed in debug builds through the
+         usesCleartextTraffic placeholder in app/build.gradle.kts. Release builds allow it only
+         when built with an http:// API_BASE_URL. -->
 </manifest>

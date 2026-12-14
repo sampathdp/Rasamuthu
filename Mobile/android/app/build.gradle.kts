@@ -1,3 +1,4 @@
+import java.util.Base64
 import java.util.Properties
 
 plugins {
@@ -15,6 +16,20 @@ val keystoreProperties = Properties().apply {
     if (file.exists()) file.inputStream().use { load(it) }
 }
 val hasReleaseKey = keystoreProperties.getProperty("storeFile") != null
+
+// Values passed with --dart-define (Flutter hands them to Gradle base64-encoded).
+val dartDefines: Map<String, String> = (project.findProperty("dart-defines") as String?)
+    ?.split(",")
+    ?.mapNotNull { runCatching { String(Base64.getDecoder().decode(it)) }.getOrNull() }
+    ?.mapNotNull { entry -> entry.split("=", limit = 2).takeIf { it.size == 2 }?.let { it[0] to it[1] } }
+    ?.toMap()
+    ?: emptyMap()
+
+// Android blocks plain HTTP by default, so an APK built for a local backend
+// (API_BASE_URL=http://<LAN-IP>:8000/api/v1) could never reach it. Allow cleartext only
+// when the build itself targets an http:// URL; https:// builds (staging, production)
+// keep Android's HTTPS-only default.
+val apiUsesHttp = dartDefines["API_BASE_URL"]?.trim()?.startsWith("http://") == true
 
 android {
     namespace = "lk.codeplay.rasamuthu_erp_mobile"
@@ -39,6 +54,7 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["usesCleartextTraffic"] = apiUsesHttp.toString()
     }
 
     signingConfigs {
@@ -53,6 +69,10 @@ android {
     }
 
     buildTypes {
+        debug {
+            // Debug builds always allow plain HTTP to a local development backend.
+            manifestPlaceholders["usesCleartextTraffic"] = "true"
+        }
         release {
             // Without key.properties (a developer machine), fall back to the debug key so
             // `flutter run --release` still works. Such an APK cannot update a published one.

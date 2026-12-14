@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/sync/sync_coordinator.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/widgets/common.dart';
@@ -35,9 +36,8 @@ class _InvoiceListScreenState extends ConsumerState<InvoiceListScreen> {
     super.initState();
     // Re-send invoices that were saved but not confirmed by the server.
     Future.microtask(() async {
-      final confirmed = await ref.read(invoiceOutboxProvider).retryPending();
-      ref.invalidate(unconfirmedInvoicesProvider);
-      if (confirmed > 0 && mounted) setState(() => _reload++);
+      await ref.read(syncCoordinatorProvider.notifier).syncNow();
+      if (mounted) setState(() => _reload++);
     });
   }
 
@@ -53,6 +53,8 @@ class _InvoiceListScreenState extends ConsumerState<InvoiceListScreen> {
                 await context.push('/invoices/new');
                 ref.invalidate(unconfirmedInvoicesProvider);
                 setState(() => _reload++);
+                // Counts the new invoice as waiting if it was saved without a connection.
+                ref.read(syncCoordinatorProvider.notifier).syncNow().ignore();
               },
               icon: const Icon(Icons.add_rounded),
               label: const Text('New invoice'),

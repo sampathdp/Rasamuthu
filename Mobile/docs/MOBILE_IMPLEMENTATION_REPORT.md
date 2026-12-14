@@ -103,7 +103,7 @@ A ready-made local demo backend (portable PHP 8.4 and MySQL 8.4, demo data loade
 2. Start the API so the emulator or phone can reach it: `php artisan serve --host=0.0.0.0 --port=8000`.
 3. Create a test user with the **sales_representative** role, linked to a sales representative who has assigned customers, prices and stock.
 4. Log in once from the app. The device then appears as `pending`. Approve it with the representative's integer id (G3; there is currently no UI, so use tinker or the API as an admin).
-5. Rebuild for another host if needed: `flutter build apk --debug --dart-define=API_BASE_URL=http://<LAN-IP>:8000/api/v1`. Staging and production must use `https://`. Cleartext HTTP is allowed only in the debug build.
+5. Rebuild for another host if needed: `flutter build apk --debug --dart-define=API_BASE_URL=http://<LAN-IP>:8000/api/v1`. Staging and production must use `https://`. Cleartext HTTP is allowed in debug builds, and in release builds only when `API_BASE_URL` itself is `http://` (see `android/app/build.gradle.kts`).
 
 ## Next steps
 1. Test on a physical phone (background, Doze, real GPS) and choose a map tile provider for production.

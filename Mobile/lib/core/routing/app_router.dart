@@ -21,6 +21,8 @@ import '../../features/products/presentation/product_detail_screen.dart';
 import '../../features/products/presentation/product_list_screen.dart';
 import '../../features/profile/presentation/more_screen.dart';
 import '../../features/authentication/presentation/splash_screen.dart';
+import '../sync/sync_coordinator.dart';
+import '../theme/app_theme.dart';
 
 /// Bridges Riverpod session and splash changes to GoRouter's refresh.
 class _SessionListenable extends ChangeNotifier {
@@ -97,7 +99,9 @@ class _HomeShell extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
         body: shell,
-        bottomNavigationBar: NavigationBar(
+        bottomNavigationBar: Column(mainAxisSize: MainAxisSize.min, children: [
+          const _ConnectionBanner(),
+          NavigationBar(
           selectedIndex: shell.currentIndex,
           onDestinationSelected: (i) => shell.goBranch(i, initialLocation: i == shell.currentIndex),
           destinations: const [
@@ -108,5 +112,44 @@ class _HomeShell extends StatelessWidget {
             NavigationDestination(icon: Icon(Icons.more_horiz_rounded), label: 'More'),
           ],
         ),
+        ]),
       );
+}
+
+/// Shows when the phone is offline or documents are waiting to reach the server.
+class _ConnectionBanner extends ConsumerWidget {
+  const _ConnectionBanner();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final sync = ref.watch(syncCoordinatorProvider);
+    if (!sync.offline && sync.pending == 0) return const SizedBox.shrink();
+    final waiting = sync.pending == 0
+        ? ''
+        : ' ${sync.pending} document${sync.pending == 1 ? '' : 's'} waiting to sync.';
+    final text = sync.offline
+        ? 'No connection to the server. Work is saved on this phone and sent automatically when you are back online.$waiting'
+        : 'Online.$waiting';
+    final color = sync.offline ? AppColors.danger : AppColors.warning;
+    return Material(
+      color: color.withValues(alpha: 0.12),
+      child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 2, 4, 2),
+          child: Row(children: [
+            Icon(sync.offline ? Icons.wifi_off_rounded : Icons.cloud_upload_outlined, size: 18, color: color),
+            const SizedBox(width: 10),
+            Expanded(child: Text(text, style: TextStyle(fontSize: 12.5, color: color))),
+            sync.running
+                ? const Padding(
+                    padding: EdgeInsets.all(12),
+                    child: SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2)),
+                  )
+                : TextButton(
+                    onPressed: () => ref.read(syncCoordinatorProvider.notifier).syncNow(),
+                    child: Text(sync.offline ? 'Retry' : 'Sync now'),
+                  ),
+          ]),
+        ),
+    );
+  }
 }
