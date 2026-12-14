@@ -96,15 +96,13 @@ class DevelopmentSeeder extends Seeder
         $branches = [];
         foreach ([
             ['Head Office - Wellawaya', 'No. 42, Main Street', 'Wellawaya', 'Monaragala', '055 227 4410', true],
-            ['Badulla', 'No. 118, Lower Street', 'Badulla', 'Badulla', '055 222 9135', false],
-            ['Monaragala', 'No. 7, Wellawaya Road', 'Monaragala', 'Monaragala', '055 227 6602', false],
         ] as [$name, $address, $city, $district, $phone, $headOffice]) {
             $branches[] = $this->api('POST', 'master-data/branches', [
                 'name' => $name, 'address_line1' => $address, 'city' => $city, 'district' => $district,
                 'phone' => $phone, 'is_head_office' => $headOffice,
             ]);
         }
-        [$ho, $badulla, $monaragala] = $branches;
+        [$ho] = $branches;
 
         $this->info('Price lists and customer categories');
         $retail = $this->api('POST', 'pricing/price-lists', ['code' => 'RETAIL', 'name' => 'Retail', 'prices_include_tax' => false]);
@@ -186,8 +184,8 @@ class DevelopmentSeeder extends Seeder
         foreach ([
             [$ho, 'LH-4521', 'lorry', 'Isuzu', 'Elf', 2018, '3500'],
             [$ho, 'PD-7834', 'van', 'Toyota', 'HiAce', 2016, '1200'],
-            [$badulla, 'UP-2290', 'lorry', 'Tata', 'Ace', 2019, '1000'],
-            [$monaragala, 'UV-1176', 'van', 'Nissan', 'Caravan', 2015, '1200'],
+            [$ho, 'UP-2290', 'lorry', 'Tata', 'Ace', 2019, '1000'],
+            [$ho, 'UV-1176', 'van', 'Nissan', 'Caravan', 2015, '1200'],
         ] as [$branch, $registration, $type, $make, $model, $year, $capacity]) {
             $vehicles[] = $this->api('POST', 'master-data/vehicles', [
                 'registration_number' => $registration, 'branch_id' => $branch['id'], 'vehicle_type' => $type,
@@ -197,7 +195,7 @@ class DevelopmentSeeder extends Seeder
         }
 
         $stores = [];
-        foreach ([[$ho, 'Wellawaya Main Store'], [$badulla, 'Badulla Store'], [$monaragala, 'Monaragala Store']] as [$branch, $name]) {
+        foreach ([[$ho, 'Wellawaya Main Store']] as [$branch, $name]) {
             $stores[$branch['id']] = $this->api('POST', 'master-data/warehouses', [
                 'name' => $name, 'branch_id' => $branch['id'], 'warehouse_type' => 'finished_goods',
                 'is_sellable_stock' => true, 'address' => $branch['address_line1'].', '.$branch['city'],
@@ -209,8 +207,8 @@ class DevelopmentSeeder extends Seeder
         foreach ([
             [$ho, 'Nuwan Perera', '198734501234', '077 412 3456'],
             [$ho, 'Chaminda Silva', '199012309876', '071 556 2398'],
-            [$badulla, 'Ruwan Bandara', '198845602345', '076 334 9081'],
-            [$monaragala, 'Kasun Rathnayake', '199265407654', '070 228 6643'],
+            [$ho, 'Ruwan Bandara', '198845602345', '076 334 9081'],
+            [$ho, 'Kasun Rathnayake', '199265407654', '070 228 6643'],
         ] as [$branch, $name, $nic, $phone]) {
             $reps[] = $this->api('POST', 'master-data/sales-representatives', [
                 'name' => $name, 'branch_id' => $branch['id'], 'nic_number' => $nic, 'phone' => $phone,
@@ -224,9 +222,9 @@ class DevelopmentSeeder extends Seeder
             [$ho, 'Wellawaya Town', 'Wellawaya', 0, 0],
             [$ho, 'Buttala - Kataragama', 'Buttala', 1, 1],
             [$ho, 'Thanamalwila', 'Thanamalwila', 0, 1],
-            [$badulla, 'Badulla - Hali Ela', 'Badulla', 2, 2],
-            [$badulla, 'Bandarawela - Ella', 'Bandarawela', 2, 2],
-            [$monaragala, 'Monaragala - Bibile', 'Monaragala', 3, 3],
+            [$ho, 'Monaragala Town', 'Monaragala', 2, 2],
+            [$ho, 'Badalkumbura', 'Badalkumbura', 2, 2],
+            [$ho, 'Okkampitiya', 'Okkampitiya', 3, 3],
         ] as $index => [$branch, $name, $area, $rep, $vehicle]) {
             $route = $this->api('POST', 'distribution/routes', ['name' => $name, 'area' => $area, 'branch_id' => $branch['id']]);
             $routes[] = $route + ['_branch' => $branch, '_rep' => $reps[$rep], '_area' => $area];
@@ -301,14 +299,7 @@ class DevelopmentSeeder extends Seeder
 
         $this->info('Cash and bank accounts');
         $cashAccounts = [];
-        // Each cash account needs its own GL account: the head office uses 1010, the other
-        // branches get a cash account of their own in the same group.
-        foreach ([[$badulla, '1011'], [$monaragala, '1012']] as [$branch, $glCode]) {
-            $this->api('POST', 'accounting/accounts', [
-                'code' => $glCode, 'name' => 'Cash in Hand - '.$branch['city'], 'account_group_code' => '1000', 'allow_manual_entries' => true,
-            ]);
-        }
-        foreach ([[$ho, '1010'], [$badulla, '1011'], [$monaragala, '1012']] as $n => [$branch, $glCode]) {
+        foreach ([[$ho, '1010']] as $n => [$branch, $glCode]) {
             $cashAccounts[$branch['id']] = (int) DB::table('cash_bank_accounts')->insertGetId([
                 'ulid' => (string) Str::ulid(), 'code' => sprintf('CASH-%02d', $n + 1), 'name' => 'Cash in hand - '.$branch['city'],
                 'account_kind' => 'cash', 'branch_id' => $this->id('branches', $branch['id']), 'currency_code' => 'LKR',

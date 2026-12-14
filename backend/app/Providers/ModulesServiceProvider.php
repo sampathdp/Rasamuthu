@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Modules\Accounting\Services\AccountResolver;
+use App\Modules\Collections\Console\ImportCustomerOpeningBalancesCommand;
 use App\Modules\Core\Console\CreateCompanyCommand;
 use App\Modules\Core\Console\GenerateSchemaDocsCommand;
 use App\Modules\Identity\Console\CreateAdministratorCommand;
@@ -45,6 +46,7 @@ class ModulesServiceProvider extends ServiceProvider
                 CreateCompanyCommand::class,
                 ReconcileInventoryCommand::class,
                 GenerateSchemaDocsCommand::class,
+                ImportCustomerOpeningBalancesCommand::class,
             ]);
         }
     }

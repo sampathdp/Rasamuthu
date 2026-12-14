@@ -23,6 +23,7 @@ return [
     'document_numbers' => [
         'journal_entry' => ['prefix' => 'JE', 'padding' => 6, 'per_branch' => false],
         'sales_invoice' => ['prefix' => 'INV', 'padding' => 6, 'per_branch' => false],
+        'customer_opening_balance' => ['prefix' => 'OB', 'padding' => 6, 'per_branch' => false],
         'sales_return' => ['prefix' => 'SRN', 'padding' => 6, 'per_branch' => false],
         'customer_credit_note' => ['prefix' => 'CCN', 'padding' => 6, 'per_branch' => false],
         'customer_receipt' => ['prefix' => 'RCT', 'padding' => 6, 'per_branch' => false],

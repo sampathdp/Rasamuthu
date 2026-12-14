@@ -24,7 +24,7 @@ class StoreSalesRouteRequest extends FormRequest
         $required = $routeId === null ? 'required' : 'sometimes';
 
         return [
-            'code' => [$routeId === null ? 'nullable' : 'sometimes', 'string', 'max:20', 'regex:/^[A-Za-z0-9][A-Za-z0-9._-]*$/', Rule::unique('sales_routes', 'code')->ignore($routeId)],
+            'code' => [$routeId === null ? 'nullable' : 'sometimes', 'string', 'max:50', 'regex:/^[A-Za-z0-9][A-Za-z0-9._-]*$/', Rule::unique('sales_routes', 'code')->ignore($routeId)],
             'name' => [$required, 'string', 'max:150'],
             'branch_id' => [$required, ...$this->publicIdRule('branches', 'is_active')],
             'area' => ['sometimes', 'nullable', 'string', 'max:150'],

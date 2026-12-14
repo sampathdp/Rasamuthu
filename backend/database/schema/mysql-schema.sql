@@ -2718,7 +2718,7 @@ CREATE TABLE `sales_routes` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `ulid` char(26) NOT NULL,
   `branch_id` bigint unsigned NOT NULL,
-  `code` varchar(20) NOT NULL,
+  `code` varchar(50) NOT NULL,
   `name` varchar(150) NOT NULL,
   `area` varchar(150) DEFAULT NULL,
   `description` varchar(500) DEFAULT NULL,
