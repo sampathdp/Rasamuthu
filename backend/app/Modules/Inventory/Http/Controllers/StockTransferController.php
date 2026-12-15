@@ -3,9 +3,11 @@
 namespace App\Modules\Inventory\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Http\ApiResponse;
 use App\Modules\Inventory\Http\Resources\StockTransferResource;
 use App\Modules\Inventory\Models\StockTransfer;
+use App\Modules\Inventory\Services\InventoryVisibility;
 use App\Modules\Inventory\Services\StockTransferService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,7 +17,10 @@ use Illuminate\Http\Request;
  */
 class StockTransferController extends Controller
 {
-    public function __construct(private readonly StockTransferService $transfers) {}
+    public function __construct(
+        private readonly StockTransferService $transfers,
+        private readonly InventoryVisibility $visibility,
+    ) {}
 
     public function store(Request $request): JsonResponse
     {
@@ -24,7 +29,7 @@ class StockTransferController extends Controller
             'source_warehouse_id' => ['required', 'integer', 'exists:warehouses,id'],
             'destination_warehouse_id' => ['required', 'integer', 'exists:warehouses,id', 'different:source_warehouse_id'],
             'transfer_date' => ['required', 'date_format:Y-m-d'],
-            'transfer_type' => ['nullable', 'in:standard,vehicle_load,vehicle_unload'],
+            'transfer_type' => ['nullable', 'in:standard,vehicle_load,vehicle_unload,vehicle_damage'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'items' => ['required', 'array', 'min:1', 'max:500'],
             'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
@@ -36,8 +41,13 @@ class StockTransferController extends Controller
         return ApiResponse::success(new StockTransferResource($this->transfers->createDraft($validated)->load(['items.product', 'sourceWarehouse', 'destinationWarehouse'])), 201);
     }
 
-    public function show(StockTransfer $stockTransfer): JsonResponse
+    public function show(Request $request, StockTransfer $stockTransfer): JsonResponse
     {
+        $user = $request->user();
+        if (! $this->visibility->canSeeWarehouse($user, (int) $stockTransfer->source_warehouse_id) && ! $this->visibility->canSeeWarehouse($user, (int) $stockTransfer->destination_warehouse_id)) {
+            throw new BusinessRuleException('NOT_FOUND', 'The requested resource was not found.', status: 404);
+        }
+
         return ApiResponse::success(new StockTransferResource($stockTransfer->load(['items.product', 'sourceWarehouse', 'destinationWarehouse'])));
     }
 

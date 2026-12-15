@@ -5,6 +5,7 @@ namespace App\Modules\MobileSync\Handlers;
 use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Customers\Models\Customer;
 use App\Modules\Customers\Services\CustomerVisibility;
+use App\Modules\Inventory\Services\InventoryVisibility;
 use App\Modules\MobileSync\Contracts\SyncHandler;
 use App\Modules\MobileSync\Data\SyncContext;
 use App\Modules\MobileSync\Data\SyncResult;
@@ -30,6 +31,7 @@ class SalesInvoiceSyncHandler implements SyncHandler
     public function __construct(
         private readonly SalesInvoiceService $invoices,
         private readonly CustomerVisibility $customers,
+        private readonly InventoryVisibility $stock,
     ) {}
 
     public function type(): string
@@ -77,6 +79,7 @@ class SalesInvoiceSyncHandler implements SyncHandler
         $canOverridePrice = $context->user->hasPermission('sales.prices.override');
 
         $warehouse = Warehouse::query()->where('ulid', $payload['warehouse_id'])->firstOrFail();
+        $this->stock->assertMaySellFrom($context->user, (int) $warehouse->id);
         $products = Product::query()->whereIn('ulid', array_column($payload['items'], 'product_id'))->pluck('id', 'ulid');
         $units = UnitOfMeasure::query()->whereIn('code', array_column($payload['items'], 'unit_code'))->pluck('id', 'code');
 

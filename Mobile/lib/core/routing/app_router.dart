@@ -19,6 +19,8 @@ import '../../features/invoices/presentation/invoice_submission_screen.dart';
 import '../../features/location/presentation/location_screen.dart';
 import '../../features/products/presentation/product_detail_screen.dart';
 import '../../features/products/presentation/product_list_screen.dart';
+import '../../features/stock/presentation/loading_sheet_screen.dart';
+import '../../features/stock/presentation/my_stock_screen.dart';
 import '../../features/profile/presentation/more_screen.dart';
 import '../../features/authentication/presentation/splash_screen.dart';
 import '../sync/sync_coordinator.dart';
@@ -75,6 +77,8 @@ final routerProvider = Provider<GoRouter>((ref) {
         ],
       ),
       GoRoute(path: '/customers/:id', builder: (_, s) => CustomerDetailScreen(customerId: s.pathParameters['id']!)),
+      GoRoute(path: '/stock', builder: (_, _) => const MyStockScreen()),
+      GoRoute(path: '/stock/sheets/:id', builder: (_, s) => LoadingSheetScreen(sheetId: s.pathParameters['id']!)),
       GoRoute(path: '/products', builder: (_, _) => const ProductListScreen()),
       GoRoute(path: '/products/:id', builder: (_, s) => ProductDetailScreen(productId: s.pathParameters['id']!)),
       GoRoute(path: '/invoices/new', builder: (_, s) => InvoiceCreateScreen(initialCustomer: s.extra is Customer ? s.extra as Customer : null)),

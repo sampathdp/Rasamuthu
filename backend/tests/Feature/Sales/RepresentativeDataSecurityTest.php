@@ -115,8 +115,9 @@ class RepresentativeDataSecurityTest extends TestCase
     public function test_representatives_do_not_receive_stock_valuation_or_movement_costs(): void
     {
         $product = $this->product();
-        $this->receiveStock($product, $this->warehouse(), '10', '55');
-        Sanctum::actingAs($this->representativeUser(self::REP_PERMISSIONS));
+        $user = $this->representativeUser(self::REP_PERMISSIONS);
+        $this->receiveStock($product, $this->assignVehicleTo($user), '10', '55');
+        Sanctum::actingAs($user);
 
         $balances = $this->getJson('/api/v1/inventory/balances')->assertOk()->json('data');
         $this->assertNotEmpty($balances);
@@ -138,7 +139,7 @@ class RepresentativeDataSecurityTest extends TestCase
     {
         $product = $this->product('100.0000', ['standard_cost' => '42.5000']);
         $this->receiveStock($product, $this->warehouse(), '10', '55');
-        $this->actingWithPermissions(['master_data.products.view', 'inventory.view', 'inventory.costs.view']);
+        $this->actingWithPermissions(['master_data.products.view', 'inventory.view', 'inventory.view_all', 'inventory.costs.view']);
 
         $this->getJson("/api/v1/master-data/products/{$product->ulid}")->assertOk()->assertJsonPath('data.standard_cost', '42.500000');
         $balance = $this->getJson('/api/v1/inventory/balances')->assertOk()->json('data.0');
@@ -262,6 +263,7 @@ class RepresentativeDataSecurityTest extends TestCase
         $other = $this->representative();
         $user = $this->representativeUser(self::REP_PERMISSIONS);
         $ownId = (int) SalesRepresentative::query()->where('user_id', $user->id)->value('id');
+        $vehicleWarehouse = $this->assignVehicleTo($user);
         Sanctum::actingAs($user);
 
         $this->postJson('/api/v1/sales/invoices', $this->webInvoicePayload($this->customer(['default_sales_representative_id' => $other->id])))
@@ -269,10 +271,14 @@ class RepresentativeDataSecurityTest extends TestCase
             ->assertJsonPath('error.code', 'CUSTOMER_NOT_ASSIGNED');
 
         $ownCustomer = $this->customer(['default_sales_representative_id' => $ownId]);
-        $this->postJson('/api/v1/sales/invoices', $this->webInvoicePayload($ownCustomer, extra: ['sales_representative_id' => $other->id]))
+        $this->postJson('/api/v1/sales/invoices', $this->webInvoicePayload($ownCustomer, extra: ['sales_representative_id' => $other->id, 'warehouse_id' => $vehicleWarehouse->id]))
             ->assertForbidden();
 
         $this->postJson('/api/v1/sales/invoices', $this->webInvoicePayload($ownCustomer))
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'WAREHOUSE_NOT_ALLOWED');
+
+        $this->postJson('/api/v1/sales/invoices', $this->webInvoicePayload($ownCustomer, extra: ['warehouse_id' => $vehicleWarehouse->id]))
             ->assertCreated()
             ->assertJsonPath('data.sales_representative.code', SalesRepresentative::query()->whereKey($ownId)->value('code'));
     }

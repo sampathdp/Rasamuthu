@@ -115,7 +115,7 @@ class SalesApiTest extends TestCase
 
     public function test_invoice_accepts_public_ulids_for_references_and_returns_the_warehouse(): void
     {
-        $this->actingWithPermissions(['sales.invoices.create', 'sales.invoices.post', 'sales.invoices.view', 'sales.invoices.view_all', 'inventory.view']);
+        $this->actingWithPermissions(['sales.invoices.create', 'sales.invoices.post', 'sales.invoices.view', 'sales.invoices.view_all', 'inventory.view', 'inventory.view_all']);
         $product = $this->product('250.0000');
         $warehouse = $this->warehouse();
         $customer = $this->customer();

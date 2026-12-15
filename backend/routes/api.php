@@ -15,6 +15,7 @@ use App\Modules\GPS\Http\Controllers\GpsController;
 use App\Modules\Identity\Http\Controllers\AuthController;
 use App\Modules\Identity\Http\Controllers\UserController;
 use App\Modules\Inventory\Http\Controllers\InventoryController;
+use App\Modules\Inventory\Http\Controllers\LoadingSheetController;
 use App\Modules\Inventory\Http\Controllers\StockAdjustmentController;
 use App\Modules\Inventory\Http\Controllers\StockTransferController;
 use App\Modules\MasterData\Http\Controllers\CashBankAccountController;
@@ -280,6 +281,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             Route::prefix('inventory')->name('inventory.')->group(function (): void {
                 Route::get('balances', [InventoryController::class, 'balances'])->middleware('can:inventory.view')->name('balances');
                 Route::get('movements', [InventoryController::class, 'movements'])->middleware('can:inventory.view')->name('movements');
+                Route::get('dashboard', [InventoryController::class, 'dashboard'])->middleware('can:inventory.view_all')->name('dashboard');
                 Route::post('reconcile', [InventoryController::class, 'reconcile'])->middleware('can:inventory.reconcile')->name('reconcile');
 
                 Route::post('adjustments', [StockAdjustmentController::class, 'store'])->middleware(['can:inventory.adjust', 'idempotent'])->name('adjustments.store');
@@ -289,6 +291,12 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                 Route::post('transfers', [StockTransferController::class, 'store'])->middleware(['can:inventory.transfer', 'idempotent'])->name('transfers.store');
                 Route::get('transfers/{stockTransfer}', [StockTransferController::class, 'show'])->middleware('can:inventory.view')->name('transfers.show');
                 Route::post('transfers/{stockTransfer}/post', [StockTransferController::class, 'post'])->middleware(['can:inventory.transfer', 'idempotent'])->name('transfers.post');
+
+                Route::get('loading-sheets', [LoadingSheetController::class, 'index'])->middleware('can:inventory.view')->name('loading-sheets.index');
+                Route::post('loading-sheets', [LoadingSheetController::class, 'store'])->middleware(['can:inventory.transfer', 'idempotent'])->name('loading-sheets.store');
+                Route::get('loading-sheets/{stockTransfer}', [LoadingSheetController::class, 'show'])->middleware('can:inventory.view')->name('loading-sheets.show');
+                Route::post('loading-sheets/{stockTransfer}/issue', [LoadingSheetController::class, 'issue'])->middleware(['can:inventory.transfer', 'idempotent'])->name('loading-sheets.issue');
+                Route::post('loading-sheets/{stockTransfer}/confirm', [LoadingSheetController::class, 'confirm'])->middleware(['can:inventory.loading_sheets.confirm', 'idempotent'])->name('loading-sheets.confirm');
             });
 
             // Purchasing: goods received notes. References in request bodies are public ULIDs.

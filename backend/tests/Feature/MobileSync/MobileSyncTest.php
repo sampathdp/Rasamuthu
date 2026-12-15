@@ -8,6 +8,7 @@ use App\Modules\AccessControl\Services\PermissionResolver;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Services\InventoryLedgerService;
 use App\Modules\Products\Models\Product;
+use App\Modules\Vehicles\Models\Vehicle;
 use App\Modules\Warehouses\Enums\WarehouseType;
 use App\Modules\Warehouses\Models\Warehouse;
 use Illuminate\Support\Facades\DB;
@@ -47,6 +48,9 @@ class MobileSyncTest extends TestCase
 
         $this->productA = $this->product('120.0000');
         $this->vehicleStore = $this->warehouse(['warehouse_type' => WarehouseType::Vehicle]);
+        $vehicle = Vehicle::factory()->create(['branch_id' => $this->branch->id]);
+        $this->vehicleStore->forceFill(['vehicle_id' => $vehicle->id])->save();
+        DB::table('vehicle_assignments')->insert(['vehicle_id' => $vehicle->id, 'sales_representative_id' => $representativeId, 'assigned_from' => now()->subDay(), 'created_at' => now(), 'updated_at' => now()]);
         $this->receiveStock($this->productA, $this->vehicleStore, '50', '70');
 
         Sanctum::actingAs($this->rep);

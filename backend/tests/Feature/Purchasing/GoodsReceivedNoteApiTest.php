@@ -68,7 +68,7 @@ class GoodsReceivedNoteApiTest extends TestCase
 
     public function test_posting_adds_stock_at_cost_and_books_inventory_against_goods_received_not_invoiced(): void
     {
-        $this->actingWithPermissions([...self::ALL_PERMISSIONS, 'inventory.view']);
+        $this->actingWithPermissions([...self::ALL_PERMISSIONS, 'inventory.view', 'inventory.view_all']);
         $draft = $this->postJson('/api/v1/purchasing/grns', $this->draftPayload())->assertCreated();
 
         $this->postJson('/api/v1/purchasing/grns/'.$draft->json('data.id').'/post')

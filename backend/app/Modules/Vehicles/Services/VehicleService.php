@@ -8,6 +8,8 @@ use App\Modules\Core\Services\DocumentNumberService;
 use App\Modules\MasterData\Enums\MasterDataStatus;
 use App\Modules\Vehicles\Models\Vehicle;
 use App\Modules\Vehicles\Models\VehicleAssignment;
+use App\Modules\Warehouses\Enums\WarehouseType;
+use App\Modules\Warehouses\Models\Warehouse;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\DB;
 
@@ -34,9 +36,34 @@ class VehicleService
             $data = $this->numbers->withMasterCode($data, 'vehicle', 'vehicles');
             $vehicle = Vehicle::query()->create($data + ['status' => MasterDataStatus::Active->value])->refresh();
             $this->auditLogger->record('vehicle_created', 'master_data', $vehicle, newValues: $vehicle->only(array_keys($data)));
+            $this->ensureWarehouse($vehicle);
 
             return $vehicle;
         });
+    }
+
+    /**
+     * Every vehicle carries its own stock account: a warehouse of type "vehicle" (ADR-0011).
+     * Idempotent; creates it on first call and returns the existing one afterwards.
+     */
+    public function ensureWarehouse(Vehicle $vehicle): Warehouse
+    {
+        $existing = Warehouse::query()->withTrashed()->where('vehicle_id', $vehicle->id)->first();
+        if ($existing !== null) {
+            return $existing;
+        }
+
+        $data = $this->numbers->withMasterCode([], 'warehouse', 'warehouses');
+
+        return Warehouse::query()->create($data + [
+            'branch_id' => $vehicle->branch_id,
+            'name' => "Vehicle {$vehicle->registration_number}",
+            'warehouse_type' => WarehouseType::Vehicle,
+            'vehicle_id' => $vehicle->id,
+            'is_sellable_stock' => true,
+            'allow_negative_stock' => false,
+            'is_active' => true,
+        ]);
     }
 
     /**

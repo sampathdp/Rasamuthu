@@ -6,6 +6,8 @@ use App\Modules\Identity\Models\User;
 use App\Modules\Products\Models\ProductCategory;
 use App\Modules\Representatives\Models\SalesRepresentative;
 use App\Modules\Vehicles\Models\Vehicle;
+use App\Modules\Vehicles\Services\VehicleService;
+use App\Modules\Warehouses\Models\Warehouse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
@@ -39,6 +41,18 @@ trait BuildsMasterDataFixtures
         $this->representative(['user_id' => $user->id]);
 
         return $user;
+    }
+
+    /**
+     * Gives the user's representative a vehicle (with its own stock warehouse) and returns that warehouse.
+     */
+    protected function assignVehicleTo(User $user): Warehouse
+    {
+        $vehicle = $this->vehicle();
+        $warehouse = app(VehicleService::class)->ensureWarehouse($vehicle);
+        app(VehicleService::class)->assign($vehicle, ['sales_representative_id' => (int) DB::table('sales_representatives')->where('user_id', $user->id)->value('id')]);
+
+        return $warehouse;
     }
 
     protected function vehicle(array $attributes = []): Vehicle

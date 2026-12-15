@@ -62,6 +62,7 @@ class Perm {
   static const warehousesView = 'master_data.warehouses.view';
   static const pricingView = 'pricing.view';
   static const inventoryView = 'inventory.view';
+  static const loadingSheetsConfirm = 'inventory.loading_sheets.confirm';
   static const invoicesView = 'sales.invoices.view';
   static const invoicesCreate = 'sales.invoices.create';
   static const pricesOverride = 'sales.prices.override';

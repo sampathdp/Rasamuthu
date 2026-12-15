@@ -9,6 +9,7 @@ use App\Modules\Core\Http\PublicIdInput;
 use App\Modules\Customers\Models\Customer;
 use App\Modules\Customers\Services\CustomerVisibility;
 use App\Modules\Identity\Models\User;
+use App\Modules\Inventory\Services\InventoryVisibility;
 use App\Modules\Sales\Http\Requests\StoreSalesInvoiceRequest;
 use App\Modules\Sales\Http\Resources\SalesInvoiceResource;
 use App\Modules\Sales\Models\SalesInvoice;
@@ -29,6 +30,7 @@ class SalesInvoiceController extends Controller
         private readonly SalesInvoiceService $invoices,
         private readonly InvoiceVisibility $visibility,
         private readonly CustomerVisibility $customers,
+        private readonly InventoryVisibility $stock,
     ) {}
 
     /**
@@ -77,6 +79,7 @@ class SalesInvoiceController extends Controller
     {
         $user = $this->user($request);
         $data = $this->withOwnRepresentativeScope($user, $request->validated()) + ['origin' => 'web'];
+        $this->stock->assertMaySellFrom($user, (int) $data['warehouse_id']);
         $data['allow_price_override'] = $user->hasPermission('sales.prices.override');
         $hasFreeIssue = array_filter($data['items'], fn (array $item): bool => (bool) ($item['is_free_issue'] ?? false)) !== [];
         if ($hasFreeIssue && ! $user->hasPermission('sales.free_issue.create')) {

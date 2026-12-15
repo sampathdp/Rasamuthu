@@ -50,6 +50,8 @@ export const PATHS = {
   gpsHistory: "gps/history",
   balances: "inventory/balances",
   movements: "inventory/movements",
+  loadingSheets: "inventory/loading-sheets",
+  stockDashboard: "inventory/dashboard",
   grns: "purchasing/grns",
   invoices: "sales/invoices",
   reports: "reports",

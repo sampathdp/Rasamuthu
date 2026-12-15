@@ -324,6 +324,7 @@ class _QuickActions extends StatelessWidget {
     final shortcuts = <(IconData, String, Color, VoidCallback)>[
       (Icons.storefront_rounded, 'Customers', const Color(0xFF7C4DDB), () => context.go('/customers')),
       (Icons.inventory_2_rounded, 'Products', const Color(0xFFD9822B), () => context.push('/products')),
+      if (session.can(Perm.inventoryView)) (Icons.local_shipping_rounded, 'My stock', AppColors.accent, () => context.push('/stock')),
       (Icons.payments_rounded, 'Collection', AppColors.success, () => context.push('/collections')),
       (Icons.my_location_rounded, 'Tracking', AppColors.info, () => context.go('/location')),
     ];

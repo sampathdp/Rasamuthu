@@ -4,7 +4,10 @@ namespace App\Modules\Inventory\Models;
 
 use App\Modules\Core\Models\Concerns\HasPublicUlid;
 use App\Modules\Core\Models\Concerns\HasUserStamps;
+use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Enums\StockDocumentStatus;
+use App\Modules\Representatives\Models\SalesRepresentative;
+use App\Modules\Vehicles\Models\Vehicle;
 use App\Modules\Warehouses\Models\Warehouse;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -19,6 +22,10 @@ use Illuminate\Support\Carbon;
  * @property StockDocumentStatus $status
  * @property Carbon|null $posted_at
  * @property Carbon|null $reversed_at
+ * @property Carbon|null $confirmed_at
+ * @property string|null $loading_sheet_number
+ * @property string|null $confirmation_status
+ * @property string $transfer_type
  */
 class StockTransfer extends Model
 {
@@ -35,6 +42,7 @@ class StockTransfer extends Model
             'status' => StockDocumentStatus::class,
             'posted_at' => 'datetime',
             'reversed_at' => 'datetime',
+            'confirmed_at' => 'datetime',
         ];
     }
 
@@ -48,6 +56,30 @@ class StockTransfer extends Model
     public function sourceWarehouse(): BelongsTo
     {
         return $this->belongsTo(Warehouse::class, 'source_warehouse_id');
+    }
+
+    /** @return BelongsTo<Vehicle, $this> */
+    public function vehicle(): BelongsTo
+    {
+        return $this->belongsTo(Vehicle::class);
+    }
+
+    /** @return BelongsTo<SalesRepresentative, $this> */
+    public function salesRepresentative(): BelongsTo
+    {
+        return $this->belongsTo(SalesRepresentative::class);
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function postedByUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'posted_by');
+    }
+
+    /** @return BelongsTo<User, $this> */
+    public function receivedByUser(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'received_by');
     }
 
     /** @return BelongsTo<Warehouse, $this> */

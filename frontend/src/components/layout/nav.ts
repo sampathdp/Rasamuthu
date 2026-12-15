@@ -12,6 +12,7 @@ import {
   Building2,
   Car,
   ChartColumn,
+  ClipboardCheck,
   ClipboardList,
   FileText,
   History,
@@ -64,6 +65,8 @@ export const NAV: NavSection[] = [
       { href: "/inventory/stock", label: "Stock Overview", icon: Boxes, permission: "inventory.view" },
       { href: "/inventory/by-warehouse", label: "Stock by Warehouse", icon: Building2, permission: "inventory.view" },
       { href: "/inventory/movements", label: "Stock Movements", icon: ArrowLeftRight, permission: "inventory.view" },
+      { href: "/inventory/loading-sheets", label: "Loading Sheets", icon: ClipboardCheck, permission: "inventory.view" },
+      { href: "/inventory/vehicle-stock", label: "Vehicle Stock", icon: Truck, permission: "inventory.view_all" },
     ],
   },
   {

@@ -3,6 +3,7 @@
 namespace App\Modules\Inventory\Models;
 
 use App\Modules\Products\Models\Product;
+use App\Modules\Products\Models\UnitOfMeasure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
@@ -23,6 +24,12 @@ class StockTransferItem extends Model
             'quantity' => 'decimal:4', 'conversion_factor' => 'decimal:8', 'base_quantity' => 'decimal:4',
             'unit_cost' => 'decimal:6', 'total_cost' => 'decimal:4',
         ];
+    }
+
+    /** @return BelongsTo<UnitOfMeasure, $this> */
+    public function unit(): BelongsTo
+    {
+        return $this->belongsTo(UnitOfMeasure::class, 'unit_id');
     }
 
     /** @return BelongsTo<Product, $this> */

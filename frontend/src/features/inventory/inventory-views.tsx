@@ -376,6 +376,13 @@ export function StockMovementsView() {
       ),
     },
     { key: "wh", header: "Warehouse", sortValue: (m) => m.warehouse_code, cell: (m) => m.warehouse_code, hideBelow: "md" },
+    {
+      key: "counterpart",
+      header: "Other side",
+      sortValue: (m) => m.counterpart_warehouse_code ?? "",
+      cell: (m) => (m.counterpart_warehouse_code ? <span className="text-fg-muted">{num(m.quantity) < 0 ? "To" : "From"} {m.counterpart_warehouse_code}</span> : "—"),
+      hideBelow: "lg",
+    },
     { key: "type", header: "Type", sortValue: (m) => m.movement_type, cell: (m) => <Badge tone={num(m.quantity) < 0 ? "danger" : "success"}>{label(m.movement_type)}</Badge> },
     {
       key: "ref",

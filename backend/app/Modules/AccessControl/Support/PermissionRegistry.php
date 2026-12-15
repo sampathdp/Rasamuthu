@@ -52,7 +52,9 @@ final class PermissionRegistry
             'pricing.discounts.manage' => 'Create and update discount limits',
 
             // Inventory
-            'inventory.view' => 'View stock balances and movements',
+            'inventory.view' => 'View stock balances and movements (limited to the user own vehicle stock without inventory.view_all)',
+            'inventory.view_all' => 'View stock of every warehouse and vehicle, and the stock dashboard',
+            'inventory.loading_sheets.confirm' => 'Confirm receipt of a loading sheet for the user own vehicle',
             'inventory.costs.view' => 'View product costs, stock valuation and movement costs (withheld from sales representatives)',
             'inventory.adjust' => 'Create stock adjustments',
             'inventory.adjust.post' => 'Approve and post stock adjustments',
@@ -162,39 +164,39 @@ final class PermissionRegistry
             'accountant' => [
                 'name' => 'Accountant',
                 'permissions' => [...$byPrefix('accounting.', 'tax.', 'expenses.', 'collections.', 'reports.', 'purchasing.'),
-                    ...$masterDataViewAll, 'inventory.view', 'inventory.costs.view', 'sales.invoices.view', 'sales.invoices.view_all', 'audit.view', 'pricing.view'],
+                    ...$masterDataViewAll, 'inventory.view', 'inventory.costs.view', 'sales.invoices.view', 'sales.invoices.view_all', 'audit.view', 'pricing.view', 'inventory.view_all'],
             ],
             'sales_manager' => [
                 'name' => 'Sales Manager',
                 'permissions' => [...array_diff($byPrefix('sales.', 'collections.', 'reports.sales', 'reports.receivables'), ['sales.discounts.override']),
                     ...$masterDataViewAll, 'pricing.view', 'master_data.customers.create', 'master_data.customers.update',
-                    'inventory.view', 'inventory.costs.view', 'inventory.transfer', 'gps.view', 'expenses.view', 'expenses.view_all', 'expenses.approve',
+                    'inventory.view', 'inventory.view_all', 'inventory.costs.view', 'inventory.transfer', 'gps.view', 'expenses.view', 'expenses.view_all', 'expenses.approve',
                     'distribution.routes.view', 'distribution.routes.manage'],
             ],
             'sales_representative' => [
                 'name' => 'Sales Representative',
                 'permissions' => ['master_data.lookups.view', 'master_data.products.view', 'master_data.customers.view',
-                    'master_data.warehouses.view', 'pricing.view', 'inventory.view', 'sales.invoices.view', 'sales.invoices.create',
+                    'master_data.warehouses.view', 'pricing.view', 'inventory.view', 'inventory.loading_sheets.confirm', 'sales.invoices.view', 'sales.invoices.create',
                     'sales.returns.create', 'collections.receipts.view', 'collections.receipts.create', 'expenses.create',
                     'expenses.view', 'mobile.sync'],
             ],
             'storekeeper' => [
                 'name' => 'Storekeeper',
                 'permissions' => ['master_data.lookups.view', 'master_data.products.view', 'master_data.warehouses.view',
-                    'master_data.vehicles.view', 'inventory.view', 'inventory.costs.view', 'inventory.adjust', 'inventory.transfer',
+                    'master_data.vehicles.view', 'inventory.view', 'inventory.view_all', 'inventory.costs.view', 'inventory.adjust', 'inventory.transfer',
                     'inventory.count', 'purchasing.view', 'reports.inventory.view'],
             ],
             'purchasing_officer' => [
                 'name' => 'Purchasing Officer',
                 'permissions' => [...$byPrefix('purchasing.'), 'master_data.lookups.view', 'master_data.products.view',
                     'master_data.products.create', 'master_data.products.update', 'master_data.suppliers.view',
-                    'master_data.suppliers.create', 'master_data.suppliers.update', 'master_data.warehouses.view', 'inventory.view', 'inventory.costs.view'],
+                    'master_data.suppliers.create', 'master_data.suppliers.update', 'master_data.warehouses.view', 'inventory.view', 'inventory.view_all', 'inventory.costs.view'],
             ],
             'viewer' => [
                 'name' => 'Read-only Viewer',
                 'permissions' => array_values(array_unique([
                     ...array_filter($all, fn (string $code): bool => str_ends_with($code, '.view')),
-                    'master_data.customers.view_all',
+                    'master_data.customers.view_all', 'inventory.view_all',
                     'collections.receipts.view_all',
                     'expenses.view_all',
                 ])),

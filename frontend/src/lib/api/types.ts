@@ -282,6 +282,9 @@ export interface StockMovement {
   valuation_quantity_after: string;
   source_type: string;
   source_reference: string | null;
+  counterpart_warehouse_id?: Ulid | null;
+  counterpart_warehouse_code?: string | null;
+  counterpart_warehouse_name?: string | null;
   created_at: string;
 }
 
@@ -532,4 +535,76 @@ export interface MobileDevice {
   last_synced_at: Timestamp | null;
   registered_at: Timestamp | null;
   sales_representative: { id: Ulid; code: string; name: string } | null;
+}
+
+export type LoadingSheetType = "load" | "return" | "damage";
+export type LoadingSheetConfirmation = "pending" | "confirmed" | null;
+
+export interface LoadingSheetWarehouse {
+  id: Ulid;
+  code: string;
+  name: string;
+  type: string;
+}
+
+export interface LoadingSheetItem {
+  line_number: number;
+  product: { id: Ulid; code: string; name: string };
+  unit: string | null;
+  quantity: string;
+  base_quantity: string;
+  unit_cost?: string;
+  total_cost?: string;
+}
+
+/** A vehicle load, return or damage hand-over (a stock transfer with its paperwork). */
+export interface LoadingSheet {
+  id: Ulid;
+  sheet_number: string;
+  transfer_number: string;
+  type: LoadingSheetType | null;
+  transfer_date: DateString;
+  created_at: string | null;
+  status: DocumentStatus;
+  confirmation_status: LoadingSheetConfirmation;
+  notes: string | null;
+  reason: string | null;
+  source_warehouse?: LoadingSheetWarehouse;
+  destination_warehouse?: LoadingSheetWarehouse;
+  vehicle?: { id: Ulid; code: string; registration_number: string } | null;
+  sales_representative?: { id: Ulid; code: string; name: string } | null;
+  issued_by?: { id: Ulid; name: string } | null;
+  issued_at: string | null;
+  received_by?: { id: Ulid; name: string } | null;
+  confirmed_at: string | null;
+  items?: LoadingSheetItem[];
+}
+
+export interface StockDashboardVehicle {
+  vehicle: { id: Ulid; code: string; registration_number: string };
+  warehouse: { id: Ulid; code: string; name: string };
+  sales_representative: { id: Ulid; code: string; name: string } | null;
+  product_lines: number;
+  remaining_quantity: string;
+  loaded_quantity: string;
+  returned_quantity: string;
+  damaged_quantity: string;
+  sold_quantity: string;
+  invoice_count: number;
+  sales_total: string;
+  stock_value?: string;
+}
+
+export interface StockDashboard {
+  date_from: DateString;
+  date_to: DateString;
+  main: {
+    warehouses: { id: Ulid; code: string; name: string; type: string; product_lines: number; total_quantity: string; stock_value?: string }[];
+    total_quantity: string;
+    product_lines: number;
+    stock_value?: string;
+  };
+  vehicles: StockDashboardVehicle[];
+  damaged_stock: { total_quantity: string; product_lines: number };
+  transfers: { sheet_count: number; by_type: Record<LoadingSheetType, number> };
 }

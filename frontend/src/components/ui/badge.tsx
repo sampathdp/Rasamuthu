@@ -43,6 +43,8 @@ const STATUS_TONE: Record<string, Tone> = {
   Inactive: "neutral",
   Draft: "warning",
   Posted: "success",
+  Pending: "warning",
+  Confirmed: "success",
   Cash: "info",
   Credit: "accent",
   "In stock": "success",
