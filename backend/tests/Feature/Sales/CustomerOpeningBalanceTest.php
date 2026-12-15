@@ -6,10 +6,8 @@ use App\Modules\Collections\Services\CustomerOpeningBalanceService;
 use App\Modules\Collections\Services\CustomerReceiptService;
 use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Customers\Models\Customer;
-use App\Modules\Sales\Enums\DocumentStatus;
-use App\Modules\Sales\Enums\PaymentStatus;
+use App\Modules\Collections\Services\CustomerLedgerService;
 use App\Modules\Sales\Models\SalesInvoice;
-use App\Modules\Sales\Services\SalesInvoiceService;
 use Tests\Concerns\BuildsErpFixtures;
 use Tests\Concerns\BuildsSalesFixtures;
 use Tests\Concerns\UsesSeededDatabase;
@@ -28,42 +26,25 @@ class CustomerOpeningBalanceTest extends TestCase
         $this->customer = $this->customer();
     }
 
-    public function test_debit_balance_posts_an_opening_invoice_that_receipts_settle(): void
+    public function test_debit_balance_posts_ledger_and_journal_without_an_invoice(): void
     {
         $result = app(CustomerOpeningBalanceService::class)->post($this->customer, '17117.50', '2026-12-14');
 
         $this->assertSame('debit', $result['type']);
-        $invoice = SalesInvoice::query()->where('invoice_number', $result['document_number'])->firstOrFail();
-        $this->assertSame(CustomerOpeningBalanceService::INVOICE_TYPE, $invoice->invoice_type);
-        $this->assertSame(DocumentStatus::Posted, $invoice->status);
-        $this->assertSame('17117.50', (string) $invoice->balance_due);
+        $this->assertSame(0, SalesInvoice::query()->where('customer_id', $this->customer->id)->count());
         $this->assertSame('17117.50', $this->ledgerBalance('1200'));
         $this->assertSame('-17117.50', $this->ledgerBalance('3030'));
+        $this->assertSame('17117.50', app(CustomerLedgerService::class)->balance((int) $this->customer->id));
 
         $service = app(CustomerReceiptService::class);
-        $receipt = $service->autoAllocate($service->post($service->create([
+        $service->post($service->create([
             'branch_id' => $this->branch->id,
             'customer_id' => $this->customer->id,
             'receipt_date' => '2026-12-15',
             'payments' => [['payment_method_id' => $this->paymentMethodId(), 'cash_bank_account_id' => $this->cashAccountId(), 'amount' => '7117.50']],
-        ])));
+        ]));
 
-        $this->assertSame('7117.50', (string) $receipt->allocated_amount);
-        $this->assertSame(PaymentStatus::Partial, $invoice->fresh()->payment_status);
-        $this->assertSame('10000.00', (string) $invoice->fresh()->balance_due);
-        $this->assertReceivablesSubledgerMatchesControlAccount();
-        $this->assertAllJournalsBalanced();
-    }
-
-    public function test_opening_invoice_can_be_reversed(): void
-    {
-        $result = app(CustomerOpeningBalanceService::class)->post($this->customer, '500', '2026-12-14');
-        $invoice = SalesInvoice::query()->where('invoice_number', $result['document_number'])->firstOrFail();
-
-        app(SalesInvoiceService::class)->reverse($invoice, 'Wrong amount');
-
-        $this->assertSame('0.00', $this->ledgerBalance('1200'));
-        $this->assertFalse(app(CustomerOpeningBalanceService::class)->hasOpeningBalance((int) $this->customer->id));
+        $this->assertSame('10000.00', app(CustomerLedgerService::class)->balance((int) $this->customer->id));
         $this->assertReceivablesSubledgerMatchesControlAccount();
         $this->assertAllJournalsBalanced();
     }
@@ -104,7 +85,7 @@ class CustomerOpeningBalanceTest extends TestCase
         unlink($file);
 
         $this->assertSame('1247.00', $this->ledgerBalance('1200'));
-        $this->assertSame(1, SalesInvoice::query()->where('invoice_type', CustomerOpeningBalanceService::INVOICE_TYPE)->count());
+        $this->assertSame(0, SalesInvoice::query()->count());
         $this->assertReceivablesSubledgerMatchesControlAccount();
     }
 }

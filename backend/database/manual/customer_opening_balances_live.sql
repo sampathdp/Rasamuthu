@@ -1,6 +1,6 @@
 -- Customer opening balances (outstanding brought forward) - live DB.
--- Same result as: php artisan erp:customer-opening-balances (invoice + journal + customer ledger).
--- Dr amount => posted 'opening_balance' invoice + ledger debit. Cr amount => journal + ledger credit.
+-- Same result as: php artisan erp:customer-opening-balances (journal + customer ledger row; NO sales invoice).
+-- Positive amount => Dr AR / Cr opening equity + ledger debit. Negative => the reverse + ledger credit.
 -- Customers that already have an opening balance are skipped, so re-running is safe.
 -- BACKUP THE DB FIRST. Set @ob_date / @user_id below.
 -- Source: 166 customers, net total 1256445.55.
@@ -188,15 +188,13 @@ START TRANSACTION;
 DROP TABLE IF EXISTS tmp_ob_work;
 CREATE TABLE tmp_ob_work AS
 SELECT ROW_NUMBER() OVER (ORDER BY c.code) AS je_no,
-       CASE WHEN t.amount > 0 THEN ROW_NUMBER() OVER (PARTITION BY (t.amount > 0) ORDER BY c.code) END AS ob_no,
        c.id AS customer_id, c.code, c.branch_id, c.default_sales_representative_id AS rep_id,
        c.sales_route_id, c.price_list_id, c.payment_term_id,
        t.amount, ABS(t.amount) AS abs_amount,
-       CAST(NULL AS CHAR(40)) AS je_number, CAST(NULL AS CHAR(40)) AS ob_number
+       CAST(NULL AS CHAR(40)) AS je_number
 FROM tmp_ob t
 JOIN customers c ON c.code = t.code
 WHERE t.amount <> 0
-  AND NOT EXISTS (SELECT 1 FROM sales_invoices i WHERE i.customer_id = c.id AND i.invoice_type = 'opening_balance' AND i.status <> 'reversed')
   AND NOT EXISTS (SELECT 1 FROM customer_ledger_entries l WHERE l.customer_id = c.id AND l.document_type = 'customer_opening_balance');
 
 SELECT account_id INTO @ar_acc FROM account_mappings WHERE mapping_key = 'accounts_receivable';
@@ -205,38 +203,23 @@ SELECT id, financial_year_id INTO @period_id, @fy_id FROM accounting_periods
   WHERE start_date <= @ob_date AND end_date >= @ob_date AND status = 'open' LIMIT 1;
 
 INSERT IGNORE INTO document_sequences (document_type, scope_key, branch_id, prefix, next_number, padding, created_at, updated_at)
-VALUES ('journal_entry', CONCAT('Y', @year), NULL, 'JE', 1, 6, NOW(), NOW()),
-       ('customer_opening_balance', CONCAT('Y', @year), NULL, 'OB', 1, 6, NOW(), NOW());
+VALUES ('journal_entry', CONCAT('Y', @year), NULL, 'JE', 1, 6, NOW(), NOW());
 SELECT next_number INTO @je_start FROM document_sequences WHERE document_type = 'journal_entry' AND scope_key = CONCAT('Y', @year) FOR UPDATE;
-SELECT next_number INTO @ob_start FROM document_sequences WHERE document_type = 'customer_opening_balance' AND scope_key = CONCAT('Y', @year) FOR UPDATE;
 
 UPDATE tmp_ob_work SET
-  je_number = CONCAT('JE-', @year, '-', LPAD(@je_start + je_no - 1, 6, '0')),
-  ob_number = IF(ob_no IS NULL, NULL, CONCAT('OB-', @year, '-', LPAD(@ob_start + ob_no - 1, 6, '0')));
+  je_number = CONCAT('JE-', @year, '-', LPAD(@je_start + je_no - 1, 6, '0'));
 
 UPDATE document_sequences SET next_number = @je_start + (SELECT COUNT(*) FROM tmp_ob_work), updated_at = NOW()
   WHERE document_type = 'journal_entry' AND scope_key = CONCAT('Y', @year);
-UPDATE document_sequences SET next_number = @ob_start + (SELECT COUNT(*) FROM tmp_ob_work WHERE ob_no IS NOT NULL), updated_at = NOW()
-  WHERE document_type = 'customer_opening_balance' AND scope_key = CONCAT('Y', @year);
 
--- 1) Opening-balance invoices (debit balances only).
-INSERT INTO sales_invoices (ulid, invoice_number, invoice_type, sale_type, branch_id, customer_id, sales_representative_id, sales_route_id,
-  price_list_id, payment_term_id, invoice_date, due_date, currency_code, gross_total, net_total, grand_total, balance_due,
-  payment_status, status, origin, notes, posted_at, posted_by, created_at, updated_at)
-SELECT UPPER(LEFT(REPLACE(UUID(), '-', ''), 26)), ob_number, 'opening_balance', 'credit', branch_id, customer_id, rep_id, sales_route_id,
-  price_list_id, payment_term_id, @ob_date, @ob_date, @currency, abs_amount, abs_amount, abs_amount, abs_amount,
-  'unpaid', 'posted', 'import', 'Opening balance brought forward', NOW(), @user_id, NOW(), NOW()
-FROM tmp_ob_work WHERE ob_no IS NOT NULL;
-
--- 2) Journals (draft first: the lines trigger only allows lines on drafts).
+-- 2) Journals (draft first: the lines trigger only allows lines on drafts). No sales invoice is created.
 INSERT INTO journal_entries (ulid, entry_number, branch_id, financial_year_id, accounting_period_id, entry_date, journal_source,
   source_type, source_id, source_event, source_reference, narration, status, total_debit, total_credit, currency_code, exchange_rate, created_at, updated_at)
 SELECT UPPER(LEFT(REPLACE(UUID(), '-', ''), 26)), w.je_number, w.branch_id, @fy_id, @period_id, @ob_date, 'opening_balance',
-  IF(w.ob_no IS NULL, 'customer_opening_balance', 'sales_invoice'),
-  IF(w.ob_no IS NULL, w.customer_id, i.id), 'posting', IF(w.ob_no IS NULL, w.code, w.ob_number),
-  IF(w.ob_no IS NULL, CONCAT('Opening credit balance ', w.code), CONCAT('Opening balance ', w.ob_number)),
+  'customer_opening_balance', w.customer_id, 'posting', w.code,
+  IF(w.amount > 0, CONCAT('Opening balance ', w.code), CONCAT('Opening credit balance ', w.code)),
   'draft', w.abs_amount, w.abs_amount, @currency, 1, NOW(), NOW()
-FROM tmp_ob_work w LEFT JOIN sales_invoices i ON i.invoice_number = w.ob_number;
+FROM tmp_ob_work w;
 
 -- 3) Journal lines, then post.
 INSERT INTO journal_entry_lines (journal_entry_id, line_number, account_id, entry_date, debit, credit, description, branch_id, customer_id, created_at)
@@ -249,15 +232,11 @@ FROM tmp_ob_work w JOIN journal_entries j ON j.entry_number = w.je_number;
 UPDATE journal_entries j JOIN tmp_ob_work w ON w.je_number = j.entry_number
 SET j.status = 'posted', j.posted_at = NOW(), j.posted_by = @user_id;
 
--- 4) Customer ledger = the outstanding balance.
+-- 4) Customer ledger = the outstanding balance (debit = customer owes us).
 INSERT INTO customer_ledger_entries (customer_id, entry_date, document_type, document_id, document_number, debit, credit, journal_entry_id, sales_representative_id, description, created_at)
-SELECT w.customer_id, @ob_date, 'sales_invoice', i.id, i.invoice_number, w.abs_amount, 0, j.id, w.rep_id, CONCAT('Opening balance ', i.invoice_number), NOW()
-FROM tmp_ob_work w JOIN sales_invoices i ON i.invoice_number = w.ob_number JOIN journal_entries j ON j.entry_number = w.je_number
-WHERE w.ob_no IS NOT NULL
-UNION ALL
-SELECT w.customer_id, @ob_date, 'customer_opening_balance', j.id, j.entry_number, 0, w.abs_amount, j.id, w.rep_id, 'Opening credit balance', NOW()
-FROM tmp_ob_work w JOIN journal_entries j ON j.entry_number = w.je_number
-WHERE w.ob_no IS NULL;
+SELECT w.customer_id, @ob_date, 'customer_opening_balance', j.id, j.entry_number,
+  IF(w.amount > 0, w.abs_amount, 0), IF(w.amount > 0, 0, w.abs_amount), j.id, w.rep_id, j.narration, NOW()
+FROM tmp_ob_work w JOIN journal_entries j ON j.entry_number = w.je_number;
 
 -- Check before COMMIT: customers matched (expect 166), net total (expect 1256445.55), no NULL ids.
 SELECT COUNT(*) AS customers, SUM(amount) AS net_total FROM tmp_ob_work;

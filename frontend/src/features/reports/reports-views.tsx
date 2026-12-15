@@ -176,6 +176,7 @@ interface OutstandingRow {
   d31_60: number;
   d61_90: number;
   d90p: number;
+  opening: number;
   total: number;
 }
 
@@ -190,10 +191,11 @@ const toRow = (r: AgingRow, creditDays: number | null): OutstandingRow => ({
   d31_60: num(r.days_31_60),
   d61_90: num(r.days_61_90),
   d90p: num(r.days_over_90),
+  opening: num(r.opening_balance),
   total: num(r.total_due),
 });
 
-type Bucket = "notDue" | "d1_30" | "d31_60" | "d61_90" | "d90p" | "total";
+type Bucket = "opening" | "notDue" | "d1_30" | "d31_60" | "d61_90" | "d90p" | "total";
 
 export function OutstandingView() {
   const today = useToday();
@@ -222,7 +224,7 @@ export function OutstandingView() {
   if (!date_) return <PageSkeleton />;
   const sum = (k: Bucket, list: OutstandingRow[] = report) => list.reduce((a, r) => a + r[k], 0);
   const total = sum("total");
-  const overdue = total - sum("notDue");
+  const overdue = sum("d1_30") + sum("d31_60") + sum("d61_90") + sum("d90p");
   const over = report.filter((r) => r.creditLimit > 0 && r.total > r.creditLimit);
 
   const columns: Column<OutstandingRow>[] = [
@@ -240,6 +242,7 @@ export function OutstandingView() {
         </div>
       ),
     },
+    { key: "opening", header: "Opening balance", align: "right", sortValue: (r) => r.opening, cell: (r) => amt(r.opening), hideBelow: "md" },
     { key: "notDue", header: "Not yet due", align: "right", sortValue: (r) => r.notDue, cell: (r) => amt(r.notDue), hideBelow: "md" },
     { key: "d1", header: "1–30", align: "right", sortValue: (r) => r.d1_30, cell: (r) => amt(r.d1_30, "warning"), hideBelow: "lg" },
     { key: "d31", header: "31–60", align: "right", sortValue: (r) => r.d31_60, cell: (r) => amt(r.d31_60, "danger"), hideBelow: "lg" },
@@ -270,6 +273,7 @@ export function OutstandingView() {
   ];
 
   const buckets: [Bucket, string, string][] = [
+    ["opening", "Opening balance", "var(--chart-2)"],
     ["notDue", "Not yet due", "var(--chart-3)"],
     ["d1_30", "1–30 days", "var(--chart-4)"],
     ["d31_60", "31–60 days", "var(--chart-6)"],
@@ -282,7 +286,7 @@ export function OutstandingView() {
       <PageHeader
         crumbs={[{ label: "Finance" }, { label: "Customer Outstanding" }]}
         title="Customer Outstanding Summary"
-        description="Open balances on posted invoices, aged by days past the due date."
+        description="Opening balances brought forward plus open posted invoices, aged by days past the due date."
         actions={
           <>
             <DateInput aria-label="As of date" value={date_} max={today ?? undefined} onChange={(e) => setAsOf(e.target.value)} className="w-40" />
@@ -292,8 +296,8 @@ export function OutstandingView() {
               onClick={() =>
                 downloadCsv(
                   `customer-outstanding-${date_}.csv`,
-                  ["Code", "Customer", "Not yet due", "1-30", "31-60", "61-90", "90+", "Outstanding", "Credit limit"],
-                  rows.map((r) => [r.code, r.name, r.notDue.toFixed(2), r.d1_30.toFixed(2), r.d31_60.toFixed(2), r.d61_90.toFixed(2), r.d90p.toFixed(2), r.total.toFixed(2), r.creditLimit.toFixed(2)]),
+                  ["Code", "Customer", "Opening balance", "Not yet due", "1-30", "31-60", "61-90", "90+", "Outstanding", "Credit limit"],
+                  rows.map((r) => [r.code, r.name, r.opening.toFixed(2), r.notDue.toFixed(2), r.d1_30.toFixed(2), r.d31_60.toFixed(2), r.d61_90.toFixed(2), r.d90p.toFixed(2), r.total.toFixed(2), r.creditLimit.toFixed(2)]),
                 )
               }
             >
@@ -347,6 +351,7 @@ export function OutstandingView() {
             footer={
               <tr className="border-t-2 border-border bg-surface-2/70 font-semibold">
                 <td className="px-4 py-2.5">Total ({rows.length})</td>
+                <td className="hidden px-4 py-2.5 text-right tnum md:table-cell">{amount(sum("opening", rows))}</td>
                 <td className="hidden px-4 py-2.5 text-right tnum md:table-cell">{amount(sum("notDue", rows))}</td>
                 <td className="hidden px-4 py-2.5 text-right tnum lg:table-cell">{amount(sum("d1_30", rows))}</td>
                 <td className="hidden px-4 py-2.5 text-right tnum lg:table-cell">{amount(sum("d31_60", rows))}</td>
@@ -360,7 +365,7 @@ export function OutstandingView() {
         </Card>
       </QueryGate>
       <Notice tone="info" icon={Info} className="mt-3">
-        Balances come from posted invoices less allocated receipts and credit notes. Unallocated customer receipts are not deducted here. Open a customer
+        Balances come from the opening balance brought forward plus posted invoices less allocated receipts and credit notes. Opening balances are not aged. Unallocated customer receipts are not deducted here. Open a customer
         from{" "}
         <Link href="/customers" className="font-medium text-accent hover:underline">
           Customers

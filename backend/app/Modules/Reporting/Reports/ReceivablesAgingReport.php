@@ -7,6 +7,9 @@ use Illuminate\Support\Facades\DB;
 /**
  * Accounts receivable aging by customer from open posted invoices (balance_due > 0),
  * bucketed by days past due at the given date. Unallocated receipts appear as credits.
+ *
+ * Customer opening balances have no invoice, so they are not aged: each row carries them in
+ * "opening_balance", and "total_due" is the aged invoice balance plus the opening balance.
  */
 class ReceivablesAgingReport
 {
@@ -15,7 +18,7 @@ class ReceivablesAgingReport
      */
     public function generate(string $asOf, ?int $salesRepresentativeId = null): array
     {
-        $rows = DB::table('sales_invoices as i')
+        $invoiceRows = DB::table('sales_invoices as i')
             ->join('customers as c', 'c.id', '=', 'i.customer_id')
             ->where('i.status', 'posted')
             ->where('i.balance_due', '>', 0)
@@ -23,13 +26,46 @@ class ReceivablesAgingReport
             ->when($salesRepresentativeId, fn ($q, $id) => $q->where('i.sales_representative_id', $id))
             ->groupBy('c.id', 'c.ulid', 'c.code', 'c.name', 'c.credit_limit')
             ->orderBy('c.code')
-            ->selectRaw('c.ulid AS customer_id, c.code, c.name, c.credit_limit, SUM(i.balance_due) AS total_due')
+            ->selectRaw('c.ulid AS customer_id, c.code, c.name, c.credit_limit, SUM(i.balance_due) AS invoice_due')
             ->selectRaw('SUM(CASE WHEN DATEDIFF(?, i.due_date) <= 0 THEN i.balance_due ELSE 0 END) AS not_due', [$asOf])
             ->selectRaw('SUM(CASE WHEN DATEDIFF(?, i.due_date) BETWEEN 1 AND 30 THEN i.balance_due ELSE 0 END) AS days_1_30', [$asOf])
             ->selectRaw('SUM(CASE WHEN DATEDIFF(?, i.due_date) BETWEEN 31 AND 60 THEN i.balance_due ELSE 0 END) AS days_31_60', [$asOf])
             ->selectRaw('SUM(CASE WHEN DATEDIFF(?, i.due_date) BETWEEN 61 AND 90 THEN i.balance_due ELSE 0 END) AS days_61_90', [$asOf])
             ->selectRaw('SUM(CASE WHEN DATEDIFF(?, i.due_date) > 90 THEN i.balance_due ELSE 0 END) AS days_over_90', [$asOf])
-            ->get();
+            ->get()
+            ->keyBy('customer_id');
+
+        $openingRows = DB::table('customer_ledger_entries as l')
+            ->join('customers as c', 'c.id', '=', 'l.customer_id')
+            ->where('l.document_type', 'customer_opening_balance')
+            ->where('l.entry_date', '<=', $asOf)
+            ->when($salesRepresentativeId, fn ($q, $id) => $q->where('l.sales_representative_id', $id))
+            ->groupBy('c.ulid', 'c.code', 'c.name', 'c.credit_limit')
+            ->selectRaw('c.ulid AS customer_id, c.code, c.name, c.credit_limit, SUM(l.debit - l.credit) AS opening_balance')
+            ->get()
+            ->keyBy('customer_id');
+
+        $rows = $invoiceRows->keys()->merge($openingRows->keys())->unique()->map(function (string $customerId) use ($invoiceRows, $openingRows): object {
+            $invoice = $invoiceRows->get($customerId);
+            $opening = $openingRows->get($customerId);
+            $base = $invoice ?? $opening;
+            $invoiceDue = (float) ($invoice->invoice_due ?? 0);
+            $openingBalance = (float) ($opening->opening_balance ?? 0);
+
+            return (object) [
+                'customer_id' => $customerId,
+                'code' => $base->code,
+                'name' => $base->name,
+                'credit_limit' => $base->credit_limit,
+                'total_due' => number_format($invoiceDue + $openingBalance, 2, '.', ''),
+                'opening_balance' => number_format($openingBalance, 2, '.', ''),
+                'not_due' => $invoice->not_due ?? '0.00',
+                'days_1_30' => $invoice->days_1_30 ?? '0.00',
+                'days_31_60' => $invoice->days_31_60 ?? '0.00',
+                'days_61_90' => $invoice->days_61_90 ?? '0.00',
+                'days_over_90' => $invoice->days_over_90 ?? '0.00',
+            ];
+        })->sortBy('code')->values();
 
         $advances = DB::table('customer_receipts')
             ->where('status', 'posted')

@@ -424,6 +424,8 @@ export interface AgingRow {
   days_31_60: string;
   days_61_90: string;
   days_over_90: string;
+  /** Balance brought forward from the previous system (no invoice); already included in total_due. */
+  opening_balance: string;
 }
 
 /* ---------- Distribution: route management (no customer coordinates) ---------- */
