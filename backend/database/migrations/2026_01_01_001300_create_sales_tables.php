@@ -41,7 +41,6 @@ return new class extends Migration
             $table->foreignId('customer_id')->constrained()->restrictOnDelete();
             $table->foreignId('warehouse_id')->nullable()->constrained()->restrictOnDelete();
             $table->foreignId('sales_representative_id')->nullable()->constrained()->restrictOnDelete();
-            $table->foreignId('vehicle_id')->nullable()->constrained()->restrictOnDelete();
             $table->foreignId('daily_sales_session_id')->nullable()->constrained()->restrictOnDelete();
             $table->foreignId('sales_route_id')->nullable()->constrained()->restrictOnDelete();
             $table->foreignId('price_list_id')->nullable()->constrained()->restrictOnDelete();
@@ -80,7 +79,6 @@ return new class extends Migration
             $table->index(['sales_representative_id', 'invoice_date']);
             $table->index(['status', 'invoice_date']);
             $table->index(['branch_id', 'invoice_date']);
-            $table->index(['vehicle_id', 'invoice_date']);
         });
         DatabaseGuards::addCheck('sales_invoices', 'chk_sales_invoices_balance', 'balance_due >= 0 AND amount_paid >= 0 AND amount_credited >= 0 AND grand_total >= 0');
 
@@ -136,7 +134,6 @@ return new class extends Migration
             $table->foreignId('customer_id')->constrained()->restrictOnDelete();
             $table->foreignId('sales_invoice_id')->nullable()->constrained()->restrictOnDelete();
             $table->foreignId('sales_representative_id')->nullable()->constrained()->restrictOnDelete();
-            $table->foreignId('vehicle_id')->nullable()->constrained()->restrictOnDelete();
             $table->foreignId('daily_sales_session_id')->nullable()->constrained()->restrictOnDelete();
             $table->date('return_date');
             $table->string('reason', 500)->nullable();

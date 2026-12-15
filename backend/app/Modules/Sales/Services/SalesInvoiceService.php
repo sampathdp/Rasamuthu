@@ -138,8 +138,7 @@ class SalesInvoiceService
                 'branch_id' => $data['branch_id'],
                 'customer_id' => $customer->id,
                 'warehouse_id' => $warehouse->id,
-                'sales_representative_id' => $data['sales_representative_id'] ?? $customer->default_sales_representative_id,
-                'vehicle_id' => $data['vehicle_id'] ?? $warehouse->vehicle_id,
+                'sales_representative_id' => $data['sales_representative_id'] ?? $customer->default_sales_representative_id ?? $warehouse->sales_representative_id,
                 'daily_sales_session_id' => $data['daily_sales_session_id'] ?? null,
                 'sales_route_id' => $customer->sales_route_id,
                 'price_list_id' => $priceListId,
@@ -404,7 +403,6 @@ class SalesInvoiceService
         $dims = [
             'customer_id' => (int) $invoice->customer_id,
             'sales_representative_id' => $invoice->sales_representative_id !== null ? (int) $invoice->sales_representative_id : null,
-            'vehicle_id' => $invoice->vehicle_id !== null ? (int) $invoice->vehicle_id : null,
         ];
         $narration = "Sales invoice {$invoice->invoice_number}";
 

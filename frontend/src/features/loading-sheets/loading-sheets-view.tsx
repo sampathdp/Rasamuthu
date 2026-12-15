@@ -15,7 +15,7 @@ import { EmptyState, Notice } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { api, errorMessage, fetchAll } from "@/lib/api/client";
 import { invalidate, useQuery } from "@/lib/api/query";
-import { PATHS, useIssuer, useVehicles } from "@/lib/api/resources";
+import { PATHS, useIssuer, useReps } from "@/lib/api/resources";
 import type { LoadingSheet, LoadingSheetType } from "@/lib/api/types";
 import { date, dateTime, int, qty, num } from "@/lib/format";
 import { useHashRoute } from "@/lib/use-hash-route";
@@ -56,7 +56,6 @@ function SheetDocument({ sheet, onBack }: { sheet: LoadingSheet; onBack: () => v
   const items = sheet.items ?? [];
   const draft = sheet.status === "draft";
   const pending = sheet.confirmation_status === "pending";
-  const vehicleText = sheet.vehicle ? sheet.vehicle.registration_number : "—";
 
   const run = async (action: "issue" | "confirm") => {
     setBusy(true);
@@ -107,7 +106,7 @@ function SheetDocument({ sheet, onBack }: { sheet: LoadingSheet; onBack: () => v
       )}
       {pending && (
         <Notice tone="warning" icon={Info} title="Waiting for the representative" className="no-print mb-4">
-          Stock is already in the vehicle. The representative confirms that the goods were received as listed.
+          Stock is already with the representative. The representative confirms that the goods were received as listed.
         </Notice>
       )}
 
@@ -118,7 +117,6 @@ function SheetDocument({ sheet, onBack }: { sheet: LoadingSheet; onBack: () => v
         status={sheet.confirmation_status ? <StatusBadge status={sheet.confirmation_status} /> : <StatusBadge status={sheet.status} />}
         parties={[
           { title: "Sales representative", lines: [sheet.sales_representative?.name ?? "—", sheet.sales_representative?.code ?? ""] },
-          { title: "Vehicle", lines: [vehicleText, sheet.vehicle?.code ?? ""] },
         ]}
         meta={[
           ["Date & time", dateTime(sheet.issued_at ?? sheet.created_at)],
@@ -174,7 +172,7 @@ function SheetDocument({ sheet, onBack }: { sheet: LoadingSheet; onBack: () => v
         onConfirm={() => void run("confirm")}
         title="Confirm receipt?"
         confirmLabel="Confirm receipt"
-        message="You confirm that the vehicle was loaded with the goods and quantities on this sheet."
+        message="You confirm that you received the goods and quantities on this sheet."
       />
     </>
   );
@@ -182,36 +180,36 @@ function SheetDocument({ sheet, onBack }: { sheet: LoadingSheet; onBack: () => v
 
 function SheetList({ go }: { go: (h: string) => void }) {
   const { can } = useSession();
-  const vehicles = useVehicles();
+  const reps = useReps();
   const [q, setQ] = useState("");
   const [type, setType] = useState("");
   const [confirmation, setConfirmation] = useState("");
-  const [vehicle, setVehicle] = useState("");
+  const [rep, setRep] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
 
-  const filters = { type: type || undefined, confirmation_status: confirmation || undefined, vehicle_id: vehicle || undefined, date_from: from || undefined, date_to: to || undefined };
+  const filters = { type: type || undefined, confirmation_status: confirmation || undefined, sales_representative_id: rep || undefined, date_from: from || undefined, date_to: to || undefined };
   const sheets = useQuery<LoadingSheet[]>(`${PATHS.loadingSheets}:list:${JSON.stringify(filters)}`, () => fetchAll<LoadingSheet>(PATHS.loadingSheets, filters, 100, 10));
 
   const rows = useMemo(() => {
     const t = q.trim().toLowerCase();
-    return (sheets.data ?? []).filter((s) => !t || [s.sheet_number, s.vehicle?.registration_number ?? "", s.sales_representative?.name ?? ""].some((f) => f.toLowerCase().includes(t)));
+    return (sheets.data ?? []).filter((s) => !t || [s.sheet_number, s.sales_representative?.code ?? "", s.sales_representative?.name ?? ""].some((f) => f.toLowerCase().includes(t)));
   }, [sheets.data, q]);
   const pending = (sheets.data ?? []).filter((s) => s.confirmation_status === "pending").length;
-  const filtersOn = !!(q || type || confirmation || vehicle || from || to);
+  const filtersOn = !!(q || type || confirmation || rep || from || to);
 
   const columns: Column<LoadingSheet>[] = [
     { key: "number", header: "Sheet no.", sortValue: (s) => s.sheet_number, cell: (s) => <span className="font-mono text-[12px] font-medium text-accent">{s.sheet_number}</span> },
     { key: "date", header: "Date", sortValue: (s) => s.transfer_date + (s.created_at ?? ""), cell: (s) => <span className="tnum">{date(s.transfer_date)}</span> },
     { key: "type", header: "Type", sortValue: (s) => s.type ?? "", cell: (s) => (s.type ? SHEET_TYPE_LABEL[s.type].replace(" sheet", "") : "—") },
     {
-      key: "vehicle",
-      header: "Vehicle / representative",
-      sortValue: (s) => s.vehicle?.registration_number ?? "",
+      key: "representative",
+      header: "Representative",
+      sortValue: (s) => s.sales_representative?.name ?? "",
       cell: (s) => (
         <div className="min-w-[160px]">
-          <div className="font-medium">{s.vehicle?.registration_number ?? "—"}</div>
-          <div className="text-[12px] text-fg-muted">{s.sales_representative?.name}</div>
+          <div className="font-medium">{s.sales_representative?.name ?? "—"}</div>
+          <div className="text-[12px] text-fg-muted">{s.sales_representative?.code}</div>
         </div>
       ),
     },
@@ -235,7 +233,7 @@ function SheetList({ go }: { go: (h: string) => void }) {
       <PageHeader
         crumbs={[{ label: "Inventory" }, { label: "Loading Sheets" }]}
         title="Loading Sheets"
-        description="Stock handed to and taken back from sales vehicles. Each sheet records who issued and who received the goods."
+        description="Stock handed to and taken back from sales representatives. Each sheet records who issued and who received the goods."
         actions={
           can("inventory.transfer") ? (
             <Button variant="primary" icon={Plus} onClick={() => go("new")}>
@@ -252,7 +250,7 @@ function SheetList({ go }: { go: (h: string) => void }) {
 
       <Card>
         <Toolbar right={<span className="tnum">{rows.length} sheets</span>}>
-          <SearchInput value={q} onChange={setQ} placeholder="Sheet no., vehicle, representative…" className="sm:w-64" label="Search sheets" />
+          <SearchInput value={q} onChange={setQ} placeholder="Sheet no., representative…" className="sm:w-64" label="Search sheets" />
           <Select aria-label="Filter by type" value={type} onChange={(e) => setType(e.target.value)} className="sm:w-40">
             <option value="">All types</option>
             <option value="load">Loads</option>
@@ -265,11 +263,11 @@ function SheetList({ go }: { go: (h: string) => void }) {
             <option value="confirmed">Confirmed</option>
           </Select>
           {can("inventory.view_all") && (
-            <Select aria-label="Filter by vehicle" value={vehicle} onChange={(e) => setVehicle(e.target.value)} className="sm:w-44">
-              <option value="">All vehicles</option>
-              {(vehicles.data ?? []).map((x) => (
+            <Select aria-label="Filter by representative" value={rep} onChange={(e) => setRep(e.target.value)} className="sm:w-44">
+              <option value="">All representatives</option>
+              {(reps.data ?? []).map((x) => (
                 <option key={x.id} value={x.id}>
-                  {x.registration_number}
+                  {x.name}
                 </option>
               ))}
             </Select>
@@ -280,7 +278,7 @@ function SheetList({ go }: { go: (h: string) => void }) {
             <DateInput aria-label="To date" value={to} onChange={(e) => setTo(e.target.value)} className="sm:w-36" />
           </div>
           {filtersOn && (
-            <Button variant="ghost" size="sm" onClick={() => { setQ(""); setType(""); setConfirmation(""); setVehicle(""); setFrom(""); setTo(""); }}>
+            <Button variant="ghost" size="sm" onClick={() => { setQ(""); setType(""); setConfirmation(""); setRep(""); setFrom(""); setTo(""); }}>
               Clear filters
             </Button>
           )}
@@ -293,7 +291,7 @@ function SheetList({ go }: { go: (h: string) => void }) {
             onRowClick={(s) => go(`view/${s.id}`)}
             initialSort={{ key: "date", dir: "desc" }}
             caption="Loading sheets"
-            empty={<EmptyState icon={ClipboardList} title={filtersOn ? "No sheets match these filters" : "No loading sheets yet"} description={filtersOn ? "Adjust or clear the filters." : "Create a sheet to load a vehicle."} />}
+            empty={<EmptyState icon={ClipboardList} title={filtersOn ? "No sheets match these filters" : "No loading sheets yet"} description={filtersOn ? "Adjust or clear the filters." : "Create a sheet to load a representative."} />}
           />
         </QueryGate>
       </Card>

@@ -10,7 +10,7 @@ use Tests\Concerns\RunsConcurrentWorkers;
 use Tests\TestCase;
 
 /**
- * Parallel PHP processes racing on master-data uniqueness and vehicle assignment.
+ * Parallel PHP processes racing on master-data uniqueness and representative stock accounts.
  */
 #[Group('concurrency')]
 class MasterDataConcurrencyTest extends TestCase
@@ -36,28 +36,13 @@ class MasterDataConcurrencyTest extends TestCase
         $this->assertSame(1, DB::table('audit_logs')->where('event', 'customer_created')->count(), 'Rolled-back creations must leave no audit record.');
     }
 
-    public function test_parallel_vehicle_assignments_leave_exactly_one_open_assignment(): void
+    public function test_parallel_requests_create_exactly_one_stock_warehouse_per_representative(): void
     {
-        $vehicle = $this->vehicle();
         $representative = $this->representative();
 
-        $outcomes = $this->runWorkers('assign-vehicle', 6, fn (): array => ['vehicle_id' => $vehicle->id, 'sales_representative_id' => $representative->id]);
+        $outcomes = $this->runWorkers('ensure-representative-warehouse', 6, fn (): array => ['sales_representative_id' => $representative->id]);
 
-        $succeeded = array_sum(array_column($outcomes, 'ok'));
-        $rejections = collect($outcomes)->flatMap(fn (array $o) => $o['rejected']);
-        $this->assertSame(6, $succeeded + $rejections->count());
-        $this->assertGreaterThanOrEqual(1, $succeeded);
-        $this->assertSame([], $rejections->reject(fn (string $code): bool => $code === 'ASSIGNMENT_OVERLAP')->values()->all());
-
-        $this->assertSame(1, DB::table('vehicle_assignments')->where('vehicle_id', $vehicle->id)->whereNull('assigned_to')->count());
-        $this->assertSame($succeeded, DB::table('vehicle_assignments')->where('vehicle_id', $vehicle->id)->count());
-        $overlaps = DB::selectOne(
-            'SELECT COUNT(*) AS c FROM vehicle_assignments a JOIN vehicle_assignments b
-               ON a.vehicle_id = b.vehicle_id AND a.id < b.id
-              AND a.assigned_from < COALESCE(b.assigned_to, "9999-12-31") AND b.assigned_from < COALESCE(a.assigned_to, "9999-12-31")
-            WHERE a.vehicle_id = ?',
-            [$vehicle->id],
-        );
-        $this->assertSame(0, (int) $overlaps->c);
+        $this->assertSame(6, array_sum(array_column($outcomes, 'ok')));
+        $this->assertSame(1, DB::table('warehouses')->where('sales_representative_id', $representative->id)->count());
     }
 }

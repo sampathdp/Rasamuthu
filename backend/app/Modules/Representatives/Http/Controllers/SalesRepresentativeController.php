@@ -71,7 +71,7 @@ class SalesRepresentativeController extends Controller
     }
 
     /**
-     * Deactivate a representative. Refused with 409 REPRESENTATIVE_HAS_VEHICLE while a vehicle is assigned.
+     * Deactivate a representative. Refused with 409 REPRESENTATIVE_HAS_STOCK while their stock account still holds stock.
      */
     public function deactivate(SalesRepresentative $salesRepresentative): SalesRepresentativeResource
     {

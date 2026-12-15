@@ -42,7 +42,6 @@ return new class extends Migration
             $table->foreignId('paid_from_account_id')->nullable()->constrained('cash_bank_accounts')->restrictOnDelete();
             $table->string('reference', 100)->nullable();
             $table->string('description', 1000)->nullable();
-            $table->foreignId('vehicle_id')->nullable()->constrained()->restrictOnDelete();
             $table->foreignId('sales_representative_id')->nullable()->constrained()->restrictOnDelete();
             $table->foreignId('daily_sales_session_id')->nullable()->constrained()->restrictOnDelete();
             $table->string('status', 20)->default('draft');
@@ -58,7 +57,6 @@ return new class extends Migration
 
             $table->index(['status', 'expense_date']);
             $table->index(['expense_category_id', 'expense_date']);
-            $table->index(['vehicle_id', 'expense_date']);
             $table->index(['sales_representative_id', 'expense_date']);
         });
         DatabaseGuards::addCheck('expenses', 'chk_expenses_amounts', 'net_amount > 0 AND tax_amount >= 0 AND total_amount = net_amount + tax_amount');

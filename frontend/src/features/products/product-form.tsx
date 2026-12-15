@@ -15,14 +15,28 @@ import { useSession } from "@/lib/session";
 import { useToday } from "@/lib/use-today";
 
 export const PRODUCT_TYPES: { value: ProductType; label: string }[] = [
-  { value: "trading_good", label: "Trading good" },
   { value: "finished_good", label: "Finished good" },
   { value: "raw_material", label: "Raw material" },
   { value: "packaging_material", label: "Packaging material" },
   { value: "semi_finished", label: "Semi-finished" },
+  { value: "trading_good", label: "Trading good" },
   { value: "consumable", label: "Consumable" },
   { value: "service", label: "Service" },
 ];
+
+/** Types bought from suppliers on a GRN. Everything else is made in-house (or is a service). */
+export const RECEIVABLE_PRODUCT_TYPES: ProductType[] = ["raw_material", "packaging_material"];
+
+type ProductFlags = Pick<FormValues, "is_sellable" | "is_purchasable" | "is_manufactured">;
+
+/** Flag defaults for a product type. Materials are bought, not sold; made goods are manufactured, not bought. */
+function flagDefaults(type: ProductType): ProductFlags {
+  if (RECEIVABLE_PRODUCT_TYPES.includes(type)) return { is_sellable: false, is_purchasable: true, is_manufactured: false };
+  if (type === "finished_good") return { is_sellable: true, is_purchasable: false, is_manufactured: true };
+  if (type === "semi_finished") return { is_sellable: false, is_purchasable: false, is_manufactured: true };
+  if (type === "trading_good") return { is_sellable: true, is_purchasable: false, is_manufactured: false };
+  return { is_sellable: false, is_purchasable: false, is_manufactured: false };
+}
 
 interface FormValues {
   code: string;
@@ -37,25 +51,29 @@ interface FormValues {
   reorder_quantity: string;
   is_sellable: boolean;
   is_purchasable: boolean;
+  is_manufactured: boolean;
   is_stock_tracked: boolean;
   description: string;
   selling_price: string;
 }
 
 function toValues(p: Product | null): FormValues {
+  const type: ProductType = p?.product_type ?? "finished_good";
+  const defaults = flagDefaults(type);
   return {
     code: p?.code ?? "",
     name: p?.name ?? "",
     barcode: p?.barcode ?? "",
     category_id: p?.category?.id ?? "",
-    product_type: p?.product_type ?? "trading_good",
+    product_type: type,
     base_unit_id: p?.base_unit?.id ?? "",
     tax_category_id: p?.tax_category?.id ?? "",
     standard_cost: p ? String(Number(p.standard_cost)) : "",
     reorder_level: p ? String(Number(p.reorder_level)) : "0",
     reorder_quantity: p ? String(Number(p.reorder_quantity)) : "0",
-    is_sellable: p?.is_sellable ?? true,
-    is_purchasable: p?.is_purchasable ?? true,
+    is_sellable: p?.is_sellable ?? defaults.is_sellable,
+    is_purchasable: p?.is_purchasable ?? defaults.is_purchasable,
+    is_manufactured: p?.is_manufactured ?? defaults.is_manufactured,
     is_stock_tracked: p?.is_stock_tracked ?? true,
     description: p?.description ?? "",
     selling_price: "",
@@ -142,6 +160,7 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
       reorder_quantity: Number(v.reorder_quantity || 0).toFixed(2),
       is_sellable: v.is_sellable,
       is_purchasable: v.is_purchasable,
+      is_manufactured: v.is_manufactured,
       is_stock_tracked: v.product_type === "service" ? false : v.is_stock_tracked,
       description: v.description.trim() || null,
       ...(product ? {} : { units: [{ unit_id: v.base_unit_id, factor_to_base: "1", is_sales_unit: true, is_purchase_unit: true }] }),
@@ -219,7 +238,11 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
         </Field>
         <Field label="Product type" required error={errors.product_type}>
           {(p) => (
-            <Select {...p} value={v.product_type} onChange={(e) => set("product_type", e.target.value as ProductType)}>
+            <Select {...p} value={v.product_type} onChange={(e) => {
+                const type = e.target.value as ProductType;
+                setV((prev) => ({ ...prev, product_type: type, ...(product ? {} : flagDefaults(type)) }));
+              }}
+            >
               {PRODUCT_TYPES.map((t) => (
                 <option key={t.value} value={t.value}>
                   {t.label}
@@ -277,7 +300,7 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
         )}
         <div className="col-span-full grid grid-cols-1 gap-3 @xl:grid-cols-3">
           <Toggle checked={v.is_sellable} onChange={(c) => set("is_sellable", c)} label="Sellable" description="Can appear on invoices." />
-          <Toggle checked={v.is_purchasable} onChange={(c) => set("is_purchasable", c)} label="Purchasable" description="Can be received on GRNs." />
+          <Toggle checked={v.is_purchasable} onChange={(c) => set("is_purchasable", c)} label="Purchasable" description="Bought from suppliers on GRNs (raw and packaging materials)." />
           <Toggle
             checked={v.product_type !== "service" && v.is_stock_tracked}
             onChange={(c) => set("is_stock_tracked", c)}

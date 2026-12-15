@@ -67,7 +67,6 @@ class _LoadingSheetScreenState extends ConsumerState<LoadingSheetScreen> {
                   InfoRow('Type', s.typeLabel),
                   InfoRow('Date', businessDate(s.date)),
                   InfoRow('Representative', s.representative),
-                  InfoRow('Vehicle', s.vehicle),
                   InfoRow('Issued by', s.issuedBy),
                   InfoRow('Issued at', timestamp(s.issuedAt)),
                   InfoRow('Received by', s.receivedBy),

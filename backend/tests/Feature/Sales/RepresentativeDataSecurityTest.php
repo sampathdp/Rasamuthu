@@ -116,7 +116,7 @@ class RepresentativeDataSecurityTest extends TestCase
     {
         $product = $this->product();
         $user = $this->representativeUser(self::REP_PERMISSIONS);
-        $this->receiveStock($product, $this->assignVehicleTo($user), '10', '55');
+        $this->receiveStock($product, $this->ownWarehouseOf($user), '10', '55');
         Sanctum::actingAs($user);
 
         $balances = $this->getJson('/api/v1/inventory/balances')->assertOk()->json('data');
@@ -263,7 +263,7 @@ class RepresentativeDataSecurityTest extends TestCase
         $other = $this->representative();
         $user = $this->representativeUser(self::REP_PERMISSIONS);
         $ownId = (int) SalesRepresentative::query()->where('user_id', $user->id)->value('id');
-        $vehicleWarehouse = $this->assignVehicleTo($user);
+        $ownWarehouse = $this->ownWarehouseOf($user);
         Sanctum::actingAs($user);
 
         $this->postJson('/api/v1/sales/invoices', $this->webInvoicePayload($this->customer(['default_sales_representative_id' => $other->id])))
@@ -271,14 +271,14 @@ class RepresentativeDataSecurityTest extends TestCase
             ->assertJsonPath('error.code', 'CUSTOMER_NOT_ASSIGNED');
 
         $ownCustomer = $this->customer(['default_sales_representative_id' => $ownId]);
-        $this->postJson('/api/v1/sales/invoices', $this->webInvoicePayload($ownCustomer, extra: ['sales_representative_id' => $other->id, 'warehouse_id' => $vehicleWarehouse->id]))
+        $this->postJson('/api/v1/sales/invoices', $this->webInvoicePayload($ownCustomer, extra: ['sales_representative_id' => $other->id, 'warehouse_id' => $ownWarehouse->id]))
             ->assertForbidden();
 
         $this->postJson('/api/v1/sales/invoices', $this->webInvoicePayload($ownCustomer))
             ->assertForbidden()
             ->assertJsonPath('error.code', 'WAREHOUSE_NOT_ALLOWED');
 
-        $this->postJson('/api/v1/sales/invoices', $this->webInvoicePayload($ownCustomer, extra: ['warehouse_id' => $vehicleWarehouse->id]))
+        $this->postJson('/api/v1/sales/invoices', $this->webInvoicePayload($ownCustomer, extra: ['warehouse_id' => $ownWarehouse->id]))
             ->assertCreated()
             ->assertJsonPath('data.sales_representative.code', SalesRepresentative::query()->whereKey($ownId)->value('code'));
     }

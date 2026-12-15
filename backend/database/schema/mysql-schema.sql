@@ -988,7 +988,6 @@ CREATE TABLE `daily_sales_sessions` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `ulid` char(26) NOT NULL,
   `sales_representative_id` bigint unsigned NOT NULL,
-  `vehicle_id` bigint unsigned DEFAULT NULL,
   `sales_route_id` bigint unsigned DEFAULT NULL,
   `warehouse_id` bigint unsigned DEFAULT NULL,
   `session_date` date NOT NULL,
@@ -1005,7 +1004,6 @@ CREATE TABLE `daily_sales_sessions` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `daily_sales_sessions_sales_representative_id_session_date_unique` (`sales_representative_id`,`session_date`),
   UNIQUE KEY `daily_sales_sessions_ulid_unique` (`ulid`),
-  KEY `daily_sales_sessions_vehicle_id_foreign` (`vehicle_id`),
   KEY `daily_sales_sessions_sales_route_id_foreign` (`sales_route_id`),
   KEY `daily_sales_sessions_warehouse_id_foreign` (`warehouse_id`),
   KEY `daily_sales_sessions_settled_by_foreign` (`settled_by`),
@@ -1013,7 +1011,6 @@ CREATE TABLE `daily_sales_sessions` (
   CONSTRAINT `daily_sales_sessions_sales_representative_id_foreign` FOREIGN KEY (`sales_representative_id`) REFERENCES `sales_representatives` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `daily_sales_sessions_sales_route_id_foreign` FOREIGN KEY (`sales_route_id`) REFERENCES `sales_routes` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `daily_sales_sessions_settled_by_foreign` FOREIGN KEY (`settled_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `daily_sales_sessions_vehicle_id_foreign` FOREIGN KEY (`vehicle_id`) REFERENCES `vehicles` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `daily_sales_sessions_warehouse_id_foreign` FOREIGN KEY (`warehouse_id`) REFERENCES `warehouses` (`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -1164,7 +1161,6 @@ CREATE TABLE `expenses` (
   `paid_from_account_id` bigint unsigned DEFAULT NULL,
   `reference` varchar(100) DEFAULT NULL,
   `description` varchar(1000) DEFAULT NULL,
-  `vehicle_id` bigint unsigned DEFAULT NULL,
   `sales_representative_id` bigint unsigned DEFAULT NULL,
   `daily_sales_session_id` bigint unsigned DEFAULT NULL,
   `status` varchar(20) NOT NULL DEFAULT 'draft',
@@ -1202,7 +1198,6 @@ CREATE TABLE `expenses` (
   KEY `expenses_updated_by_foreign` (`updated_by`),
   KEY `expenses_status_expense_date_index` (`status`,`expense_date`),
   KEY `expenses_expense_category_id_expense_date_index` (`expense_category_id`,`expense_date`),
-  KEY `expenses_vehicle_id_expense_date_index` (`vehicle_id`,`expense_date`),
   KEY `expenses_sales_representative_id_expense_date_index` (`sales_representative_id`,`expense_date`),
   CONSTRAINT `expenses_approved_by_foreign` FOREIGN KEY (`approved_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `expenses_branch_id_foreign` FOREIGN KEY (`branch_id`) REFERENCES `branches` (`id`) ON DELETE RESTRICT,
@@ -1218,7 +1213,6 @@ CREATE TABLE `expenses` (
   CONSTRAINT `expenses_supplier_id_foreign` FOREIGN KEY (`supplier_id`) REFERENCES `suppliers` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `expenses_tax_category_id_foreign` FOREIGN KEY (`tax_category_id`) REFERENCES `tax_categories` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `expenses_updated_by_foreign` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `expenses_vehicle_id_foreign` FOREIGN KEY (`vehicle_id`) REFERENCES `vehicles` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `chk_expenses_amounts` CHECK (((`net_amount` > 0) and (`tax_amount` >= 0) and (`total_amount` = (`net_amount` + `tax_amount`))))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -1382,7 +1376,6 @@ CREATE TABLE `gps_locations` (
   `id` bigint unsigned NOT NULL AUTO_INCREMENT,
   `mobile_device_id` bigint unsigned NOT NULL,
   `sales_representative_id` bigint unsigned DEFAULT NULL,
-  `vehicle_id` bigint unsigned DEFAULT NULL,
   `daily_sales_session_id` bigint unsigned DEFAULT NULL,
   `sync_batch_id` bigint unsigned DEFAULT NULL,
   `client_point_id` char(26) NOT NULL,
@@ -1399,13 +1392,11 @@ CREATE TABLE `gps_locations` (
   KEY `gps_locations_daily_sales_session_id_foreign` (`daily_sales_session_id`),
   KEY `gps_locations_sync_batch_id_foreign` (`sync_batch_id`),
   KEY `gps_locations_sales_representative_id_recorded_at_index` (`sales_representative_id`,`recorded_at`),
-  KEY `gps_locations_vehicle_id_recorded_at_index` (`vehicle_id`,`recorded_at`),
   KEY `gps_locations_recorded_at_index` (`recorded_at`),
   CONSTRAINT `gps_locations_daily_sales_session_id_foreign` FOREIGN KEY (`daily_sales_session_id`) REFERENCES `daily_sales_sessions` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `gps_locations_mobile_device_id_foreign` FOREIGN KEY (`mobile_device_id`) REFERENCES `mobile_devices` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `gps_locations_sales_representative_id_foreign` FOREIGN KEY (`sales_representative_id`) REFERENCES `sales_representatives` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `gps_locations_sync_batch_id_foreign` FOREIGN KEY (`sync_batch_id`) REFERENCES `sync_batches` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `gps_locations_vehicle_id_foreign` FOREIGN KEY (`vehicle_id`) REFERENCES `vehicles` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `chk_gps_locations_coordinates` CHECK (((`latitude` between -(90) and 90) and (`longitude` between -(180) and 180)))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -1660,7 +1651,6 @@ CREATE TABLE `journal_entry_lines` (
   `supplier_id` bigint unsigned DEFAULT NULL,
   `cash_bank_account_id` bigint unsigned DEFAULT NULL,
   `warehouse_id` bigint unsigned DEFAULT NULL,
-  `vehicle_id` bigint unsigned DEFAULT NULL,
   `sales_representative_id` bigint unsigned DEFAULT NULL,
   `tax_type_id` bigint unsigned DEFAULT NULL,
   `created_at` timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -1670,7 +1660,6 @@ CREATE TABLE `journal_entry_lines` (
   KEY `journal_entry_lines_account_id_entry_date_index` (`account_id`,`entry_date`),
   KEY `journal_entry_lines_customer_id_entry_date_index` (`customer_id`,`entry_date`),
   KEY `journal_entry_lines_supplier_id_entry_date_index` (`supplier_id`,`entry_date`),
-  KEY `journal_entry_lines_vehicle_id_entry_date_index` (`vehicle_id`,`entry_date`),
   KEY `journal_entry_lines_sales_representative_id_entry_date_index` (`sales_representative_id`,`entry_date`),
   KEY `journal_entry_lines_cash_bank_account_id_foreign` (`cash_bank_account_id`),
   KEY `journal_entry_lines_warehouse_id_foreign` (`warehouse_id`),
@@ -1683,7 +1672,6 @@ CREATE TABLE `journal_entry_lines` (
   CONSTRAINT `journal_entry_lines_sales_representative_id_foreign` FOREIGN KEY (`sales_representative_id`) REFERENCES `sales_representatives` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `journal_entry_lines_supplier_id_foreign` FOREIGN KEY (`supplier_id`) REFERENCES `suppliers` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `journal_entry_lines_tax_type_id_foreign` FOREIGN KEY (`tax_type_id`) REFERENCES `tax_types` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `journal_entry_lines_vehicle_id_foreign` FOREIGN KEY (`vehicle_id`) REFERENCES `vehicles` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `journal_entry_lines_warehouse_id_foreign` FOREIGN KEY (`warehouse_id`) REFERENCES `warehouses` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `chk_journal_entry_lines_one_side` CHECK (((`debit` >= 0) and (`credit` >= 0) and (((`debit` > 0) and (`credit` = 0)) or ((`credit` > 0) and (`debit` = 0)))))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -2459,7 +2447,6 @@ CREATE TABLE `sales_invoices` (
   `customer_id` bigint unsigned NOT NULL,
   `warehouse_id` bigint unsigned DEFAULT NULL,
   `sales_representative_id` bigint unsigned DEFAULT NULL,
-  `vehicle_id` bigint unsigned DEFAULT NULL,
   `daily_sales_session_id` bigint unsigned DEFAULT NULL,
   `sales_route_id` bigint unsigned DEFAULT NULL,
   `price_list_id` bigint unsigned DEFAULT NULL,
@@ -2519,7 +2506,6 @@ CREATE TABLE `sales_invoices` (
   KEY `sales_invoices_sales_representative_id_invoice_date_index` (`sales_representative_id`,`invoice_date`),
   KEY `sales_invoices_status_invoice_date_index` (`status`,`invoice_date`),
   KEY `sales_invoices_branch_id_invoice_date_index` (`branch_id`,`invoice_date`),
-  KEY `sales_invoices_vehicle_id_invoice_date_index` (`vehicle_id`,`invoice_date`),
   CONSTRAINT `sales_invoices_branch_id_foreign` FOREIGN KEY (`branch_id`) REFERENCES `branches` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `sales_invoices_cancelled_by_foreign` FOREIGN KEY (`cancelled_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `sales_invoices_created_by_foreign` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
@@ -2534,7 +2520,6 @@ CREATE TABLE `sales_invoices` (
   CONSTRAINT `sales_invoices_sales_representative_id_foreign` FOREIGN KEY (`sales_representative_id`) REFERENCES `sales_representatives` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `sales_invoices_sales_route_id_foreign` FOREIGN KEY (`sales_route_id`) REFERENCES `sales_routes` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `sales_invoices_updated_by_foreign` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `sales_invoices_vehicle_id_foreign` FOREIGN KEY (`vehicle_id`) REFERENCES `vehicles` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `sales_invoices_warehouse_id_foreign` FOREIGN KEY (`warehouse_id`) REFERENCES `warehouses` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `chk_sales_invoices_balance` CHECK (((`balance_due` >= 0) and (`amount_paid` >= 0) and (`amount_credited` >= 0) and (`grand_total` >= 0)))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
@@ -2626,7 +2611,6 @@ CREATE TABLE `sales_returns` (
   `customer_id` bigint unsigned NOT NULL,
   `sales_invoice_id` bigint unsigned DEFAULT NULL,
   `sales_representative_id` bigint unsigned DEFAULT NULL,
-  `vehicle_id` bigint unsigned DEFAULT NULL,
   `daily_sales_session_id` bigint unsigned DEFAULT NULL,
   `return_date` date NOT NULL,
   `reason` varchar(500) DEFAULT NULL,
@@ -2653,7 +2637,6 @@ CREATE TABLE `sales_returns` (
   UNIQUE KEY `sales_returns_client_reference_unique` (`client_reference`),
   KEY `sales_returns_branch_id_foreign` (`branch_id`),
   KEY `sales_returns_sales_invoice_id_foreign` (`sales_invoice_id`),
-  KEY `sales_returns_vehicle_id_foreign` (`vehicle_id`),
   KEY `sales_returns_daily_sales_session_id_foreign` (`daily_sales_session_id`),
   KEY `sales_returns_mobile_device_id_foreign` (`mobile_device_id`),
   KEY `sales_returns_posted_by_foreign` (`posted_by`),
@@ -2671,8 +2654,7 @@ CREATE TABLE `sales_returns` (
   CONSTRAINT `sales_returns_reversed_by_foreign` FOREIGN KEY (`reversed_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `sales_returns_sales_invoice_id_foreign` FOREIGN KEY (`sales_invoice_id`) REFERENCES `sales_invoices` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `sales_returns_sales_representative_id_foreign` FOREIGN KEY (`sales_representative_id`) REFERENCES `sales_representatives` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `sales_returns_updated_by_foreign` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `sales_returns_vehicle_id_foreign` FOREIGN KEY (`vehicle_id`) REFERENCES `vehicles` (`id`) ON DELETE RESTRICT
+  CONSTRAINT `sales_returns_updated_by_foreign` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `sales_route_schedules`;
@@ -2684,7 +2666,6 @@ CREATE TABLE `sales_route_schedules` (
   `sales_route_id` bigint unsigned NOT NULL,
   `day_of_week` tinyint unsigned NOT NULL,
   `sales_representative_id` bigint unsigned NOT NULL,
-  `vehicle_id` bigint unsigned DEFAULT NULL,
   `effective_from` date NOT NULL,
   `effective_to` date DEFAULT NULL,
   `notes` varchar(500) DEFAULT NULL,
@@ -2701,13 +2682,11 @@ CREATE TABLE `sales_route_schedules` (
   KEY `sales_route_schedules_updated_by_foreign` (`updated_by`),
   KEY `idx_route_schedules_route_day` (`sales_route_id`,`day_of_week`),
   KEY `idx_route_schedules_rep_day` (`sales_representative_id`,`day_of_week`),
-  KEY `idx_route_schedules_vehicle_day` (`vehicle_id`,`day_of_week`),
   CONSTRAINT `sales_route_schedules_created_by_foreign` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `sales_route_schedules_ended_by_foreign` FOREIGN KEY (`ended_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `sales_route_schedules_sales_representative_id_foreign` FOREIGN KEY (`sales_representative_id`) REFERENCES `sales_representatives` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `sales_route_schedules_sales_route_id_foreign` FOREIGN KEY (`sales_route_id`) REFERENCES `sales_routes` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `sales_route_schedules_updated_by_foreign` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `sales_route_schedules_vehicle_id_foreign` FOREIGN KEY (`vehicle_id`) REFERENCES `vehicles` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `chk_sales_route_schedules_values` CHECK (((`day_of_week` between 1 and 7) and ((`effective_to` is null) or (`effective_to` >= `effective_from`))))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
@@ -3773,73 +3752,6 @@ CREATE TABLE `users` (
   CONSTRAINT `users_default_branch_id_foreign` FOREIGN KEY (`default_branch_id`) REFERENCES `branches` (`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
-DROP TABLE IF EXISTS `vehicle_assignments`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `vehicle_assignments` (
-  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `vehicle_id` bigint unsigned NOT NULL,
-  `sales_representative_id` bigint unsigned NOT NULL,
-  `sales_route_id` bigint unsigned DEFAULT NULL,
-  `driver_name` varchar(150) DEFAULT NULL,
-  `assigned_from` timestamp NOT NULL,
-  `assigned_to` timestamp NULL DEFAULT NULL,
-  `notes` varchar(500) DEFAULT NULL,
-  `created_by` bigint unsigned DEFAULT NULL,
-  `updated_by` bigint unsigned DEFAULT NULL,
-  `created_at` timestamp NULL DEFAULT NULL,
-  `updated_at` timestamp NULL DEFAULT NULL,
-  PRIMARY KEY (`id`),
-  KEY `vehicle_assignments_sales_route_id_foreign` (`sales_route_id`),
-  KEY `vehicle_assignments_created_by_foreign` (`created_by`),
-  KEY `vehicle_assignments_updated_by_foreign` (`updated_by`),
-  KEY `vehicle_assignments_vehicle_id_assigned_from_index` (`vehicle_id`,`assigned_from`),
-  KEY `vehicle_assignments_sales_representative_id_assigned_from_index` (`sales_representative_id`,`assigned_from`),
-  CONSTRAINT `vehicle_assignments_created_by_foreign` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `vehicle_assignments_sales_representative_id_foreign` FOREIGN KEY (`sales_representative_id`) REFERENCES `sales_representatives` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `vehicle_assignments_sales_route_id_foreign` FOREIGN KEY (`sales_route_id`) REFERENCES `sales_routes` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `vehicle_assignments_updated_by_foreign` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `vehicle_assignments_vehicle_id_foreign` FOREIGN KEY (`vehicle_id`) REFERENCES `vehicles` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `chk_vehicle_assignments_dates` CHECK (((`assigned_to` is null) or (`assigned_to` > `assigned_from`)))
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-/*!40101 SET character_set_client = @saved_cs_client */;
-DROP TABLE IF EXISTS `vehicles`;
-/*!40101 SET @saved_cs_client     = @@character_set_client */;
-/*!50503 SET character_set_client = utf8mb4 */;
-CREATE TABLE `vehicles` (
-  `id` bigint unsigned NOT NULL AUTO_INCREMENT,
-  `ulid` char(26) NOT NULL,
-  `branch_id` bigint unsigned NOT NULL,
-  `code` varchar(20) NOT NULL,
-  `registration_number` varchar(20) NOT NULL,
-  `vehicle_type` varchar(30) NOT NULL,
-  `make` varchar(60) DEFAULT NULL,
-  `model` varchar(60) DEFAULT NULL,
-  `manufacture_year` smallint unsigned DEFAULT NULL,
-  `load_capacity_kg` decimal(10,2) DEFAULT NULL,
-  `ownership` varchar(20) NOT NULL DEFAULT 'owned',
-  `revenue_licence_expiry` date DEFAULT NULL,
-  `insurance_expiry` date DEFAULT NULL,
-  `emission_test_expiry` date DEFAULT NULL,
-  `current_odometer_km` int unsigned DEFAULT NULL,
-  `status` varchar(20) NOT NULL DEFAULT 'active',
-  `created_by` bigint unsigned DEFAULT NULL,
-  `updated_by` bigint unsigned DEFAULT NULL,
-  `created_at` timestamp NULL DEFAULT NULL,
-  `updated_at` timestamp NULL DEFAULT NULL,
-  `deleted_at` timestamp NULL DEFAULT NULL,
-  PRIMARY KEY (`id`),
-  UNIQUE KEY `vehicles_ulid_unique` (`ulid`),
-  UNIQUE KEY `vehicles_code_unique` (`code`),
-  UNIQUE KEY `vehicles_registration_number_unique` (`registration_number`),
-  KEY `vehicles_branch_id_foreign` (`branch_id`),
-  KEY `vehicles_created_by_foreign` (`created_by`),
-  KEY `vehicles_updated_by_foreign` (`updated_by`),
-  CONSTRAINT `vehicles_branch_id_foreign` FOREIGN KEY (`branch_id`) REFERENCES `branches` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `vehicles_created_by_foreign` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `vehicles_updated_by_foreign` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
-/*!40101 SET character_set_client = @saved_cs_client */;
 DROP TABLE IF EXISTS `warehouse_locations`;
 /*!40101 SET @saved_cs_client     = @@character_set_client */;
 /*!50503 SET character_set_client = utf8mb4 */;
@@ -3867,7 +3779,7 @@ CREATE TABLE `warehouses` (
   `code` varchar(20) NOT NULL,
   `name` varchar(150) NOT NULL,
   `warehouse_type` varchar(30) NOT NULL,
-  `vehicle_id` bigint unsigned DEFAULT NULL,
+  `sales_representative_id` bigint unsigned DEFAULT NULL,
   `allow_negative_stock` tinyint(1) NOT NULL DEFAULT '0',
   `is_sellable_stock` tinyint(1) NOT NULL DEFAULT '1',
   `inventory_account_id` bigint unsigned DEFAULT NULL,
@@ -3881,7 +3793,7 @@ CREATE TABLE `warehouses` (
   PRIMARY KEY (`id`),
   UNIQUE KEY `warehouses_ulid_unique` (`ulid`),
   UNIQUE KEY `warehouses_code_unique` (`code`),
-  UNIQUE KEY `warehouses_vehicle_id_unique` (`vehicle_id`),
+  UNIQUE KEY `warehouses_sales_representative_id_unique` (`sales_representative_id`),
   KEY `warehouses_branch_id_foreign` (`branch_id`),
   KEY `warehouses_inventory_account_id_foreign` (`inventory_account_id`),
   KEY `warehouses_created_by_foreign` (`created_by`),
@@ -3891,7 +3803,7 @@ CREATE TABLE `warehouses` (
   CONSTRAINT `warehouses_created_by_foreign` FOREIGN KEY (`created_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `warehouses_inventory_account_id_foreign` FOREIGN KEY (`inventory_account_id`) REFERENCES `accounts` (`id`) ON DELETE RESTRICT,
   CONSTRAINT `warehouses_updated_by_foreign` FOREIGN KEY (`updated_by`) REFERENCES `users` (`id`) ON DELETE RESTRICT,
-  CONSTRAINT `warehouses_vehicle_id_foreign` FOREIGN KEY (`vehicle_id`) REFERENCES `vehicles` (`id`) ON DELETE RESTRICT
+  CONSTRAINT `warehouses_sales_representative_id_foreign` FOREIGN KEY (`sales_representative_id`) REFERENCES `sales_representatives` (`id`) ON DELETE RESTRICT
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci;
 /*!40101 SET character_set_client = @saved_cs_client */;
 /*!40103 SET TIME_ZONE=@OLD_TIME_ZONE */;

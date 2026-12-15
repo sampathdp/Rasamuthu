@@ -188,6 +188,9 @@ class GoodsReceivedNoteService
         if (! $warehouse->is_active) {
             throw new BusinessRuleException('WAREHOUSE_NOT_ACTIVE', "Warehouse {$warehouse->code} is not active.");
         }
+        if (! $warehouse->warehouse_type->canReceivePurchases()) {
+            throw new BusinessRuleException('WAREHOUSE_CANNOT_RECEIVE_PURCHASES', "Warehouse {$warehouse->code} cannot receive purchased materials. Choose a raw material or general store.");
+        }
 
         return $warehouse;
     }
@@ -207,6 +210,9 @@ class GoodsReceivedNoteService
             $product = Product::query()->findOrFail($item['product_id']);
             if (! $product->is_purchasable || ! $product->is_stock_tracked) {
                 throw new BusinessRuleException('PRODUCT_NOT_PURCHASABLE', "Product {$product->code} cannot be received into stock.");
+            }
+            if (! $product->product_type->isReceivableOnGrn()) {
+                throw new BusinessRuleException('PRODUCT_TYPE_NOT_RECEIVABLE', "Product {$product->code} is a {$product->product_type->value} item. Only raw and packaging materials are received on a GRN.");
             }
 
             $unitId = (int) ($item['unit_id'] ?? $product->base_unit_id);

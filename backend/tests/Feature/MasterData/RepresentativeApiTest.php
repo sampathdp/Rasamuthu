@@ -1,0 +1,104 @@
+<?php
+
+namespace Tests\Feature\MasterData;
+
+use App\Modules\Core\Models\Branch;
+use App\Modules\Identity\Models\User;
+use App\Modules\MobileSync\Models\MobileDevice;
+use App\Modules\MobileSync\Services\DeviceService;
+use App\Modules\Representatives\Models\SalesRepresentative;
+use App\Modules\Warehouses\Enums\WarehouseType;
+use App\Modules\Warehouses\Models\Warehouse;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Str;
+use Tests\Concerns\BuildsErpFixtures;
+use Tests\Concerns\BuildsMasterDataFixtures;
+use Tests\Concerns\UsesSeededDatabase;
+use Tests\TestCase;
+
+class RepresentativeApiTest extends TestCase
+{
+    use BuildsErpFixtures, BuildsMasterDataFixtures, UsesSeededDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->setUpErp();
+    }
+
+    public function test_a_representative_gets_their_own_stock_warehouse_that_follows_them_between_branches(): void
+    {
+        $this->actingWithPermissions(['master_data.representatives.manage']);
+        $otherBranch = Branch::factory()->create(['company_id' => $this->company->id]);
+
+        $id = $this->postJson('/api/v1/master-data/sales-representatives', ['code' => 'REP-WH', 'name' => 'Stock owner', 'branch_id' => $this->branch->ulid])
+            ->assertCreated()->json('data.id');
+        $representative = SalesRepresentative::query()->where('ulid', $id)->firstOrFail();
+
+        $warehouse = Warehouse::query()->where('sales_representative_id', $representative->id)->firstOrFail();
+        $this->assertSame(WarehouseType::Representative, $warehouse->warehouse_type);
+        $this->assertSame($this->branch->id, (int) $warehouse->branch_id);
+
+        $this->patchJson("/api/v1/master-data/sales-representatives/{$id}", ['branch_id' => $otherBranch->ulid])->assertOk();
+        $this->assertSame($otherBranch->id, (int) $warehouse->refresh()->branch_id);
+
+        $this->receiveStock($this->product(), $warehouse, '5', '10.00');
+        $this->patchJson("/api/v1/master-data/sales-representatives/{$id}", ['branch_id' => $this->branch->ulid])
+            ->assertStatus(409)->assertJsonPath('error.code', 'REPRESENTATIVE_HAS_STOCK_HISTORY');
+        $this->postJson("/api/v1/master-data/sales-representatives/{$id}/deactivate")
+            ->assertStatus(409)->assertJsonPath('error.code', 'REPRESENTATIVE_HAS_STOCK');
+    }
+
+    public function test_representative_is_created_linked_to_a_user_and_moved_between_branches(): void
+    {
+        $this->actingWithPermissions(['master_data.representatives.view', 'master_data.representatives.manage']);
+        $user = User::factory()->create();
+        $otherBranch = Branch::factory()->create(['company_id' => $this->company->id]);
+
+        $id = $this->postJson('/api/v1/master-data/sales-representatives', [
+            'code' => 'REP-01', 'name' => 'Kasun Perera', 'branch_id' => $this->branch->ulid, 'user_id' => $user->ulid,
+            'nic_number' => '199012345678', 'joined_on' => '2026-01-15',
+        ])->assertCreated()
+            ->assertJsonPath('data.user.id', $user->ulid)
+            ->assertJsonPath('data.cash_holding_limit', '0.00')
+            ->assertJsonMissingPath('data.user_id')
+            ->json('data.id');
+        $representative = SalesRepresentative::query()->where('ulid', $id)->firstOrFail();
+        $created = $this->assertAudited('representative_created', $representative->id);
+        $this->assertSame('********5678', json_decode($created->new_values, true)['nic_number']);
+
+        $this->postJson('/api/v1/master-data/sales-representatives', [
+            'code' => 'REP-02', 'name' => 'Other', 'branch_id' => $this->branch->ulid, 'user_id' => $user->ulid,
+        ])->assertStatus(422)->assertJsonValidationErrors(['user_id'], 'error.details');
+
+        $this->patchJson("/api/v1/master-data/sales-representatives/{$id}", ['branch_id' => $otherBranch->ulid])
+            ->assertOk()->assertJsonPath('data.branch.id', $otherBranch->ulid);
+        $audit = $this->assertAudited('representative_assignment_changed', $representative->id);
+        $this->assertSame($otherBranch->id, json_decode($audit->new_values, true)['branch_id']);
+
+        $this->getJson("/api/v1/master-data/sales-representatives?branch_id={$otherBranch->ulid}&has_user=1")->assertOk()->assertJsonCount(1, 'data');
+    }
+
+    public function test_device_ownership_follows_the_linked_user_and_cannot_be_opened_up(): void
+    {
+        $this->actingWithPermissions(['master_data.representatives.manage']);
+        $owner = User::factory()->create();
+        $newOwner = User::factory()->create();
+        $representative = $this->representative(['user_id' => $owner->id]);
+        $device = MobileDevice::query()->create(['ulid' => (string) Str::ulid(), 'device_identifier' => 'dev-1', 'platform' => 'android', 'status' => 'active']);
+        DB::table('device_assignments')->insert([
+            'mobile_device_id' => $device->id, 'sales_representative_id' => $representative->id, 'assigned_from' => now()->subDay(),
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+        $devices = app(DeviceService::class);
+
+        $this->patchJson("/api/v1/master-data/sales-representatives/{$representative->ulid}", ['user_id' => null])
+            ->assertStatus(409)->assertJsonPath('error.code', 'REPRESENTATIVE_HAS_DEVICE');
+
+        $this->patchJson("/api/v1/master-data/sales-representatives/{$representative->ulid}", ['user_id' => $newOwner->ulid])->assertOk();
+        $this->assertSame($device->id, $devices->resolveActiveDevice('dev-1', $newOwner)->id);
+
+        $this->expectExceptionMessage('This device is assigned to another sales representative.');
+        $devices->resolveActiveDevice('dev-1', $owner);
+    }
+}

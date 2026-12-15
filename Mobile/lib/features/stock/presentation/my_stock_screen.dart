@@ -10,8 +10,8 @@ import '../../products/data/product_models.dart';
 import '../data/stock_models.dart';
 import '../data/stock_repository.dart';
 
-/// The representative's own vehicle stock, its movement history and loading sheets.
-/// Nothing else is shown: the server only returns the assigned vehicle.
+/// The representative's own stock, its movement history and loading sheets.
+/// Nothing else is shown: the server only returns the user's own stock account.
 class MyStockScreen extends ConsumerWidget {
   const MyStockScreen({super.key});
 
@@ -35,9 +35,9 @@ class MyStockScreen extends ConsumerWidget {
           children: [
             PagedList<StockBalance>(
               fetch: (page, _) => repo.balances(page: page),
-              emptyTitle: 'No stock on your vehicle',
+              emptyTitle: 'No stock with you',
               emptyMessage:
-                  'Stock appears here after the warehouse loads your vehicle.',
+                  'Stock appears here after the warehouse loads your stock.',
               emptyIcon: Icons.local_shipping_outlined,
               itemBuilder: (_, b) => _BalanceTile(b),
             ),

@@ -92,7 +92,6 @@ return new class extends Migration
             $table->foreign('supplier_id')->references('id')->on('suppliers')->restrictOnDelete();
             $table->foreign('cash_bank_account_id')->references('id')->on('cash_bank_accounts')->restrictOnDelete();
             $table->foreign('warehouse_id')->references('id')->on('warehouses')->restrictOnDelete();
-            $table->foreign('vehicle_id')->references('id')->on('vehicles')->restrictOnDelete();
             $table->foreign('sales_representative_id')->references('id')->on('sales_representatives')->restrictOnDelete();
             $table->foreign('tax_type_id')->references('id')->on('tax_types')->restrictOnDelete();
         });
@@ -101,7 +100,7 @@ return new class extends Migration
     public function down(): void
     {
         Schema::table('journal_entry_lines', function (Blueprint $table) {
-            foreach (['customer_id', 'supplier_id', 'cash_bank_account_id', 'warehouse_id', 'vehicle_id', 'sales_representative_id', 'tax_type_id'] as $column) {
+            foreach (['customer_id', 'supplier_id', 'cash_bank_account_id', 'warehouse_id', 'sales_representative_id', 'tax_type_id'] as $column) {
                 $table->dropForeign([$column]);
             }
         });

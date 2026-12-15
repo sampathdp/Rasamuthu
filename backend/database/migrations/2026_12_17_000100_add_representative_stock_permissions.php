@@ -4,10 +4,10 @@ use Illuminate\Database\Migrations\Migration;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Vehicle stock isolation. "inventory.view" used to expose every warehouse to everybody who held
+ * Representative stock isolation. "inventory.view" used to expose every warehouse to everybody who held
  * it, including sales representatives. Now:
  *  - "inventory.view_all" sees every warehouse and the stock dashboard;
- *  - "inventory.view" alone sees only the user's own vehicle warehouse;
+ *  - "inventory.view" alone sees only the user's own representative warehouse;
  *  - "inventory.loading_sheets.confirm" lets a representative confirm receipt of their loading sheet.
  *
  * On an existing database "inventory.view_all" is granted to every role that already holds
@@ -18,8 +18,8 @@ use Illuminate\Support\Facades\DB;
 return new class extends Migration
 {
     private const PERMISSIONS = [
-        'inventory.view_all' => 'View stock of every warehouse and vehicle, and the stock dashboard',
-        'inventory.loading_sheets.confirm' => 'Confirm receipt of a loading sheet for the user own vehicle',
+        'inventory.view_all' => 'View stock of every warehouse and representative, and the stock dashboard',
+        'inventory.loading_sheets.confirm' => 'Confirm receipt of a loading sheet for the user own representative stock',
     ];
 
     public function up(): void

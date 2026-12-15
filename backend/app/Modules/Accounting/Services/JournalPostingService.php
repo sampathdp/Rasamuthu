@@ -147,7 +147,7 @@ class JournalPostingService
                 'Reversal: '.($line->description ?? $entry->narration),
                 array_filter($line->only([
                     'customer_id', 'supplier_id', 'cash_bank_account_id', 'warehouse_id',
-                    'vehicle_id', 'sales_representative_id', 'tax_type_id',
+                    'sales_representative_id', 'tax_type_id',
                 ]), fn ($value) => $value !== null),
             ))->all();
 
@@ -242,7 +242,6 @@ class JournalPostingService
                 'supplier_id' => $line->dimensions['supplier_id'] ?? null,
                 'cash_bank_account_id' => $line->dimensions['cash_bank_account_id'] ?? null,
                 'warehouse_id' => $line->dimensions['warehouse_id'] ?? null,
-                'vehicle_id' => $line->dimensions['vehicle_id'] ?? null,
                 'sales_representative_id' => $line->dimensions['sales_representative_id'] ?? null,
                 'tax_type_id' => $line->dimensions['tax_type_id'] ?? null,
                 'created_at' => now(),

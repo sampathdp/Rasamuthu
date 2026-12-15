@@ -92,7 +92,6 @@ class Warehouse {
     required this.name,
     this.type,
     this.branch,
-    this.vehicleRegistration,
     this.isSellableStock = false,
     this.isActive = true,
   });
@@ -102,7 +101,6 @@ class Warehouse {
   final String name;
   final String? type;
   final Ref? branch;
-  final String? vehicleRegistration;
   final bool isSellableStock;
   final bool isActive;
 
@@ -112,7 +110,6 @@ class Warehouse {
         name: asString(j['name']) ?? '',
         type: asString(j['warehouse_type']),
         branch: Ref.fromJson(j['branch']),
-        vehicleRegistration: asString(asMap(j['vehicle'])?['registration_number']),
         isSellableStock: asBool(j['is_sellable_stock']),
         isActive: j['is_active'] == null ? true : asBool(j['is_active']),
       );

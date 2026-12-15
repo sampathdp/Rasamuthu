@@ -11,7 +11,6 @@ Map<String, dynamic> sheetJson({String type = 'load', String? confirmation = 'pe
       'transfer_date': '2026-12-05',
       'status': 'posted',
       'confirmation_status': confirmation,
-      'vehicle': {'id': '01JVEH', 'code': 'VEH-001', 'registration_number': 'CAB-1234'},
       'sales_representative': {'id': '01JREP', 'code': 'REP-001', 'name': 'Asanka Lakmal'},
       'issued_by': {'id': '01JUSR', 'name': 'Store Keeper'},
       'items': [
@@ -20,7 +19,7 @@ Map<String, dynamic> sheetJson({String type = 'load', String? confirmation = 'pe
     };
 
 void main() {
-  group('vehicle stock', () {
+  group('representative stock', () {
     test('balances ask the server for in-stock rows only', () async {
       final api = FakeApi();
       api.reply('GET', 'inventory/balances', 200, page([
@@ -52,12 +51,11 @@ void main() {
       expect(LoadingSheet.fromJson(sheetJson(type: 'return', confirmation: 'confirmed')).needsConfirmation, isFalse);
     });
 
-    test('a sheet is parsed with representative, vehicle and items', () {
+    test('a sheet is parsed with representative and items', () {
       final s = LoadingSheet.fromJson(sheetJson());
       expect(s.number, 'LS-2026-000001');
       expect(s.typeLabel, 'Loading sheet');
       expect(s.representative, 'Asanka Lakmal');
-      expect(s.vehicle, 'CAB-1234');
       expect(s.issuedBy, 'Store Keeper');
       expect(s.items.single.productName, 'Palm Treacle');
       expect(s.items.single.unit, 'BTL');

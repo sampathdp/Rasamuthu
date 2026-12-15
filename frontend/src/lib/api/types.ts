@@ -207,36 +207,11 @@ export interface Warehouse {
   name: string;
   warehouse_type: string;
   branch?: Ref | null;
-  vehicle?: { id: Ulid; code: string; registration_number: string } | null;
+  sales_representative?: { id: Ulid; code: string; name: string } | null;
   allow_negative_stock: boolean;
   is_sellable_stock: boolean;
   address: string | null;
   is_active: boolean;
-}
-
-export interface Vehicle {
-  id: Ulid;
-  code: string;
-  registration_number: string;
-  vehicle_type: string;
-  make: string | null;
-  model: string | null;
-  manufacture_year: number | null;
-  load_capacity_kg: string | null;
-  ownership: string | null;
-  revenue_licence_expiry: DateString | null;
-  insurance_expiry: DateString | null;
-  emission_test_expiry: DateString | null;
-  current_odometer_km: number | null;
-  status: string;
-  branch?: Ref | null;
-  warehouse?: Ref | null;
-  current_assignment?: {
-    sales_representative?: Ref | null;
-    sales_route?: Ref | null;
-    driver_name: string | null;
-    assigned_from: DateString;
-  } | null;
 }
 
 export interface SalesRepresentative {
@@ -298,6 +273,30 @@ export interface GoodsReceivedNote {
   supplier?: Ref | null;
   warehouse?: Ref | null;
   supplier_delivery_reference: string | null;
+  total_cost: string;
+  notes: string | null;
+  posted_at: Timestamp | null;
+  created_at: Timestamp | null;
+  /** Present on list responses. */
+  line_count?: number;
+  items?: {
+    line_number: number;
+    product: Ref;
+    unit: Ref;
+    quantity: string;
+    base_quantity: string;
+    unit_cost: string;
+    total_cost: string;
+  }[];
+}
+
+export interface ProductionEntry {
+  id: Ulid;
+  entry_number: string;
+  production_date: DateString;
+  status: DocumentStatus;
+  warehouse?: Ref | null;
+  batch_reference: string | null;
   total_cost: string;
   notes: string | null;
   posted_at: Timestamp | null;
@@ -420,7 +419,6 @@ export interface RouteSchedule {
   day_of_week: number;
   day_name: string;
   sales_representative?: Ref | null;
-  vehicle?: Ref | null;
   effective_from: DateString;
   effective_to: DateString | null;
   notes: string | null;
@@ -483,7 +481,6 @@ export interface GpsPoint {
 export interface GpsLatestRow {
   sales_representative: Ref;
   todays_route: Ref | null;
-  todays_vehicle: { id: Ulid; code: string; registration_number: string } | null;
   latest_point: GpsPoint | null;
   last_received_at: Timestamp | null;
   minutes_since_last_point: number | null;
@@ -513,7 +510,6 @@ export interface GpsHistory {
   points: GpsPoint[];
   planned: {
     sales_route: Ref & { area: string | null };
-    vehicle: { id: Ulid; code: string; registration_number: string } | null;
     customers: (RouteCustomerSummary & { visit_sequence: number })[];
   }[];
 }
@@ -557,7 +553,7 @@ export interface LoadingSheetItem {
   total_cost?: string;
 }
 
-/** A vehicle load, return or damage hand-over (a stock transfer with its paperwork). */
+/** A representative load, return or damage hand-over (a stock transfer with its paperwork). */
 export interface LoadingSheet {
   id: Ulid;
   sheet_number: string;
@@ -571,7 +567,6 @@ export interface LoadingSheet {
   reason: string | null;
   source_warehouse?: LoadingSheetWarehouse;
   destination_warehouse?: LoadingSheetWarehouse;
-  vehicle?: { id: Ulid; code: string; registration_number: string } | null;
   sales_representative?: { id: Ulid; code: string; name: string } | null;
   issued_by?: { id: Ulid; name: string } | null;
   issued_at: string | null;
@@ -580,8 +575,7 @@ export interface LoadingSheet {
   items?: LoadingSheetItem[];
 }
 
-export interface StockDashboardVehicle {
-  vehicle: { id: Ulid; code: string; registration_number: string };
+export interface StockDashboardRepresentative {
   warehouse: { id: Ulid; code: string; name: string };
   sales_representative: { id: Ulid; code: string; name: string } | null;
   product_lines: number;
@@ -604,7 +598,7 @@ export interface StockDashboard {
     product_lines: number;
     stock_value?: string;
   };
-  vehicles: StockDashboardVehicle[];
+  representatives: StockDashboardRepresentative[];
   damaged_stock: { total_quantity: string; product_lines: number };
   transfers: { sheet_count: number; by_type: Record<LoadingSheetType, number> };
 }

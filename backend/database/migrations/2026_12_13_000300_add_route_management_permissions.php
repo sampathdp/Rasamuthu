@@ -13,7 +13,7 @@ return new class extends Migration
     /** @var array<string, string> */
     private const PERMISSIONS = [
         'distribution.routes.view' => 'View sales routes, visiting-day schedules and customer route assignments',
-        'distribution.routes.manage' => 'Create and update routes, plan representatives/vehicles by weekday and assign customers to routes',
+        'distribution.routes.manage' => 'Create and update routes, plan representatives by weekday and assign customers to routes',
     ];
 
     /** @var array<string, list<string>> */

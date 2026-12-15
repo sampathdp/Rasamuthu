@@ -4,7 +4,6 @@ namespace App\Modules\GPS\Services;
 
 use App\Modules\GPS\Models\GpsLocation;
 use Carbon\CarbonImmutable;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Stores GPS points idempotently: (mobile_device_id, client_point_id) is unique, so resent
@@ -18,19 +17,9 @@ class GpsIngestionService
      */
     public function ingest(int $deviceId, ?int $salesRepresentativeId, ?int $syncBatchId, array $points): int
     {
-        $vehicleId = $salesRepresentativeId !== null
-            ? DB::table('vehicle_assignments')
-                ->where('sales_representative_id', $salesRepresentativeId)
-                ->where('assigned_from', '<=', now())
-                ->where(fn ($q) => $q->whereNull('assigned_to')->orWhere('assigned_to', '>', now()))
-                ->orderByDesc('assigned_from')
-                ->value('vehicle_id')
-            : null;
-
         $rows = array_map(fn (array $point): array => [
             'mobile_device_id' => $deviceId,
             'sales_representative_id' => $salesRepresentativeId,
-            'vehicle_id' => $vehicleId,
             'sync_batch_id' => $syncBatchId,
             'client_point_id' => $point['client_point_id'],
             'latitude' => $point['latitude'],

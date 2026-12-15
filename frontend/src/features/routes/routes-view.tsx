@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, CalendarDays, Car, History, Map, Pencil, Plus, Power, Route as RouteIcon, UserCheck, Users } from "lucide-react";
+import { ArrowLeft, CalendarDays, History, Map, Pencil, Plus, Power, Route as RouteIcon, UserCheck, Users } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Badge, StatusBadge } from "@/components/ui/badge";
@@ -61,7 +61,6 @@ function scheduleSummary(r: SalesRoute) {
       {list.map((s) => (
         <Badge key={s.id} tone="accent">
           {dayShort(s.day_of_week)} · {s.sales_representative?.code}
-          {s.vehicle ? ` · ${s.vehicle.code}` : ""}
         </Badge>
       ))}
     </div>
@@ -112,7 +111,7 @@ function RouteList({
         </div>
       ),
     },
-    { key: "schedule", header: "Visiting days (rep · vehicle)", cell: scheduleSummary, hideBelow: "md" },
+    { key: "schedule", header: "Visiting days (rep)", cell: scheduleSummary, hideBelow: "md" },
     { key: "customers", header: "Customers", align: "right", sortValue: (r) => r.customer_count ?? 0, cell: (r) => int(r.customer_count ?? 0) },
     { key: "status", header: "Status", sortValue: (r) => r.status, cell: (r) => <StatusBadge status={r.status} /> },
     {
@@ -144,7 +143,7 @@ function RouteList({
     <>
       <PageHeader
         title="Route Management"
-        description="Sales routes, visiting days, representatives, vehicles and customer visit order."
+        description="Sales routes, visiting days, representatives and customer visit order."
         crumbs={[{ label: "Sales & Distribution" }, { label: "Route Management" }]}
         actions={
           <>
@@ -283,7 +282,7 @@ function RouteDetail({ route, tab, go, onEdit }: { route: SalesRoute; tab: strin
           </CardBody>
         </Card>
         <Card>
-          <CardHeader title="This week" description="Planned representative and vehicle" />
+          <CardHeader title="This week" description="Planned representative" />
           <ul className="divide-y divide-border text-[13px]">
             {DAYS.map((d) => {
               const s = (route.schedules ?? []).find((x) => x.day_of_week === d.value);
@@ -293,7 +292,6 @@ function RouteDetail({ route, tab, go, onEdit }: { route: SalesRoute; tab: strin
                   <span className={cn("flex-1 truncate", s ? "text-fg" : "text-fg-subtle")}>
                     {s ? `${s.sales_representative?.code} · ${s.sales_representative?.name}` : "—"}
                   </span>
-                  {s?.vehicle && <Badge>{s.vehicle.code}</Badge>}
                 </li>
               );
             })}
@@ -371,19 +369,6 @@ function RouteSchedules({ route }: { route: SalesRoute }) {
         </span>
       ),
     },
-    {
-      key: "vehicle",
-      header: "Vehicle",
-      cell: (s) =>
-        s.vehicle ? (
-          <span>
-            <Car className="mr-1 inline size-3.5 text-fg-subtle" aria-hidden />
-            {s.vehicle.code} · {s.vehicle.name}
-          </span>
-        ) : (
-          <span className="text-fg-subtle">—</span>
-        ),
-    },
     { key: "period", header: "Effective", cell: (s) => `${date(s.effective_from)} → ${s.effective_to ? date(s.effective_to) : "open"}` },
     {
       key: "actions",
@@ -424,7 +409,7 @@ function RouteSchedules({ route }: { route: SalesRoute }) {
           columns={columns}
           rowKey={(s) => s.id}
           pageSize={25}
-          empty={<EmptyState icon={CalendarDays} title="No visiting days planned" description="Add a schedule to plan a representative (and vehicle) on this route." />}
+          empty={<EmptyState icon={CalendarDays} title="No visiting days planned" description="Add a schedule to plan a representative on this route." />}
         />
       </QueryGate>
       {adding && <ScheduleFormDialog routeId={route.id} onClose={() => setAdding(false)} />}

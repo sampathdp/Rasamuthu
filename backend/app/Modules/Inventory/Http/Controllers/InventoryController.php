@@ -25,7 +25,7 @@ class InventoryController extends Controller
     /**
      * Current stock per product and warehouse. Weighted-average valuation (average_unit_cost,
      * total_value) is included only for users with "inventory.costs.view". Users without
-     * "inventory.view_all" only see the stock of their own vehicle.
+     * "inventory.view_all" only see the stock of their own stock.
      */
     public function balances(Request $request): JsonResponse
     {
@@ -99,8 +99,8 @@ class InventoryController extends Controller
     }
 
     /**
-     * Management stock dashboard: main warehouse stock, stock per vehicle and representative,
-     * loaded/returned/damaged/sold quantities for the period (default today) and remaining vehicle
+     * Management stock dashboard: main warehouse stock, stock per representative,
+     * loaded/returned/damaged/sold quantities for the period (default today) and remaining representative
      * stock. Requires "inventory.view_all".
      */
     public function dashboard(Request $request, StockDashboardService $dashboard): JsonResponse

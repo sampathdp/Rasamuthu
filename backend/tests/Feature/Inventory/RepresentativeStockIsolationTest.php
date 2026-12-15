@@ -4,8 +4,8 @@ namespace Tests\Feature\Inventory;
 
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Services\InventoryLedgerService;
-use App\Modules\Vehicles\Models\Vehicle;
-use App\Modules\Vehicles\Services\VehicleService;
+use App\Modules\Representatives\Models\SalesRepresentative;
+use App\Modules\Representatives\Services\SalesRepresentativeService;
 use App\Modules\Warehouses\Enums\WarehouseType;
 use App\Modules\Warehouses\Models\Warehouse;
 use Illuminate\Support\Facades\DB;
@@ -17,10 +17,10 @@ use Tests\Concerns\UsesSeededDatabase;
 use Tests\TestCase;
 
 /**
- * A representative sees and sells only the stock of the vehicle assigned to them; the main
- * warehouse and other vehicles never reach them.
+ * A representative sees and sells only the stock of their own warehouse; the main
+ * warehouse and other representatives' stock never reach them.
  */
-class VehicleStockIsolationTest extends TestCase
+class RepresentativeStockIsolationTest extends TestCase
 {
     use BuildsErpFixtures, BuildsMasterDataFixtures, BuildsSalesFixtures, UsesSeededDatabase;
 
@@ -33,40 +33,35 @@ class VehicleStockIsolationTest extends TestCase
     }
 
     /**
-     * @return array{user: User, vehicle: Vehicle, warehouse: Warehouse}
+     * @return array{user: User, warehouse: Warehouse}
      */
-    private function repWithVehicle(): array
+    private function repWithWarehouse(): array
     {
         $user = $this->representativeUser(self::REP_PERMISSIONS);
-        $representativeId = (int) DB::table('sales_representatives')->where('user_id', $user->id)->value('id');
-        $vehicle = $this->vehicle();
-        $warehouse = app(VehicleService::class)->ensureWarehouse($vehicle);
-        app(VehicleService::class)->assign($vehicle, ['sales_representative_id' => $representativeId]);
+        $representative = SalesRepresentative::query()->where('user_id', $user->id)->firstOrFail();
 
-        return ['user' => $user, 'vehicle' => $vehicle, 'warehouse' => $warehouse];
+        return ['user' => $user, 'warehouse' => app(SalesRepresentativeService::class)->ensureWarehouse($representative)];
     }
 
-    public function test_creating_a_vehicle_creates_its_stock_account_once(): void
+    public function test_creating_a_representative_creates_their_stock_account_once(): void
     {
-        $this->actingWithPermissions(['master_data.vehicles.manage']);
+        $this->actingWithPermissions(['master_data.representatives.manage']);
 
-        $response = $this->postJson('/api/v1/master-data/vehicles', [
-            'branch_id' => $this->branch->ulid, 'registration_number' => 'CAB-1234', 'vehicle_type' => 'lorry',
-        ])->assertCreated();
+        $response = $this->postJson('/api/v1/master-data/sales-representatives', ['branch_id' => $this->branch->ulid, 'name' => 'Stock Rep'])->assertCreated();
 
-        $vehicle = Vehicle::query()->where('ulid', $response->json('data.id'))->firstOrFail();
-        $warehouse = Warehouse::query()->where('vehicle_id', $vehicle->id)->firstOrFail();
-        $this->assertSame(WarehouseType::Vehicle, $warehouse->warehouse_type);
+        $representative = SalesRepresentative::query()->where('ulid', $response->json('data.id'))->firstOrFail();
+        $warehouse = Warehouse::query()->where('sales_representative_id', $representative->id)->firstOrFail();
+        $this->assertSame(WarehouseType::Representative, $warehouse->warehouse_type);
         $this->assertTrue($warehouse->is_sellable_stock);
         $this->assertSame(1, $warehouse->locations()->count());
-        $this->assertSame($warehouse->id, app(VehicleService::class)->ensureWarehouse($vehicle)->id);
-        $this->assertSame(1, Warehouse::query()->where('vehicle_id', $vehicle->id)->count());
+        $this->assertSame($warehouse->id, app(SalesRepresentativeService::class)->ensureWarehouse($representative)->id);
+        $this->assertSame(1, Warehouse::query()->where('sales_representative_id', $representative->id)->count());
     }
 
-    public function test_a_representative_sees_only_their_own_vehicle_stock(): void
+    public function test_a_representative_sees_only_their_own_stock(): void
     {
-        ['user' => $user, 'warehouse' => $own] = $this->repWithVehicle();
-        $other = app(VehicleService::class)->ensureWarehouse($this->vehicle());
+        ['user' => $user, 'warehouse' => $own] = $this->repWithWarehouse();
+        $other = app(SalesRepresentativeService::class)->ensureWarehouse($this->representative());
         $main = $this->warehouse();
         $product = $this->product();
         foreach ([$own, $other, $main] as $warehouse) {
@@ -88,7 +83,7 @@ class VehicleStockIsolationTest extends TestCase
         $this->getJson('/api/v1/master-data/warehouses/'.$own->ulid)->assertOk();
     }
 
-    public function test_a_representative_without_a_vehicle_sees_no_stock_at_all(): void
+    public function test_a_representative_without_a_stock_account_sees_no_stock_at_all(): void
     {
         $user = $this->representativeUser(self::REP_PERMISSIONS);
         $main = $this->warehouse();
@@ -110,9 +105,9 @@ class VehicleStockIsolationTest extends TestCase
         $this->getJson('/api/v1/inventory/balances')->assertOk()->assertJsonCount(2, 'data');
     }
 
-    public function test_a_representative_can_only_bill_from_their_own_vehicle(): void
+    public function test_a_representative_can_only_bill_from_their_own_stock(): void
     {
-        ['user' => $user, 'warehouse' => $own] = $this->repWithVehicle();
+        ['user' => $user, 'warehouse' => $own] = $this->repWithWarehouse();
         $main = $this->warehouse();
         $product = $this->product();
         $this->receiveStock($product, $own, '10', '5');
@@ -130,7 +125,7 @@ class VehicleStockIsolationTest extends TestCase
         $this->postJson('/api/v1/sales/invoices', $payload($own))->assertCreated();
     }
 
-    public function test_a_representative_without_a_vehicle_cannot_bill(): void
+    public function test_a_representative_without_a_stock_account_cannot_bill(): void
     {
         $user = $this->representativeUser([...self::REP_PERMISSIONS]);
         $main = $this->warehouse();
@@ -143,7 +138,7 @@ class VehicleStockIsolationTest extends TestCase
             'branch_id' => $this->branch->ulid, 'customer_id' => $customer->ulid, 'warehouse_id' => $main->ulid,
             'sale_type' => 'cash', 'invoice_date' => '2026-12-05',
             'items' => [['product_id' => $product->ulid, 'unit_id' => DB::table('units_of_measure')->where('id', $product->base_unit_id)->value('ulid'), 'quantity' => '1']],
-        ])->assertStatus(403)->assertJsonPath('error.code', 'NO_VEHICLE_STOCK');
+        ])->assertStatus(403)->assertJsonPath('error.code', 'NO_REPRESENTATIVE_STOCK');
         $this->assertSame('10.0000', app(InventoryLedgerService::class)->availableQuantity($product->id, $main->id));
     }
 }

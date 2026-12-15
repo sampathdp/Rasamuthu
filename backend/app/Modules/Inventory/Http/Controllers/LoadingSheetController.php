@@ -21,7 +21,7 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
  */
 class LoadingSheetController extends Controller
 {
-    private const RELATIONS = ['items.product', 'items.unit', 'sourceWarehouse', 'destinationWarehouse', 'vehicle', 'salesRepresentative', 'postedByUser', 'receivedByUser'];
+    private const RELATIONS = ['items.product', 'items.unit', 'sourceWarehouse', 'destinationWarehouse', 'salesRepresentative', 'postedByUser', 'receivedByUser'];
 
     public function __construct(
         private readonly LoadingSheetService $sheets,
@@ -30,16 +30,15 @@ class LoadingSheetController extends Controller
 
     /**
      * List loading sheets (loads, returns and damage hand-overs). Users without
-     * "inventory.view_all" only see sheets of their own vehicle.
+     * "inventory.view_all" only see sheets of their own stock.
      */
     public function index(Request $request): AnonymousResourceCollection
     {
-        PublicIdInput::toInternalIds($request, ['vehicle_id' => 'vehicles', 'sales_representative_id' => 'sales_representatives']);
+        PublicIdInput::toInternalIds($request, ['sales_representative_id' => 'sales_representatives']);
         $validated = $request->validate([
             'date_from' => ['nullable', 'date_format:Y-m-d'],
             'date_to' => ['nullable', 'date_format:Y-m-d'],
             'type' => ['nullable', 'in:load,return,damage'],
-            'vehicle_id' => ['nullable', 'integer'],
             'sales_representative_id' => ['nullable', 'integer'],
             'status' => ['nullable', 'in:draft,posted,cancelled,reversed'],
             'confirmation_status' => ['nullable', 'in:pending,confirmed'],
@@ -48,7 +47,7 @@ class LoadingSheetController extends Controller
         ]);
 
         $query = $this->scoped($request, StockTransfer::query()->whereNotNull('loading_sheet_number'))
-            ->with(['sourceWarehouse', 'destinationWarehouse', 'vehicle', 'salesRepresentative', 'postedByUser', 'receivedByUser']);
+            ->with(['sourceWarehouse', 'destinationWarehouse', 'salesRepresentative', 'postedByUser', 'receivedByUser']);
 
         $type = isset($validated['type']) ? LoadingSheetService::TYPES[$validated['type']]['transfer_type'] : null;
 
@@ -56,7 +55,6 @@ class LoadingSheetController extends Controller
             ->when($type, fn ($q, string $t) => $q->where('transfer_type', $t))
             ->when($validated['date_from'] ?? null, fn ($q, $d) => $q->where('transfer_date', '>=', $d))
             ->when($validated['date_to'] ?? null, fn ($q, $d) => $q->where('transfer_date', '<=', $d))
-            ->when($validated['vehicle_id'] ?? null, fn ($q, $id) => $q->where('vehicle_id', $id))
             ->when($validated['sales_representative_id'] ?? null, fn ($q, $id) => $q->where('sales_representative_id', $id))
             ->when($validated['status'] ?? null, fn ($q, $s) => $q->where('status', $s))
             ->when($validated['confirmation_status'] ?? null, fn ($q, $s) => $q->where('confirmation_status', $s))
@@ -116,7 +114,7 @@ class LoadingSheetController extends Controller
     }
 
     /**
-     * Sheets outside the user's scope answer 404 so other vehicles' sheet ids cannot be probed.
+     * Sheets outside the user's scope answer 404 so other representatives' sheet ids cannot be probed.
      */
     private function ensureVisible(Request $request, StockTransfer $sheet): void
     {

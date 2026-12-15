@@ -11,7 +11,7 @@ use Illuminate\Support\Facades\Schema;
  * stock_movements is the single source of truth (append-only). inventory_balances and
  * inventory_valuations are projections maintained in the same database transaction as the
  * movement insert, and can be rebuilt/reconciled from the ledger at any time.
- * Vehicles carry stock as warehouses of type "vehicle".
+ * Sales representatives carry stock as warehouses of type "representative".
  */
 return new class extends Migration
 {
@@ -24,7 +24,7 @@ return new class extends Migration
             $table->string('code', 20)->unique();
             $table->string('name', 150);
             $table->string('warehouse_type', 30);
-            $table->foreignId('vehicle_id')->nullable()->unique()->constrained()->restrictOnDelete();
+            $table->foreignId('sales_representative_id')->nullable()->unique()->constrained('sales_representatives')->restrictOnDelete();
             $table->boolean('allow_negative_stock')->default(false);
             $table->boolean('is_sellable_stock')->default(true);
             $table->foreignId('inventory_account_id')->nullable()->constrained('accounts')->restrictOnDelete();

@@ -6,7 +6,7 @@ use App\Modules\Accounting\Models\Account;
 use App\Modules\Core\Models\Branch;
 use App\Modules\Core\Models\Concerns\HasPublicUlid;
 use App\Modules\Core\Models\Concerns\HasUserStamps;
-use App\Modules\Vehicles\Models\Vehicle;
+use App\Modules\Representatives\Models\SalesRepresentative;
 use App\Modules\Warehouses\Enums\WarehouseType;
 use Database\Factories\WarehouseFactory;
 use Illuminate\Database\Eloquent\Attributes\UseFactory;
@@ -55,10 +55,10 @@ class Warehouse extends Model
         return $this->belongsTo(Branch::class);
     }
 
-    /** @return BelongsTo<Vehicle, $this> */
-    public function vehicle(): BelongsTo
+    /** @return BelongsTo<SalesRepresentative, $this> */
+    public function salesRepresentative(): BelongsTo
     {
-        return $this->belongsTo(Vehicle::class);
+        return $this->belongsTo(SalesRepresentative::class);
     }
 
     /** @return BelongsTo<Account, $this> */

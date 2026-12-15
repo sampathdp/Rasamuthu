@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarDays, Car, Plus, Route as RouteIcon, TriangleAlert, Users } from "lucide-react";
+import { CalendarDays, Plus, Route as RouteIcon, Users } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -9,11 +9,11 @@ import { Select } from "@/components/ui/form";
 import { ConfirmDialog } from "@/components/ui/overlay";
 import { PageHeader } from "@/components/ui/page";
 import { QueryGate } from "@/components/ui/query-gate";
-import { EmptyState, Notice } from "@/components/ui/states";
+import { EmptyState } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { api, errorMessage } from "@/lib/api/client";
 import { useQuery } from "@/lib/api/query";
-import { PATHS, useReps, useVehicles } from "@/lib/api/resources";
+import { PATHS, useReps } from "@/lib/api/resources";
 import type { RouteSchedule } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import { date } from "@/lib/format";
@@ -75,36 +75,22 @@ export function CustomerRouteAssignmentView() {
 }
 
 /**
- * Representative & Vehicle Assignment: a weekly board (representatives × weekdays) of the
+ * Representative Route Assignment: a weekly board (representatives × weekdays) of the
  * schedules in force today, with add/end and server-checked conflicts.
  */
 export function RouteScheduleBoardView() {
   const { can } = useSession();
   const toast = useToast();
   const reps = useReps();
-  const vehicles = useVehicles();
-  const [vehicle, setVehicle] = useState("");
   const [adding, setAdding] = useState<{ day?: number; rep?: string } | null>(null);
   const [ending, setEnding] = useState<RouteSchedule | null>(null);
 
-  const board = useQuery<RouteSchedule[]>(`${PATHS.routeSchedules}:board:${vehicle}`, async () =>
-    (await api.get<{ data: RouteSchedule[] }>(PATHS.routeSchedules, { vehicle_id: vehicle || undefined })).data,
+  const board = useQuery<RouteSchedule[]>(`${PATHS.routeSchedules}:board`, async () =>
+    (await api.get<{ data: RouteSchedule[] }>(PATHS.routeSchedules)).data,
   );
 
   const activeReps = useMemo(() => (reps.data ?? []).filter((r) => r.status === "active"), [reps.data]);
   const cell = (repId: string, day: number) => (board.data ?? []).filter((s) => s.sales_representative?.id === repId && s.day_of_week === day);
-
-  // Vehicles used by more than one representative on the same weekday cannot be saved, but older
-  // data may predate the rule; flag it.
-  const vehicleClashes = useMemo(() => {
-    const seen = new Map<string, Set<string>>();
-    for (const s of board.data ?? []) {
-      if (!s.vehicle) continue;
-      const k = `${s.vehicle.id}:${s.day_of_week}`;
-      seen.set(k, new Set([...(seen.get(k) ?? []), s.sales_representative?.id ?? ""]));
-    }
-    return [...seen.values()].filter((set) => set.size > 1).length;
-  }, [board.data]);
 
   const unscheduledReps = activeReps.filter((r) => !(board.data ?? []).some((s) => s.sales_representative?.id === r.id));
 
@@ -123,8 +109,8 @@ export function RouteScheduleBoardView() {
   return (
     <>
       <PageHeader
-        title="Representative & Vehicle Assignment"
-        description="Who works which route, with which vehicle, on each weekday (schedules in force today)."
+        title="Representative Route Assignment"
+        description="Who works which route on each weekday (schedules in force today)."
         crumbs={[{ label: "Sales & Distribution" }, { label: "Route Management", href: "/distribution/routes" }, { label: "Weekly plan" }]}
         actions={
           can("distribution.routes.manage") && (
@@ -134,27 +120,10 @@ export function RouteScheduleBoardView() {
           )
         }
       />
-      {vehicleClashes > 0 && (
-        <Notice tone="warning" icon={TriangleAlert} title="Vehicle conflicts" className="mb-4">
-          {vehicleClashes} vehicle/day combination(s) are planned for more than one representative.
-        </Notice>
-      )}
       <Card>
         <CardHeader
           title="Weekly plan"
           description={unscheduledReps.length ? `${unscheduledReps.length} active representative(s) have no route planned.` : "Every active representative has at least one planned day."}
-          actions={
-            <div className="w-56">
-              <Select aria-label="Vehicle" value={vehicle} onChange={(e) => setVehicle(e.target.value)}>
-                <option value="">All vehicles</option>
-                {(vehicles.data ?? []).map((v) => (
-                  <option key={v.id} value={v.id}>
-                    {v.code} · {v.registration_number}
-                  </option>
-                ))}
-              </Select>
-            </div>
-          }
         />
         <QueryGate query={board}>
           {activeReps.length === 0 ? (
@@ -174,7 +143,6 @@ export function RouteScheduleBoardView() {
                 </thead>
                 <tbody>
                   {activeReps
-                    .filter((r) => !vehicle || (board.data ?? []).some((s) => s.sales_representative?.id === r.id))
                     .map((r) => (
                       <tr key={r.id} className="border-t border-border align-top">
                         <th scope="row" className="sticky left-0 z-10 bg-surface px-3 py-2 text-left font-medium text-fg">
@@ -189,16 +157,6 @@ export function RouteScheduleBoardView() {
                                 <div key={s.id} className="mb-1 rounded-md border border-accent-line/50 bg-accent-soft/50 px-2 py-1">
                                   <div className="truncate font-medium text-fg" title={s.sales_route?.name ?? ""}>
                                     {s.sales_route?.code}
-                                  </div>
-                                  <div className="truncate text-[11px] text-fg-muted">
-                                    {s.vehicle ? (
-                                      <>
-                                        <Car className="mr-0.5 inline size-3" aria-hidden />
-                                        {s.vehicle.code}
-                                      </>
-                                    ) : (
-                                      "No vehicle"
-                                    )}
                                   </div>
                                   <div className="text-[10px] text-fg-subtle">until {s.effective_to ? date(s.effective_to) : "open"}</div>
                                   {can("distribution.routes.manage") && (

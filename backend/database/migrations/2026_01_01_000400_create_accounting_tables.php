@@ -114,7 +114,6 @@ return new class extends Migration
             $table->unsignedBigInteger('supplier_id')->nullable();
             $table->unsignedBigInteger('cash_bank_account_id')->nullable();
             $table->unsignedBigInteger('warehouse_id')->nullable();
-            $table->unsignedBigInteger('vehicle_id')->nullable();
             $table->unsignedBigInteger('sales_representative_id')->nullable();
             $table->unsignedBigInteger('tax_type_id')->nullable();
             $table->timestamp('created_at')->useCurrent();
@@ -123,7 +122,6 @@ return new class extends Migration
             $table->index(['account_id', 'entry_date']);
             $table->index(['customer_id', 'entry_date']);
             $table->index(['supplier_id', 'entry_date']);
-            $table->index(['vehicle_id', 'entry_date']);
             $table->index(['sales_representative_id', 'entry_date']);
         });
         DatabaseGuards::addCheck(

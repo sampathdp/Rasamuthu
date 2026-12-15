@@ -24,7 +24,7 @@ use Illuminate\Validation\Rule;
  */
 class WarehouseController extends Controller
 {
-    private const RELATIONS = ['branch', 'vehicle', 'inventoryAccount', 'locations'];
+    private const RELATIONS = ['branch', 'salesRepresentative', 'inventoryAccount', 'locations'];
 
     public function __construct(
         private readonly WarehouseService $warehouses,
@@ -61,7 +61,7 @@ class WarehouseController extends Controller
     }
 
     /**
-     * Users without "inventory.view_all" only reach their own vehicle warehouse (others answer 404).
+     * Users without "inventory.view_all" only reach their own representative warehouse (others answer 404).
      */
     public function show(Request $request, Warehouse $warehouse): WarehouseResource
     {

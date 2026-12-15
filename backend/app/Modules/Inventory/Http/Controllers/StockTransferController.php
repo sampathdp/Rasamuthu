@@ -29,7 +29,7 @@ class StockTransferController extends Controller
             'source_warehouse_id' => ['required', 'integer', 'exists:warehouses,id'],
             'destination_warehouse_id' => ['required', 'integer', 'exists:warehouses,id', 'different:source_warehouse_id'],
             'transfer_date' => ['required', 'date_format:Y-m-d'],
-            'transfer_type' => ['nullable', 'in:standard,vehicle_load,vehicle_unload,vehicle_damage'],
+            'transfer_type' => ['nullable', 'in:standard,representative_load,representative_unload,representative_damage'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'items' => ['required', 'array', 'min:1', 'max:500'],
             'items.*.product_id' => ['required', 'integer', 'exists:products,id'],

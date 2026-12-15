@@ -8,7 +8,7 @@ import { Notice } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, api, errorMessage, fetchAll } from "@/lib/api/client";
 import { invalidate, useQuery } from "@/lib/api/query";
-import { PATHS, useBranches, useReps, useVehicles } from "@/lib/api/resources";
+import { PATHS, useBranches, useReps } from "@/lib/api/resources";
 import type { RouteSchedule, SalesRoute } from "@/lib/api/types";
 
 export const DAYS: { value: number; short: string; long: string }[] = [
@@ -77,7 +77,7 @@ export function RouteFormDialog({ route, onClose, onSaved }: { route: SalesRoute
       open
       onClose={onClose}
       title={route ? `Edit route ${route.code}` : "New route"}
-      description="Routes group customers by area. Representatives and vehicles are planned per weekday on the route's Schedule tab."
+      description="Routes group customers by area. Representatives are planned per weekday on the route's Schedule tab."
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -122,8 +122,8 @@ export function RouteFormDialog({ route, onClose, onSaved }: { route: SalesRoute
 }
 
 /**
- * Plans a representative (and optionally a vehicle) on a route for one weekday. The server
- * rejects overlapping plans (route, representative or vehicle already planned that weekday)
+ * Plans a representative on a route for one weekday. The server
+ * rejects overlapping plans (route or representative already planned that weekday)
  * with a clear message, shown here.
  */
 export function ScheduleFormDialog({
@@ -139,13 +139,11 @@ export function ScheduleFormDialog({
 }) {
   const routes = useAllRoutes();
   const reps = useReps();
-  const vehicles = useVehicles();
   const toast = useToast();
   const [v, setV] = useState({
     route: routeId ?? "",
     day: defaultDay ? String(defaultDay) : "",
     rep: defaultRepId ?? "",
-    vehicle: "",
     from: "",
     to: "",
     notes: "",
@@ -169,7 +167,6 @@ export function ScheduleFormDialog({
       await api.post<{ data: RouteSchedule }>(`${PATHS.routes}/${v.route}/schedules`, {
         day_of_week: Number(v.day),
         sales_representative_id: v.rep,
-        vehicle_id: v.vehicle || null,
         effective_from: v.from || null,
         effective_to: v.to || null,
         notes: v.notes.trim() || null,
@@ -192,8 +189,8 @@ export function ScheduleFormDialog({
     <Dialog
       open
       onClose={onClose}
-      title="Plan representative and vehicle"
-      description="One representative per route per weekday; a representative works one route per weekday; a vehicle serves one representative per weekday."
+      title="Plan representative"
+      description="One representative per route per weekday; a representative works one route per weekday."
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -244,20 +241,6 @@ export function ScheduleFormDialog({
                 .map((r) => (
                   <option key={r.id} value={r.id}>
                     {r.code} · {r.name}
-                  </option>
-                ))}
-            </Select>
-          )}
-        </Field>
-        <Field label="Vehicle" hint="Optional" error={errors.vehicle_id}>
-          {(p) => (
-            <Select {...p} value={v.vehicle} onChange={(e) => set("vehicle", e.target.value)}>
-              <option value="">No vehicle</option>
-              {(vehicles.data ?? [])
-                .filter((x) => x.status === "active")
-                .map((x) => (
-                  <option key={x.id} value={x.id}>
-                    {x.code} · {x.registration_number}
                   </option>
                 ))}
             </Select>

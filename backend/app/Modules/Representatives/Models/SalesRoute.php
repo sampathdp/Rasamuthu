@@ -11,7 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
- * A sales route (territory). Which representative and vehicle work it on which weekday lives in
+ * A sales route (territory). Which representative works it on which weekday lives in
  * sales_route_schedules; which customers it visits, in which order, lives in
  * customer_route_assignments.
  *

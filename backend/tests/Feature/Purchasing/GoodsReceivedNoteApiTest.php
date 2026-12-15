@@ -4,8 +4,10 @@ namespace Tests\Feature\Purchasing;
 
 use App\Modules\Inventory\Services\InventoryLedgerService;
 use App\Modules\Inventory\Services\InventoryReconciliationService;
+use App\Modules\Products\Enums\ProductType;
 use App\Modules\Products\Models\Product;
 use App\Modules\Suppliers\Models\Supplier;
+use App\Modules\Warehouses\Enums\WarehouseType;
 use App\Modules\Warehouses\Models\Warehouse;
 use Illuminate\Support\Facades\DB;
 use Tests\Concerns\BuildsErpFixtures;
@@ -29,8 +31,8 @@ class GoodsReceivedNoteApiTest extends TestCase
         parent::setUp();
         $this->setUpErp();
         $this->supplier = Supplier::factory()->create();
-        $this->store = $this->warehouse();
-        $this->rice = $this->product();
+        $this->store = $this->warehouse(['warehouse_type' => WarehouseType::RawMaterial]);
+        $this->rice = $this->product(attributes: ['product_type' => ProductType::RawMaterial]);
     }
 
     /**
@@ -160,6 +162,30 @@ class GoodsReceivedNoteApiTest extends TestCase
         $this->postJson('/api/v1/purchasing/grns', $this->draftPayload(['items' => [
             ['product_id' => $service->ulid, 'quantity' => '1', 'unit_cost' => '10'],
         ]]))->assertUnprocessable()->assertJsonPath('error.code', 'PRODUCT_NOT_PURCHASABLE');
+    }
+
+    public function test_only_raw_and_packaging_materials_can_be_received(): void
+    {
+        $this->actingWithPermissions(self::ALL_PERMISSIONS);
+        $finished = $this->product(attributes: ['product_type' => ProductType::FinishedGood]);
+        $packaging = $this->product(attributes: ['product_type' => ProductType::PackagingMaterial]);
+
+        $this->postJson('/api/v1/purchasing/grns', $this->draftPayload(['items' => [
+            ['product_id' => $finished->ulid, 'quantity' => '1', 'unit_cost' => '10'],
+        ]]))->assertUnprocessable()->assertJsonPath('error.code', 'PRODUCT_TYPE_NOT_RECEIVABLE');
+
+        $this->postJson('/api/v1/purchasing/grns', $this->draftPayload(['items' => [
+            ['product_id' => $packaging->ulid, 'quantity' => '1', 'unit_cost' => '10'],
+        ]]))->assertCreated();
+    }
+
+    public function test_finished_goods_warehouses_cannot_receive_purchases(): void
+    {
+        $this->actingWithPermissions(self::ALL_PERMISSIONS);
+        $finishedStore = $this->warehouse(['warehouse_type' => WarehouseType::FinishedGoods]);
+
+        $this->postJson('/api/v1/purchasing/grns', $this->draftPayload(['warehouse_id' => $finishedStore->ulid]))
+            ->assertUnprocessable()->assertJsonPath('error.code', 'WAREHOUSE_CANNOT_RECEIVE_PURCHASES');
     }
 
     public function test_creating_and_posting_need_their_own_permissions(): void

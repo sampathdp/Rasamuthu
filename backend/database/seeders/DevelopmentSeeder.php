@@ -161,7 +161,7 @@ class DevelopmentSeeder extends Seeder
                 'tax_category_id' => $exempt,
                 'is_stock_tracked' => true,
                 'is_sellable' => true,
-                'is_purchasable' => true,
+                'is_purchasable' => false,
                 'is_manufactured' => ! $tradingGood,
                 'net_weight_grams' => (string) $grams,
                 'shelf_life_days' => $tradingGood ? 365 : 180,
@@ -179,21 +179,26 @@ class DevelopmentSeeder extends Seeder
             $products[] = ['id' => $this->id('products', $product['id']), 'price' => $price, 'cost' => $cost];
         }
 
-        $this->info('Vehicles, warehouses and sales representatives');
-        $vehicles = [];
+        $this->info('Raw and packaging materials');
+        $materials = [];
         foreach ([
-            [$ho, 'LH-4521', 'lorry', 'Isuzu', 'Elf', 2018, '3500'],
-            [$ho, 'PD-7834', 'van', 'Toyota', 'HiAce', 2016, '1200'],
-            [$ho, 'UP-2290', 'lorry', 'Tata', 'Ace', 2019, '1000'],
-            [$ho, 'UV-1176', 'van', 'Nissan', 'Caravan', 2015, '1200'],
-        ] as [$branch, $registration, $type, $make, $model, $year, $capacity]) {
-            $vehicles[] = $this->api('POST', 'master-data/vehicles', [
-                'registration_number' => $registration, 'branch_id' => $branch['id'], 'vehicle_type' => $type,
-                'make' => $make, 'model' => $model, 'manufacture_year' => $year, 'load_capacity_kg' => $capacity,
-                'ownership' => 'owned', 'revenue_licence_expiry' => '2027-03-31', 'insurance_expiry' => '2027-05-15',
+            ['RM-CHL-DRY', 'Dried Chilli', 'raw_material', 'KG', 640],
+            ['RM-TUR-ROOT', 'Turmeric Roots', 'raw_material', 'KG', 310],
+            ['RM-COR-SEED', 'Coriander Seeds', 'raw_material', 'KG', 420],
+            ['PM-POUCH-100', 'Pouch 100g', 'packaging_material', 'PKT', 12],
+            ['PM-CARTON-24', 'Carton 24 pack', 'packaging_material', 'PKT', 85],
+        ] as [$code, $name, $type, $unit, $cost]) {
+            $material = $this->api('POST', 'master-data/products', [
+                'code' => $code, 'name' => $name, 'category_id' => $categories['spices'], 'product_type' => $type,
+                'base_unit_id' => $this->units[$unit], 'purchase_unit_id' => $this->units[$unit], 'tax_category_id' => $exempt,
+                'is_stock_tracked' => true, 'is_sellable' => false, 'is_purchasable' => true, 'is_manufactured' => false,
+                'standard_cost' => (string) $cost,
+                'units' => [['unit_id' => $this->units[$unit], 'factor_to_base' => '1', 'is_purchase_unit' => true]],
             ]);
+            $materials[] = ['id' => $material['id'], 'cost' => $cost, 'type' => $type];
         }
 
+        $this->info('Warehouses and sales representatives');
         $stores = [];
         foreach ([[$ho, 'Wellawaya Main Store']] as [$branch, $name]) {
             $stores[$branch['id']] = $this->api('POST', 'master-data/warehouses', [
@@ -201,6 +206,9 @@ class DevelopmentSeeder extends Seeder
                 'is_sellable_stock' => true, 'address' => $branch['address_line1'].', '.$branch['city'],
             ]);
         }
+        $rawStore = $this->api('POST', 'master-data/warehouses', [
+            'name' => 'Wellawaya Raw Material Store', 'branch_id' => $ho['id'], 'warehouse_type' => 'raw_material', 'is_sellable_stock' => false,
+        ]);
         $this->api('POST', 'master-data/warehouses', ['name' => 'Wellawaya Returns & Damages', 'branch_id' => $ho['id'], 'warehouse_type' => 'damaged', 'is_sellable_stock' => false]);
 
         $reps = [];
@@ -219,29 +227,23 @@ class DevelopmentSeeder extends Seeder
         $this->info('Routes and schedules');
         $routes = [];
         foreach ([
-            [$ho, 'Wellawaya Town', 'Wellawaya', 0, 0],
-            [$ho, 'Buttala - Kataragama', 'Buttala', 1, 1],
-            [$ho, 'Thanamalwila', 'Thanamalwila', 0, 1],
-            [$ho, 'Monaragala Town', 'Monaragala', 2, 2],
-            [$ho, 'Badalkumbura', 'Badalkumbura', 2, 2],
-            [$ho, 'Okkampitiya', 'Okkampitiya', 3, 3],
-        ] as $index => [$branch, $name, $area, $rep, $vehicle]) {
+            [$ho, 'Wellawaya Town', 'Wellawaya', 0],
+            [$ho, 'Buttala - Kataragama', 'Buttala', 1],
+            [$ho, 'Thanamalwila', 'Thanamalwila', 0],
+            [$ho, 'Monaragala Town', 'Monaragala', 2],
+            [$ho, 'Badalkumbura', 'Badalkumbura', 2],
+            [$ho, 'Okkampitiya', 'Okkampitiya', 3],
+        ] as $index => [$branch, $name, $area, $rep]) {
             $route = $this->api('POST', 'distribution/routes', ['name' => $name, 'area' => $area, 'branch_id' => $branch['id']]);
             $routes[] = $route + ['_branch' => $branch, '_rep' => $reps[$rep], '_area' => $area];
-            // Each route runs on two weekdays; the day pairs never clash for a representative or vehicle.
+            // Each route runs on two weekdays; the day pairs never clash for a representative.
             foreach ([[1, 4], [2, 5], [3, 6], [1, 4], [2, 5], [1, 4]][$index] as $day) {
                 $this->api('POST', "distribution/routes/{$route['id']}/schedules", [
-                    'day_of_week' => $day, 'sales_representative_id' => $reps[$rep]['id'], 'vehicle_id' => $vehicles[$vehicle]['id'],
+                    'day_of_week' => $day, 'sales_representative_id' => $reps[$rep]['id'],
                     'effective_from' => '2026-11-01',
                 ]);
             }
         }
-        foreach ([[0, 0, 0], [2, 2, 3], [3, 3, 5]] as [$vehicle, $rep, $route]) {
-            $this->api('POST', "master-data/vehicles/{$vehicles[$vehicle]['id']}/assign", [
-                'sales_representative_id' => $reps[$rep]['id'], 'sales_route_id' => $routes[$route]['id'], 'assigned_from' => '2026-11-01',
-            ]);
-        }
-
         $this->info('Suppliers');
         $cr30 = (string) DB::table('payment_terms')->where('code', 'CR30')->value('ulid');
         $suppliers = [];
@@ -313,32 +315,54 @@ class DevelopmentSeeder extends Seeder
             'currency_code' => 'LKR', 'gl_account_id' => $this->accountId('1100'), 'is_active' => true, 'created_at' => now(), 'updated_at' => now(),
         ]);
 
-        $this->info('Goods received notes (stock)');
-        $supplierFor = fn (string $code): string => $suppliers[match (true) {
-            str_starts_with($code, 'TG-RIC') => 1,
-            str_starts_with($code, 'TG-TEA') => 3,
-            str_starts_with($code, 'FG-FLR') => 4,
-            default => 0,
-        }]['id'];
-        $grnDates = ['2026-11-02', '2026-11-18', '2026-12-03'];
+        $this->info('Goods received notes (raw and packaging materials)');
+        foreach (['2026-11-02', '2026-11-18', '2026-12-03'] as $round => $date) {
+            $grn = $this->api('POST', 'purchasing/grns', [
+                'supplier_id' => $suppliers[0]['id'], 'warehouse_id' => $rawStore['id'], 'received_date' => $date,
+                'supplier_delivery_reference' => 'DN-'.mt_rand(10000, 99999),
+                'items' => array_map(fn (array $m): array => [
+                    'product_id' => $m['id'],
+                    'quantity' => (string) (mt_rand(8, 20) * ($m['type'] === 'raw_material' ? 10 : 100) * ($round === 0 ? 2 : 1)),
+                    'unit_cost' => (string) $m['cost'],
+                ], $materials),
+            ]);
+            $this->api('POST', "purchasing/grns/{$grn['id']}/post");
+        }
+
+        $this->info('Production entries (manufactured goods) and opening stock (bought-in trading goods)');
+        $producible = array_filter(array_keys($catalogue), fn (int $i): bool => ! str_starts_with($catalogue[$i][0], 'TG-'));
+        $bought = array_diff(array_keys($catalogue), $producible);
+        $openingReason = (int) DB::table('stock_adjustment_reasons')->where('code', 'OPENING')->value('id');
         foreach ($stores as $store) {
-            foreach ($grnDates as $round => $date) {
-                $bySupplier = [];
-                foreach ($catalogue as $index => [$code, , , , $cost]) {
-                    $bySupplier[$supplierFor($code)][] = [
+            foreach (['2026-11-03', '2026-11-19', '2026-12-04'] as $round => $date) {
+                $entry = $this->api('POST', 'production/entries', [
+                    'warehouse_id' => $store['id'],
+                    'production_date' => $date,
+                    'batch_reference' => sprintf('B%s-%02d', substr($date, 2, 2).substr($date, 5, 2), $round + 1),
+                    'items' => array_map(fn (int $index): array => [
                         'product_id' => $this->ulid('products', $products[$index]['id']),
                         'quantity' => (string) (mt_rand(8, 20) * 10 * ($round === 0 ? 2 : 1)),
-                        'unit_cost' => (string) $cost,
-                    ];
-                }
-                foreach ($bySupplier as $supplier => $items) {
-                    $grn = $this->api('POST', 'purchasing/grns', [
-                        'supplier_id' => $supplier, 'warehouse_id' => $store['id'], 'received_date' => $date,
-                        'supplier_delivery_reference' => 'DN-'.mt_rand(10000, 99999), 'items' => $items,
-                    ]);
-                    $this->api('POST', "purchasing/grns/{$grn['id']}/post");
-                }
+                        'unit_cost' => (string) $catalogue[$index][4],
+                    ], array_values($producible)),
+                ]);
+                $this->api('POST', "production/entries/{$entry['id']}/post");
             }
+
+            $adjustment = $this->api('POST', 'inventory/adjustments', [
+                'branch_id' => $this->id('branches', $ho['id']),
+                'warehouse_id' => $this->id('warehouses', $store['id']),
+                'stock_adjustment_reason_id' => $openingReason,
+                'adjustment_date' => '2026-11-01',
+                'notes' => 'Development opening stock for bought-in trading goods',
+                'items' => array_map(fn (int $index): array => [
+                    'product_id' => $products[$index]['id'],
+                    'unit_id' => $this->id('units_of_measure', $this->units['PKT']),
+                    'direction' => 'in',
+                    'quantity' => (string) (mt_rand(25, 60) * 10),
+                    'unit_cost' => (string) $catalogue[$index][4],
+                ], array_values($bought)),
+            ]);
+            $this->api('POST', "inventory/adjustments/{$adjustment['id']}/post");
         }
 
         $this->info('Sales invoices');

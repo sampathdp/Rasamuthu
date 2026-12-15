@@ -4,7 +4,6 @@ namespace Tests\Feature\Concurrency;
 
 use App\Modules\Inventory\Services\InventoryLedgerService;
 use App\Modules\Inventory\Services\InventoryReconciliationService;
-use App\Modules\Vehicles\Models\Vehicle;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use PHPUnit\Framework\Attributes\Group;
@@ -96,10 +95,8 @@ class ConcurrencyTest extends TestCase
             'code' => 'REP-PAR', 'name' => 'Parallel rep', 'cash_holding_limit' => '0', 'status' => 'active',
             'created_at' => now(), 'updated_at' => now(),
         ]);
-        // A representative bills only from the vehicle assigned to them.
-        $vehicle = Vehicle::factory()->create(['branch_id' => $this->branch->id]);
-        $warehouse->forceFill(['vehicle_id' => $vehicle->id, 'warehouse_type' => 'vehicle'])->save();
-        DB::table('vehicle_assignments')->insert(['vehicle_id' => $vehicle->id, 'sales_representative_id' => $representativeId, 'assigned_from' => now()->subDay(), 'created_at' => now(), 'updated_at' => now()]);
+        // A representative bills only from their own stock.
+        $warehouse->forceFill(['sales_representative_id' => $representativeId, 'warehouse_type' => 'representative'])->save();
         $deviceId = DB::table('mobile_devices')->insertGetId([
             'ulid' => (string) Str::ulid(), 'device_identifier' => 'parallel-device', 'platform' => 'android',
             'status' => 'active', 'created_at' => now(), 'updated_at' => now(),

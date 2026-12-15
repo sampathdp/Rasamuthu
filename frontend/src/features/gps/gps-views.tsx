@@ -14,7 +14,7 @@ import { QueryGate } from "@/components/ui/query-gate";
 import { EmptyState, Notice } from "@/components/ui/states";
 import { api, ApiError } from "@/lib/api/client";
 import { useQuery } from "@/lib/api/query";
-import { PATHS, useReps, useVehicles } from "@/lib/api/resources";
+import { PATHS, useReps } from "@/lib/api/resources";
 import type { GpsHistory, GpsLatestRow, GpsPoint } from "@/lib/api/types";
 import { cn } from "@/lib/cn";
 import { dateTime, int } from "@/lib/format";
@@ -36,13 +36,11 @@ const UPLOAD_NOTE =
 /** GPS Monitoring Dashboard: latest uploaded position per representative. */
 export function GpsMonitorView() {
   const routes = useAllRoutes();
-  const vehicles = useVehicles();
   const [route, setRoute] = useState("");
-  const [vehicle, setVehicle] = useState("");
   const [stale, setStale] = useState("15");
   const [statusFilter, setStatusFilter] = useState("");
 
-  const query = { sales_route_id: route || undefined, vehicle_id: vehicle || undefined, stale_minutes: Number(stale) };
+  const query = { sales_route_id: route || undefined, stale_minutes: Number(stale) };
   const latest = useQuery<{ rows: GpsLatestRow[]; generatedAt: string }>(`${PATHS.gpsLatest}:${JSON.stringify(query)}`, async () => {
     const res = await api.get<{ data: GpsLatestRow[]; meta: { generated_at: string } }>(PATHS.gpsLatest, query);
     return { rows: res.data, generatedAt: res.meta.generated_at };
@@ -87,7 +85,6 @@ export function GpsMonitorView() {
       cell: (r) => (r.todays_route ? `${r.todays_route.code} · ${r.todays_route.name}` : <span className="text-fg-subtle">Not scheduled</span>),
       hideBelow: "md",
     },
-    { key: "vehicle", header: "Vehicle", cell: (r) => r.todays_vehicle?.code ?? <span className="text-fg-subtle">—</span>, hideBelow: "lg" },
     {
       key: "status",
       header: "Tracking",
@@ -162,14 +159,6 @@ export function GpsMonitorView() {
               </option>
             ))}
           </Select>
-          <Select aria-label="Vehicle" value={vehicle} onChange={(e) => setVehicle(e.target.value)}>
-            <option value="">All vehicles (today)</option>
-            {(vehicles.data ?? []).map((v) => (
-              <option key={v.id} value={v.id}>
-                {v.code} · {v.registration_number}
-              </option>
-            ))}
-          </Select>
           <Select aria-label="Tracking status" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="">Any status</option>
             <option value="reporting">Reporting</option>
@@ -207,7 +196,7 @@ export function GpsMonitorView() {
               rowKey={(r) => r.sales_representative.id}
               pageSize={15}
               dense
-              empty={<EmptyState icon={Users} title="No representatives match the filters" description="Route and vehicle filters use today's visiting-day schedules." />}
+              empty={<EmptyState icon={Users} title="No representatives match the filters" description="The route filter uses today's visiting-day schedules." />}
             />
           </Card>
         </div>
@@ -455,7 +444,7 @@ export function GpsHistoryView() {
                               {p.sales_route.code} · {p.sales_route.name}
                             </Link>
                             <div className="text-[12px] text-fg-muted">
-                              {[p.sales_route.area, p.vehicle ? `Vehicle ${p.vehicle.code}` : null, `${p.customers.length} customers`].filter(Boolean).join(" · ")}
+                              {[p.sales_route.area, `${p.customers.length} customers`].filter(Boolean).join(" · ")}
                             </div>
                           </div>
                           <ol className="max-h-72 overflow-y-auto px-4 py-2 text-[13px] scrollbar-thin">

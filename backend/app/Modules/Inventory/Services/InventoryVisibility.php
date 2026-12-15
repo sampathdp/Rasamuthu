@@ -7,14 +7,12 @@ use App\Modules\Identity\Models\User;
 use App\Modules\Representatives\Models\SalesRepresentative;
 use App\Modules\Warehouses\Enums\WarehouseType;
 use App\Modules\Warehouses\Models\Warehouse;
-use Illuminate\Support\Facades\DB;
 
 /**
  * Row-level scope for stock. A user holding "inventory.view_all" sees every warehouse. Anyone
- * else (a sales representative) sees only the vehicle warehouse of the vehicle currently assigned
- * to their own representative record. A user with no representative or no assigned vehicle
- * reaches no warehouse at all, so main-warehouse and other vehicles' stock never leaves the
- * server for them.
+ * else (a sales representative) sees only the warehouse of their own representative record. A user
+ * with no representative reaches no warehouse at all, so main-warehouse and other
+ * representatives' stock never leaves the server for them.
  */
 class InventoryVisibility
 {
@@ -34,42 +32,39 @@ class InventoryVisibility
             return null;
         }
 
-        return $this->ownVehicleWarehouseIds($user);
+        return $this->ownWarehouseIds($user);
     }
 
     /**
-     * Vehicle warehouses of the vehicles currently assigned to the user's representative.
+     * The stock warehouse of the user's own representative record.
      *
      * @return list<int>
      */
-    public function ownVehicleWarehouseIds(User $user): array
+    public function ownWarehouseIds(User $user): array
     {
         $representativeId = $this->representativeId($user);
         if ($representativeId === null) {
             return [];
         }
 
-        return DB::table('vehicle_assignments as va')
-            ->join('warehouses as w', 'w.vehicle_id', '=', 'va.vehicle_id')
-            ->where('va.sales_representative_id', $representativeId)
-            ->whereNull('va.assigned_to')
-            ->where('w.warehouse_type', WarehouseType::Vehicle->value)
-            ->whereNull('w.deleted_at')
-            ->orderBy('w.id')
-            ->pluck('w.id')
+        return Warehouse::query()
+            ->where('sales_representative_id', $representativeId)
+            ->where('warehouse_type', WarehouseType::Representative->value)
+            ->orderBy('id')
+            ->pluck('id')
             ->map(fn ($id): int => (int) $id)
             ->all();
     }
 
     /**
      * Scope for the warehouse master-data list: only linked representatives are narrowed to their
-     * own vehicle. Office users keep the full list the document forms need to pick a warehouse.
+     * own stock. Office users keep the full list the document forms need to pick a warehouse.
      *
      * @return list<int>|null
      */
     public function restrictedMasterWarehouseIds(User $user): ?array
     {
-        return $this->isRestrictedRepresentative($user) ? $this->ownVehicleWarehouseIds($user) : null;
+        return $this->isRestrictedRepresentative($user) ? $this->ownWarehouseIds($user) : null;
     }
 
     public function canSeeWarehouse(User $user, int $warehouseId): bool
@@ -88,7 +83,7 @@ class InventoryVisibility
 
     /**
      * A representative: a user linked to a sales representative who may not see all stock.
-     * Only these users are bound to their own vehicle when billing.
+     * Only these users are bound to their own stock when billing.
      */
     public function isRestrictedRepresentative(User $user): bool
     {
@@ -96,9 +91,9 @@ class InventoryVisibility
     }
 
     /**
-     * A restricted representative may bill only from the vehicle assigned to them.
+     * A restricted representative may bill only from their own stock.
      *
-     * @throws BusinessRuleException when the warehouse is not their own vehicle stock
+     * @throws BusinessRuleException when the warehouse is not their own stock
      */
     public function assertMaySellFrom(User $user, int $warehouseId): void
     {
@@ -106,12 +101,12 @@ class InventoryVisibility
             return;
         }
 
-        $own = $this->ownVehicleWarehouseIds($user);
+        $own = $this->ownWarehouseIds($user);
         if ($own === []) {
-            throw new BusinessRuleException('NO_VEHICLE_STOCK', 'No vehicle is assigned to you, so there is no stock to sell from.', status: 403);
+            throw new BusinessRuleException('NO_REPRESENTATIVE_STOCK', 'You have no stock account, so there is no stock to sell from.', status: 403);
         }
         if (! in_array($warehouseId, $own, true)) {
-            throw new BusinessRuleException('WAREHOUSE_NOT_ALLOWED', 'You can only sell from the stock of your own vehicle.', status: 403);
+            throw new BusinessRuleException('WAREHOUSE_NOT_ALLOWED', 'You can only sell from your own stock.', status: 403);
         }
     }
 
@@ -123,7 +118,7 @@ class InventoryVisibility
         if (! $this->isRestrictedRepresentative($user)) {
             return null;
         }
-        $ids = $this->ownVehicleWarehouseIds($user);
+        $ids = $this->ownWarehouseIds($user);
 
         return $ids === [] ? null : Warehouse::query()->find($ids[0]);
     }

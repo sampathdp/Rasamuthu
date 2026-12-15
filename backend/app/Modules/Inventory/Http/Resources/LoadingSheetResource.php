@@ -35,9 +35,6 @@ class LoadingSheetResource extends JsonResource
             'reason' => $this->reason,
             'source_warehouse' => $this->whenLoaded('sourceWarehouse', fn (): array => $warehouse($this->sourceWarehouse)),
             'destination_warehouse' => $this->whenLoaded('destinationWarehouse', fn (): array => $warehouse($this->destinationWarehouse)),
-            'vehicle' => $this->whenLoaded('vehicle', fn (): ?array => $this->vehicle === null ? null : [
-                'id' => $this->vehicle->ulid, 'code' => $this->vehicle->code, 'registration_number' => $this->vehicle->registration_number,
-            ]),
             'sales_representative' => $this->whenLoaded('salesRepresentative', fn (): ?array => $this->salesRepresentative === null ? null : [
                 'id' => $this->salesRepresentative->ulid, 'code' => $this->salesRepresentative->code, 'name' => $this->salesRepresentative->name,
             ]),

@@ -41,8 +41,6 @@ final class PermissionRegistry
             'master_data.suppliers.update' => 'Update and activate/deactivate suppliers',
             'master_data.warehouses.view' => 'View warehouses',
             'master_data.warehouses.manage' => 'Create, update and activate/deactivate warehouses',
-            'master_data.vehicles.view' => 'View vehicles and vehicle assignments',
-            'master_data.vehicles.manage' => 'Create and update vehicles and assign them',
             'master_data.representatives.view' => 'View sales representatives',
             'master_data.representatives.manage' => 'Create and update sales representatives, link users, assign branches',
 
@@ -52,13 +50,13 @@ final class PermissionRegistry
             'pricing.discounts.manage' => 'Create and update discount limits',
 
             // Inventory
-            'inventory.view' => 'View stock balances and movements (limited to the user own vehicle stock without inventory.view_all)',
-            'inventory.view_all' => 'View stock of every warehouse and vehicle, and the stock dashboard',
-            'inventory.loading_sheets.confirm' => 'Confirm receipt of a loading sheet for the user own vehicle',
+            'inventory.view' => 'View stock balances and movements (limited to the user own representative stock without inventory.view_all)',
+            'inventory.view_all' => 'View stock of every warehouse and representative, and the stock dashboard',
+            'inventory.loading_sheets.confirm' => 'Confirm receipt of a loading sheet for the user own representative stock',
             'inventory.costs.view' => 'View product costs, stock valuation and movement costs (withheld from sales representatives)',
             'inventory.adjust' => 'Create stock adjustments',
             'inventory.adjust.post' => 'Approve and post stock adjustments',
-            'inventory.transfer' => 'Create and post stock transfers / vehicle loading',
+            'inventory.transfer' => 'Create and post stock transfers / representative loading',
             'inventory.count' => 'Perform stock counts',
             'inventory.reconcile' => 'Run inventory ledger reconciliation',
 
@@ -68,6 +66,11 @@ final class PermissionRegistry
             'purchasing.approve' => 'Approve purchase orders',
             'purchasing.post' => 'Post GRNs, purchase invoices and returns',
             'purchasing.payments.create' => 'Create and post supplier payments',
+
+            // Production
+            'production.view' => 'View production entries',
+            'production.create' => 'Create production entries',
+            'production.post' => 'Post production entries to stock and the ledger',
 
             // Sales
             'sales.invoices.view' => 'View sales invoices',
@@ -118,7 +121,7 @@ final class PermissionRegistry
 
             // Distribution - route management
             'distribution.routes.view' => 'View sales routes, visiting-day schedules and customer route assignments',
-            'distribution.routes.manage' => 'Create and update routes, plan representatives/vehicles by weekday and assign customers to routes',
+            'distribution.routes.manage' => 'Create and update routes, plan representatives by weekday and assign customers to routes',
 
             // Reports
             'reports.sales.view' => 'View sales reports',
@@ -163,7 +166,7 @@ final class PermissionRegistry
             ],
             'accountant' => [
                 'name' => 'Accountant',
-                'permissions' => [...$byPrefix('accounting.', 'tax.', 'expenses.', 'collections.', 'reports.', 'purchasing.'),
+                'permissions' => [...$byPrefix('accounting.', 'tax.', 'expenses.', 'collections.', 'reports.', 'purchasing.', 'production.'),
                     ...$masterDataViewAll, 'inventory.view', 'inventory.costs.view', 'sales.invoices.view', 'sales.invoices.view_all', 'audit.view', 'pricing.view', 'inventory.view_all'],
             ],
             'sales_manager' => [
@@ -183,8 +186,7 @@ final class PermissionRegistry
             'storekeeper' => [
                 'name' => 'Storekeeper',
                 'permissions' => ['master_data.lookups.view', 'master_data.products.view', 'master_data.warehouses.view',
-                    'master_data.vehicles.view', 'inventory.view', 'inventory.view_all', 'inventory.costs.view', 'inventory.adjust', 'inventory.transfer',
-                    'inventory.count', 'purchasing.view', 'reports.inventory.view'],
+                    'inventory.count', 'purchasing.view', 'reports.inventory.view', 'production.view', 'production.create'],
             ],
             'purchasing_officer' => [
                 'name' => 'Purchasing Officer',

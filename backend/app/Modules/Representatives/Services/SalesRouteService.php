@@ -12,7 +12,6 @@ use App\Modules\Representatives\Models\CustomerRouteAssignment;
 use App\Modules\Representatives\Models\SalesRepresentative;
 use App\Modules\Representatives\Models\SalesRoute;
 use App\Modules\Representatives\Models\SalesRouteSchedule;
-use App\Modules\Vehicles\Models\Vehicle;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
@@ -20,11 +19,10 @@ use Illuminate\Support\Facades\DB;
 /**
  * Single writer for sales routes, their visiting-day schedules and customer assignments.
  *
- * Schedule rules (checked under row locks on the representative, the vehicle and the route, so
+ * Schedule rules (checked under row locks on the representative and the route, so
  * two concurrent requests cannot both pass):
  * - a route is worked by at most one representative on a given weekday (ROUTE_DAY_CONFLICT);
- * - a representative works at most one route on a given weekday (REPRESENTATIVE_DAY_CONFLICT);
- * - a vehicle serves at most one representative on a given weekday (VEHICLE_DAY_CONFLICT).
+ * - a representative works at most one route on a given weekday (REPRESENTATIVE_DAY_CONFLICT).
  * The same representative may work different routes on different weekdays.
  *
  * Customer rules: a customer has at most one open route assignment. Moving a customer closes the
@@ -99,7 +97,7 @@ class SalesRouteService
     }
 
     /**
-     * @param  array{day_of_week: int, sales_representative_id: int, vehicle_id?: int|null, effective_from?: string|null, effective_to?: string|null, notes?: string|null}  $data
+     * @param  array{day_of_week: int, sales_representative_id: int, effective_from?: string|null, effective_to?: string|null, notes?: string|null}  $data
      */
     public function addSchedule(SalesRoute $route, array $data): SalesRouteSchedule
     {
@@ -114,14 +112,6 @@ class SalesRouteService
                 throw new BusinessRuleException('REPRESENTATIVE_NOT_ACTIVE', "Sales representative {$representative->code} is not active.", status: 409);
             }
 
-            $vehicle = null;
-            if (! empty($data['vehicle_id'])) {
-                $vehicle = Vehicle::query()->whereKey($data['vehicle_id'])->lockForUpdate()->firstOrFail();
-                if ($vehicle->status !== MasterDataStatus::Active->value) {
-                    throw new BusinessRuleException('VEHICLE_NOT_ACTIVE', "Vehicle {$vehicle->code} is not active.", status: 409);
-                }
-            }
-
             $day = (int) $data['day_of_week'];
             $from = $data['effective_from'] ?? $this->today();
             $to = $data['effective_to'] ?? null;
@@ -129,12 +119,11 @@ class SalesRouteService
                 throw new BusinessRuleException('INVALID_PERIOD', 'effective_to must be on or after effective_from.');
             }
 
-            $this->assertNoScheduleConflict($route, $day, $representative, $vehicle, $from, $to);
+            $this->assertNoScheduleConflict($route, $day, $representative, $from, $to);
 
             $schedule = $route->schedules()->create([
                 'day_of_week' => $day,
                 'sales_representative_id' => $representative->id,
-                'vehicle_id' => $vehicle?->id,
                 'effective_from' => $from,
                 'effective_to' => $to,
                 'notes' => $data['notes'] ?? null,
@@ -143,7 +132,6 @@ class SalesRouteService
             $this->auditLogger->record('sales_route_schedule_added', 'distribution', $route, newValues: [
                 'day_of_week' => SalesRouteSchedule::DAY_NAMES[$day],
                 'sales_representative' => $representative->code,
-                'vehicle' => $vehicle?->code,
                 'effective_from' => $from,
                 'effective_to' => $to,
             ]);
@@ -352,7 +340,7 @@ class SalesRouteService
             });
     }
 
-    private function assertNoScheduleConflict(SalesRoute $route, int $day, SalesRepresentative $representative, ?Vehicle $vehicle, string $from, ?string $to): void
+    private function assertNoScheduleConflict(SalesRoute $route, int $day, SalesRepresentative $representative, string $from, ?string $to): void
     {
         $base = fn () => SalesRouteSchedule::query()->with(['salesRoute', 'salesRepresentative'])
             ->where('day_of_week', $day)->overlapping($from, $to);
@@ -372,14 +360,6 @@ class SalesRouteService
                 ['schedule_id' => $representativeConflict->ulid], status: 409);
         }
 
-        if ($vehicle !== null) {
-            $vehicleConflict = $base()->where('vehicle_id', $vehicle->id)->where('sales_representative_id', '!=', $representative->id)->first();
-            if ($vehicleConflict !== null) {
-                throw new BusinessRuleException('VEHICLE_DAY_CONFLICT',
-                    "Vehicle {$vehicle->code} is already used by {$vehicleConflict->salesRepresentative->code} on route {$vehicleConflict->salesRoute->code} on {$dayName} in this period.",
-                    ['schedule_id' => $vehicleConflict->ulid], status: 409);
-            }
-        }
     }
 
     private function openAssignment(Customer $customer): ?CustomerRouteAssignment

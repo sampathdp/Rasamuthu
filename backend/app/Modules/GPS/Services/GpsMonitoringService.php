@@ -18,8 +18,8 @@ use Illuminate\Support\Facades\DB;
  * Points come only from gps_locations, i.e. what representatives' devices recorded and uploaded
  * through mobile sync (default interval about 60 s, uploaded in batches). Nothing is
  * interpolated or invented: gaps are reported as gaps. The mobile ingestion does not stamp
- * vehicle or session on points, so route and vehicle filters work through the visiting-day
- * schedules (who was planned on which route/vehicle that weekday).
+ * a session on points, so the route filter works through the visiting-day schedules
+ * (who was planned on which route that weekday).
  *
  * "Planned route" = the scheduled route and its ordered customer list. Customer coordinates are
  * out of scope, so the planned route is a list, never map pins.
@@ -31,7 +31,7 @@ class GpsMonitoringService
     /**
      * Latest reported location per active representative.
      *
-     * @param  array{branch_id?: int|null, sales_representative_id?: int|null, sales_route_id?: int|null, vehicle_id?: int|null, stale_minutes?: int|null}  $filters
+     * @param  array{branch_id?: int|null, sales_representative_id?: int|null, sales_route_id?: int|null, stale_minutes?: int|null}  $filters
      * @return list<array<string, mixed>>
      */
     public function latest(array $filters): array
@@ -40,7 +40,7 @@ class GpsMonitoringService
         $weekday = CarbonImmutable::parse($today)->dayOfWeekIso;
         $staleMinutes = $filters['stale_minutes'] ?? 15;
 
-        $schedules = SalesRouteSchedule::query()->with(['salesRoute', 'vehicle'])
+        $schedules = SalesRouteSchedule::query()->with(['salesRoute'])
             ->effectiveOn($today)->where('day_of_week', $weekday)->get()->keyBy('sales_representative_id');
 
         $representatives = SalesRepresentative::query()
@@ -48,7 +48,6 @@ class GpsMonitoringService
             ->when($filters['branch_id'] ?? null, fn ($q, int $id) => $q->where('branch_id', $id))
             ->when($filters['sales_representative_id'] ?? null, fn ($q, int $id) => $q->whereKey($id))
             ->when($filters['sales_route_id'] ?? null, fn ($q, int $id) => $q->whereIn('id', $schedules->where('sales_route_id', $id)->keys()))
-            ->when($filters['vehicle_id'] ?? null, fn ($q, int $id) => $q->whereIn('id', $schedules->where('vehicle_id', $id)->keys()))
             ->orderBy('code')->get();
 
         $latest = $this->latestPoints($representatives->pluck('id'));
@@ -62,7 +61,6 @@ class GpsMonitoringService
             return [
                 'sales_representative' => ['id' => $representative->ulid, 'code' => $representative->code, 'name' => $representative->name],
                 'todays_route' => $schedule?->salesRoute === null ? null : ['id' => $schedule->salesRoute->ulid, 'code' => $schedule->salesRoute->code, 'name' => $schedule->salesRoute->name],
-                'todays_vehicle' => $schedule?->vehicle === null ? null : ['id' => $schedule->vehicle->ulid, 'code' => $schedule->vehicle->code, 'registration_number' => $schedule->vehicle->registration_number],
                 'latest_point' => $point === null ? null : $this->presentPoint($point),
                 'last_received_at' => $point === null ? null : CarbonImmutable::parse($point->received_at, 'UTC')->toIso8601ZuluString(),
                 'minutes_since_last_point' => $recordedAt === null ? null : (int) floor($recordedAt->diffInMinutes($now, true)),
@@ -155,7 +153,7 @@ class GpsMonitoringService
     {
         $date = $start->toDateString();
 
-        return SalesRouteSchedule::query()->with(['salesRoute', 'vehicle'])
+        return SalesRouteSchedule::query()->with(['salesRoute'])
             ->where('sales_representative_id', $representative->id)
             ->where('day_of_week', $start->dayOfWeekIso)
             ->effectiveOn($date)
@@ -172,7 +170,6 @@ class GpsMonitoringService
 
                 return [
                     'sales_route' => ['id' => $schedule->salesRoute->ulid, 'code' => $schedule->salesRoute->code, 'name' => $schedule->salesRoute->name, 'area' => $schedule->salesRoute->area],
-                    'vehicle' => $schedule->vehicle === null ? null : ['id' => $schedule->vehicle->ulid, 'code' => $schedule->vehicle->code, 'registration_number' => $schedule->vehicle->registration_number],
                     'customers' => $customers,
                 ];
             })->values()->all();

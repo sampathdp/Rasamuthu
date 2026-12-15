@@ -12,7 +12,7 @@ import { Notice } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, api, errorMessage } from "@/lib/api/client";
 import { invalidate } from "@/lib/api/query";
-import { PATHS, byId, stockIndex, useBalances, useProducts, useVehicles, useWarehouses } from "@/lib/api/resources";
+import { PATHS, byId, stockIndex, useBalances, useProducts, useReps, useWarehouses } from "@/lib/api/resources";
 import type { LoadingSheet, LoadingSheetType, Product, Ref } from "@/lib/api/types";
 import { qty } from "@/lib/format";
 import { useSession } from "@/lib/session";
@@ -27,7 +27,7 @@ interface Line {
 
 interface Draft {
   type: LoadingSheetType;
-  vehicleId: string;
+  representativeId: string;
   warehouseId: string;
   date: string;
   reason: string;
@@ -41,9 +41,9 @@ let lineSeq = 0;
 const newLine = (): Line => ({ key: `l${++lineSeq}`, productId: "", unitId: "", qty: NaN });
 
 const TYPE_TEXT: Record<LoadingSheetType, { title: string; other: string; hint: string }> = {
-  load: { title: "Load vehicle", other: "Load from warehouse", hint: "Goods leave the main warehouse and become the vehicle's stock when the sheet is issued." },
-  return: { title: "Return to warehouse", other: "Return to warehouse", hint: "Unsold goods leave the vehicle and go back into the warehouse stock." },
-  damage: { title: "Damaged / expired goods", other: "Damaged stock warehouse", hint: "Goods leave the vehicle and are recorded in the damaged-stock warehouse." },
+  load: { title: "Load representative", other: "Load from warehouse", hint: "Goods leave the main warehouse and become the representative's stock when the sheet is issued." },
+  return: { title: "Return to warehouse", other: "Return to warehouse", hint: "Unsold goods leave the representative and go back into the warehouse stock." },
+  damage: { title: "Damaged / expired goods", other: "Damaged stock warehouse", hint: "Goods leave the representative and are recorded in the damaged-stock warehouse." },
 };
 
 function unitsFor(p: Product | undefined): Ref[] {
@@ -55,7 +55,7 @@ function unitsFor(p: Product | undefined): Ref[] {
 
 function validate(v: Draft): Errors {
   const e: Errors = {};
-  if (!v.vehicleId) e.vehicleId = "Select the vehicle.";
+  if (!v.representativeId) e.representativeId = "Select the representative.";
   if (!v.warehouseId) e.warehouseId = "Select the warehouse.";
   if (!v.date) e.date = "Enter the date.";
   if (v.type === "damage" && !v.reason.trim()) e.reason = "Say why the goods are damaged or expired.";
@@ -73,11 +73,11 @@ export function LoadingSheetEditor({ onExit, onSaved }: { onExit: () => void; on
   const today = useToday();
   const { can } = useSession();
   const productsQuery = useProducts();
-  const vehicles = useVehicles();
+  const reps = useReps();
   const warehouses = useWarehouses();
   const balances = useBalances(can("inventory.view_all"));
 
-  const [v, setV] = useState<Draft>({ type: "load", vehicleId: "", warehouseId: "", date: "", reason: "", notes: "", lines: [newLine()] });
+  const [v, setV] = useState<Draft>({ type: "load", representativeId: "", warehouseId: "", date: "", reason: "", notes: "", lines: [newLine()] });
   const [errors, setErrors] = useState<Errors>({});
   const [submitted, setSubmitted] = useState(false);
   const [confirmIssue, setConfirmIssue] = useState(false);
@@ -88,19 +88,18 @@ export function LoadingSheetEditor({ onExit, onSaved }: { onExit: () => void; on
   const products = useMemo(() => byId(productsQuery.data), [productsQuery.data]);
   const sellable = useMemo(() => (productsQuery.data ?? []).filter((p) => p.status === "active" && p.is_stock_tracked), [productsQuery.data]);
   const date = v.date || today || "";
-  const activeVehicles = useMemo(() => (vehicles.data ?? []).filter((x) => x.status === "active"), [vehicles.data]);
-  const vehicle = activeVehicles.find((x) => x.id === v.vehicleId);
-  const vehicleWarehouse = (warehouses.data ?? []).find((w) => w.vehicle?.id === v.vehicleId);
+  const activeReps = useMemo(() => (reps.data ?? []).filter((x) => x.status === "active"), [reps.data]);
+  const representative = activeReps.find((x) => x.id === v.representativeId);
+  const repWarehouse = (warehouses.data ?? []).find((w) => w.sales_representative?.id === v.representativeId);
   const others = useMemo(
     () =>
-      (warehouses.data ?? []).filter((w) => w.is_active && w.warehouse_type !== "vehicle" && (v.type === "damage" ? w.warehouse_type === "damaged" : w.warehouse_type !== "damaged")),
+      (warehouses.data ?? []).filter((w) => w.is_active && w.warehouse_type !== "representative" && (v.type === "damage" ? w.warehouse_type === "damaged" : w.warehouse_type !== "damaged")),
     [warehouses.data, v.type],
   );
-  const sourceId = v.type === "load" ? v.warehouseId : (vehicleWarehouse?.id ?? "");
+  const sourceId = v.type === "load" ? v.warehouseId : (repWarehouse?.id ?? "");
   const stock = useMemo(() => stockIndex(balances.data, sourceId), [balances.data, sourceId]);
   const used = new Set(v.lines.map((l) => l.productId).filter(Boolean));
   const filled = v.lines.filter((l) => l.productId).length;
-  const representative = vehicle?.current_assignment?.sales_representative;
   const text = TYPE_TEXT[v.type];
 
   const update = (next: Draft) => {
@@ -114,7 +113,7 @@ export function LoadingSheetEditor({ onExit, onSaved }: { onExit: () => void; on
   const save = async (issue: boolean) => {
     const body = {
       type: v.type,
-      vehicle_id: v.vehicleId,
+      sales_representative_id: v.representativeId,
       warehouse_id: v.warehouseId,
       transfer_date: date,
       reason: v.reason.trim() || null,
@@ -157,7 +156,7 @@ export function LoadingSheetEditor({ onExit, onSaved }: { onExit: () => void; on
       <PageHeader
         crumbs={[{ label: "Inventory" }, { label: "Loading Sheets", href: "/inventory/loading-sheets" }, { label: "New sheet" }]}
         title="New loading sheet"
-        description="Move stock between a warehouse and a sales vehicle. Issuing the sheet moves the stock immediately."
+        description="Move stock between a warehouse and a sales representative. Issuing the sheet moves the stock immediately."
         actions={
           <Button icon={ArrowLeft} variant="ghost" onClick={exit}>
             Back
@@ -183,20 +182,19 @@ export function LoadingSheetEditor({ onExit, onSaved }: { onExit: () => void; on
                     value={v.type}
                     onChange={(e) => update({ ...v, type: e.target.value as LoadingSheetType, warehouseId: "", lines: v.lines.map((l) => ({ ...l })) })}
                   >
-                    <option value="load">Load vehicle (warehouse → vehicle)</option>
-                    <option value="return">Return stock (vehicle → warehouse)</option>
-                    <option value="damage">Damaged / expired (vehicle → damaged stock)</option>
+                    <option value="load">Load representative (warehouse → representative)</option>
+                    <option value="return">Return stock (representative → warehouse)</option>
+                    <option value="damage">Damaged / expired (representative → damaged stock)</option>
                   </Select>
                 )}
               </Field>
-              <Field label="Vehicle" required error={errors.vehicleId}>
+              <Field label="Representative" required error={errors.representativeId}>
                 {(p) => (
-                  <Select {...p} value={v.vehicleId} invalid={!!errors.vehicleId} onChange={(e) => set("vehicleId", e.target.value)}>
-                    <option value="">Select vehicle…</option>
-                    {activeVehicles.map((x) => (
+                  <Select {...p} value={v.representativeId} invalid={!!errors.representativeId} onChange={(e) => set("representativeId", e.target.value)}>
+                    <option value="">Select representative…</option>
+                    {activeReps.map((x) => (
                       <option key={x.id} value={x.id}>
-                        {x.registration_number}
-                        {x.current_assignment?.sales_representative?.name ? ` · ${x.current_assignment.sales_representative.name}` : " · no representative"}
+                        {x.name} ({x.code})
                       </option>
                     ))}
                   </Select>
@@ -221,11 +219,6 @@ export function LoadingSheetEditor({ onExit, onSaved }: { onExit: () => void; on
                 <Field label="Reason" required error={errors.reason} className="sm:col-span-2">
                   {(p) => <Input {...p} value={v.reason} maxLength={200} onChange={(e) => set("reason", e.target.value)} placeholder="e.g. Broken bottles, expired batch" />}
                 </Field>
-              )}
-              {v.type === "load" && vehicle && (
-                <p className="text-[12px] text-fg-muted sm:col-span-2">
-                  {representative ? `Representative: ${representative.name}` : "This vehicle has no sales representative assigned. Assign one before loading it."}
-                </p>
               )}
             </CardBody>
           </Card>
@@ -334,8 +327,8 @@ export function LoadingSheetEditor({ onExit, onSaved }: { onExit: () => void; on
                   <dd className="font-medium">{text.title}</dd>
                 </div>
                 <div className="flex justify-between gap-3">
-                  <dt className="text-fg-muted">Vehicle</dt>
-                  <dd className="font-medium">{vehicle?.registration_number ?? "—"}</dd>
+                  <dt className="text-fg-muted">Representative</dt>
+                  <dd className="font-medium">{representative?.name ?? "—"}</dd>
                 </div>
                 <div className="flex justify-between gap-3">
                   <dt className="text-fg-muted">Products</dt>
@@ -368,7 +361,7 @@ export function LoadingSheetEditor({ onExit, onSaved }: { onExit: () => void; on
         message={
           <>
             <p>
-              {filled} product line{filled === 1 ? "" : "s"} will move {v.type === "load" ? "to" : "from"} <strong className="text-fg">{vehicle?.registration_number ?? "the vehicle"}</strong> now.
+              {filled} product line{filled === 1 ? "" : "s"} will move {v.type === "load" ? "to" : "from"} <strong className="text-fg">{representative?.name ?? "the representative"}</strong> now.
             </p>
             <p className="mt-2">An issued sheet cannot be edited or cancelled.</p>
           </>
@@ -394,7 +387,7 @@ export function LoadingSheetEditor({ onExit, onSaved }: { onExit: () => void; on
 function mapServerErrors(fields: Record<string, string>, v: Draft): Errors {
   const filledIdx = v.lines.map((l, i) => (l.productId ? i : -1)).filter((i) => i >= 0);
   const out: Errors = {};
-  const top: Record<string, string> = { vehicle_id: "vehicleId", warehouse_id: "warehouseId", transfer_date: "date", reason: "reason", items: "lines" };
+  const top: Record<string, string> = { sales_representative_id: "representativeId", warehouse_id: "warehouseId", transfer_date: "date", reason: "reason", items: "lines" };
   for (const [field, message] of Object.entries(fields)) {
     if (top[field]) out[top[field]] = message;
     const m = /^items\.(\d+)\.(\w+)$/.exec(field);

@@ -18,10 +18,10 @@ use App\Modules\Inventory\Services\InventoryLedgerService;
 use App\Modules\MobileSync\Models\MobileDevice;
 use App\Modules\MobileSync\Services\SyncBatchProcessor;
 use App\Modules\Pricing\Services\ProductPriceService;
+use App\Modules\Representatives\Models\SalesRepresentative;
+use App\Modules\Representatives\Services\SalesRepresentativeService;
 use App\Modules\Sales\Models\SalesInvoice;
 use App\Modules\Sales\Services\SalesInvoiceService;
-use App\Modules\Vehicles\Models\Vehicle;
-use App\Modules\Vehicles\Services\VehicleService;
 use Illuminate\Contracts\Console\Kernel;
 use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
@@ -114,10 +114,9 @@ switch ($scenario) {
         }
         break;
 
-    case 'assign-vehicle':
-        $attempt(fn () => app(VehicleService::class)->assign(
-            Vehicle::query()->findOrFail($args['vehicle_id']),
-            ['sales_representative_id' => $args['sales_representative_id'], 'assigned_from' => now()->addSeconds($args['worker'] + 1)->toDateTimeString()],
+    case 'ensure-representative-warehouse':
+        $attempt(fn () => app(SalesRepresentativeService::class)->ensureWarehouse(
+            SalesRepresentative::query()->findOrFail($args['sales_representative_id']),
         )->id);
         break;
 

@@ -8,7 +8,6 @@ use App\Modules\AccessControl\Services\PermissionResolver;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Services\InventoryLedgerService;
 use App\Modules\Products\Models\Product;
-use App\Modules\Vehicles\Models\Vehicle;
 use App\Modules\Warehouses\Enums\WarehouseType;
 use App\Modules\Warehouses\Models\Warehouse;
 use Illuminate\Support\Facades\DB;
@@ -28,7 +27,7 @@ class MobileSyncTest extends TestCase
 
     private Product $productA;
 
-    private Warehouse $vehicleStore;
+    private Warehouse $repStore;
 
     private int $representativeId;
 
@@ -47,11 +46,8 @@ class MobileSyncTest extends TestCase
         ]);
 
         $this->productA = $this->product('120.0000');
-        $this->vehicleStore = $this->warehouse(['warehouse_type' => WarehouseType::Vehicle]);
-        $vehicle = Vehicle::factory()->create(['branch_id' => $this->branch->id]);
-        $this->vehicleStore->forceFill(['vehicle_id' => $vehicle->id])->save();
-        DB::table('vehicle_assignments')->insert(['vehicle_id' => $vehicle->id, 'sales_representative_id' => $representativeId, 'assigned_from' => now()->subDay(), 'created_at' => now(), 'updated_at' => now()]);
-        $this->receiveStock($this->productA, $this->vehicleStore, '50', '70');
+        $this->repStore = $this->warehouse(['warehouse_type' => WarehouseType::Representative, 'sales_representative_id' => $representativeId]);
+        $this->receiveStock($this->productA, $this->repStore, '50', '70');
 
         Sanctum::actingAs($this->rep);
         $this->postJson('/api/v1/mobile/devices', ['device_identifier' => $this->deviceIdentifier, 'platform' => 'android'])
@@ -77,7 +73,7 @@ class MobileSyncTest extends TestCase
             'client_created_at' => '2026-12-05T08:15:00+05:30',
             'payload' => [
                 'customer_id' => $this->customer(['default_sales_representative_id' => $this->representativeId])->ulid,
-                'warehouse_id' => $this->vehicleStore->ulid,
+                'warehouse_id' => $this->repStore->ulid,
                 'sale_type' => 'cash',
                 'invoice_date' => '2026-12-05',
                 'items' => [['product_id' => $this->productA->ulid, 'unit_code' => 'PKT', 'quantity' => $quantity] + $extra],
@@ -102,7 +98,7 @@ class MobileSyncTest extends TestCase
         $this->assertSame('posted', $invoice->status);
         $this->assertSame('mobile', $invoice->origin);
         $this->assertSame('240.00', $invoice->grand_total, 'Server must ignore client prices.');
-        $this->assertSame('48.0000', app(InventoryLedgerService::class)->availableQuantity($this->productA->id, $this->vehicleStore->id));
+        $this->assertSame('48.0000', app(InventoryLedgerService::class)->availableQuantity($this->productA->id, $this->repStore->id));
     }
 
     public function test_retrying_the_same_transaction_returns_duplicate_and_posts_nothing_new(): void
@@ -116,7 +112,7 @@ class MobileSyncTest extends TestCase
 
         $this->assertSame(1, DB::table('sales_invoices')->count());
         $this->assertSame(1, DB::table('journal_entries')->where('source_type', 'sales_invoice')->count());
-        $this->assertSame('48.0000', app(InventoryLedgerService::class)->availableQuantity($this->productA->id, $this->vehicleStore->id));
+        $this->assertSame('48.0000', app(InventoryLedgerService::class)->availableQuantity($this->productA->id, $this->repStore->id));
     }
 
     public function test_reusing_a_client_id_for_different_data_is_rejected(): void
@@ -291,7 +287,7 @@ class MobileSyncTest extends TestCase
             ->assertJsonPath('data.results.0.error_code', 'FREE_ISSUE_NOT_ALLOWED');
 
         $this->assertSame(0, DB::table('sales_invoices')->count());
-        $this->assertSame('50.0000', app(InventoryLedgerService::class)->availableQuantity($this->productA->id, $this->vehicleStore->id));
+        $this->assertSame('50.0000', app(InventoryLedgerService::class)->availableQuantity($this->productA->id, $this->repStore->id));
     }
 
     public function test_each_transaction_type_needs_its_own_permission(): void

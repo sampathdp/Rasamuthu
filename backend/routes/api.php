@@ -25,6 +25,7 @@ use App\Modules\Pricing\Http\Controllers\DiscountLimitController;
 use App\Modules\Pricing\Http\Controllers\PriceListController;
 use App\Modules\Pricing\Http\Controllers\PriceLookupController;
 use App\Modules\Pricing\Http\Controllers\ProductPriceController;
+use App\Modules\Production\Http\Controllers\ProductionEntryController;
 use App\Modules\Products\Http\Controllers\ProductCategoryController;
 use App\Modules\Products\Http\Controllers\ProductController;
 use App\Modules\Products\Http\Controllers\UnitOfMeasureController;
@@ -39,7 +40,6 @@ use App\Modules\Tax\Http\Controllers\TaxCategoryController;
 use App\Modules\Tax\Http\Controllers\TaxConfigurationController;
 use App\Modules\Tax\Http\Controllers\TaxRateController;
 use App\Modules\Tax\Http\Controllers\TaxTypeController;
-use App\Modules\Vehicles\Http\Controllers\VehicleController;
 use App\Modules\Warehouses\Http\Controllers\WarehouseController;
 use Illuminate\Support\Facades\Route;
 
@@ -188,18 +188,6 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                     Route::post('warehouses/{warehouse}/deactivate', [WarehouseController::class, 'deactivate'])->name('warehouses.deactivate');
                 });
 
-                Route::get('vehicles', [VehicleController::class, 'index'])->middleware('can:master_data.vehicles.view')->name('vehicles.index');
-                Route::get('vehicles/{vehicle}', [VehicleController::class, 'show'])->middleware('can:master_data.vehicles.view')->name('vehicles.show');
-                Route::get('vehicles/{vehicle}/assignments', [VehicleController::class, 'assignments'])->middleware('can:master_data.vehicles.view')->name('vehicles.assignments');
-                Route::middleware('can:master_data.vehicles.manage')->group(function (): void {
-                    Route::post('vehicles', [VehicleController::class, 'store'])->middleware('idempotent')->name('vehicles.store');
-                    Route::patch('vehicles/{vehicle}', [VehicleController::class, 'update'])->name('vehicles.update');
-                    Route::post('vehicles/{vehicle}/activate', [VehicleController::class, 'activate'])->name('vehicles.activate');
-                    Route::post('vehicles/{vehicle}/deactivate', [VehicleController::class, 'deactivate'])->name('vehicles.deactivate');
-                    Route::post('vehicles/{vehicle}/assign', [VehicleController::class, 'assign'])->middleware('idempotent')->name('vehicles.assign');
-                    Route::post('vehicles/{vehicle}/unassign', [VehicleController::class, 'unassign'])->name('vehicles.unassign');
-                });
-
                 Route::get('sales-representatives', [SalesRepresentativeController::class, 'index'])->middleware('can:master_data.representatives.view')->name('representatives.index');
                 Route::get('sales-representatives/{salesRepresentative}', [SalesRepresentativeController::class, 'show'])->middleware('can:master_data.representatives.view')->name('representatives.show');
                 Route::middleware('can:master_data.representatives.manage')->group(function (): void {
@@ -308,6 +296,16 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                 Route::post('grns/{goodsReceivedNote}/post', [GoodsReceivedNoteController::class, 'post'])->middleware(['can:purchasing.post', 'idempotent'])->name('grns.post');
                 Route::post('grns/{goodsReceivedNote}/cancel', [GoodsReceivedNoteController::class, 'cancel'])->middleware('can:purchasing.create')->name('grns.cancel');
             });
+            // Production: entries record finished goods made. References in request bodies are public ULIDs.
+            Route::prefix('production')->name('production.')->group(function (): void {
+                Route::get('entries', [ProductionEntryController::class, 'index'])->middleware('can:production.view')->name('entries.index');
+                Route::post('entries', [ProductionEntryController::class, 'store'])->middleware(['can:production.create', 'idempotent'])->name('entries.store');
+                Route::get('entries/{productionEntry}', [ProductionEntryController::class, 'show'])->middleware('can:production.view')->name('entries.show');
+                Route::put('entries/{productionEntry}', [ProductionEntryController::class, 'update'])->middleware('can:production.create')->name('entries.update');
+                Route::post('entries/{productionEntry}/post', [ProductionEntryController::class, 'post'])->middleware(['can:production.post', 'idempotent'])->name('entries.post');
+                Route::post('entries/{productionEntry}/cancel', [ProductionEntryController::class, 'cancel'])->middleware('can:production.create')->name('entries.cancel');
+            });
+
             // Sales & collections
             Route::get('sales/invoices', [SalesInvoiceController::class, 'index'])->middleware('can:sales.invoices.view')->name('sales.invoices.index');
             Route::post('sales/invoices', [SalesInvoiceController::class, 'store'])->middleware(['can:sales.invoices.create', 'idempotent'])->name('sales.invoices.store');

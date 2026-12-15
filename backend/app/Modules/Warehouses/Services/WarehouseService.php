@@ -5,7 +5,7 @@ namespace App\Modules\Warehouses\Services;
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Services\DocumentNumberService;
-use App\Modules\Vehicles\Models\Vehicle;
+use App\Modules\Representatives\Models\SalesRepresentative;
 use App\Modules\Warehouses\Enums\WarehouseType;
 use App\Modules\Warehouses\Models\Warehouse;
 use Illuminate\Support\Facades\DB;
@@ -14,7 +14,7 @@ use Illuminate\Support\Facades\DB;
  * Single writer for warehouse master data. Stock itself is only ever changed by
  * InventoryLedgerService; this service never touches the ledger or its projections.
  *
- * Once stock has moved through a warehouse, its branch, type, vehicle and inventory account
+ * Once stock has moved through a warehouse, its branch, type, representative and inventory account
  * are locked: the history (and the GL inventory balance) belongs to those values.
  * A warehouse that still holds stock cannot be deactivated, because the ledger refuses
  * movements in inactive warehouses and the stock would be stranded.
@@ -22,7 +22,7 @@ use Illuminate\Support\Facades\DB;
 class WarehouseService
 {
     /** Fields locked once the warehouse has stock movements. */
-    private const LEDGER_LOCKED_FIELDS = ['branch_id', 'warehouse_type', 'vehicle_id', 'inventory_account_id'];
+    private const LEDGER_LOCKED_FIELDS = ['branch_id', 'warehouse_type', 'sales_representative_id', 'inventory_account_id'];
 
     public function __construct(
         private readonly AuditLogger $auditLogger,
@@ -37,7 +37,7 @@ class WarehouseService
         return DB::transaction(function () use ($data): Warehouse {
             $data = $this->numbers->withMasterCode($data, 'warehouse', 'warehouses');
             $warehouse = new Warehouse($data + ['is_active' => true]);
-            $this->assertVehicleRules($warehouse);
+            $this->assertRepresentativeRules($warehouse);
             $warehouse->save();
             $warehouse->refresh();
 
@@ -58,9 +58,9 @@ class WarehouseService
 
             $locked = array_values(array_filter(self::LEDGER_LOCKED_FIELDS, fn (string $field): bool => $warehouse->isDirty($field)));
             if ($locked !== [] && DB::table('stock_movements')->where('warehouse_id', $warehouse->id)->exists()) {
-                throw new BusinessRuleException('WAREHOUSE_HAS_STOCK_HISTORY', "Warehouse {$warehouse->code} has stock movements; its branch, type, vehicle and inventory account can no longer change.", ['fields' => $locked], 409);
+                throw new BusinessRuleException('WAREHOUSE_HAS_STOCK_HISTORY', "Warehouse {$warehouse->code} has stock movements; its branch, type, representative and inventory account can no longer change.", ['fields' => $locked], 409);
             }
-            $this->assertVehicleRules($warehouse);
+            $this->assertRepresentativeRules($warehouse);
 
             if ($warehouse->isDirty()) {
                 $event = $warehouse->isDirty('allow_negative_stock') ? 'warehouse_negative_stock_policy_changed' : 'warehouse_updated';
@@ -93,33 +93,33 @@ class WarehouseService
     }
 
     /**
-     * ADR-0011: a vehicle warehouse belongs to exactly one vehicle of the same branch; other
-     * warehouse types have no vehicle.
+     * A representative warehouse belongs to exactly one representative of the same branch; other
+     * warehouse types have no representative.
      */
-    private function assertVehicleRules(Warehouse $warehouse): void
+    private function assertRepresentativeRules(Warehouse $warehouse): void
     {
-        if ($warehouse->warehouse_type !== WarehouseType::Vehicle) {
-            if ($warehouse->vehicle_id !== null) {
-                throw new BusinessRuleException('WAREHOUSE_VEHICLE_NOT_ALLOWED', 'Only warehouses of type "vehicle" can be linked to a vehicle.');
+        if ($warehouse->warehouse_type !== WarehouseType::Representative) {
+            if ($warehouse->sales_representative_id !== null) {
+                throw new BusinessRuleException('WAREHOUSE_REPRESENTATIVE_NOT_ALLOWED', 'Only warehouses of type "representative" can be linked to a sales representative.');
             }
 
             return;
         }
 
-        if ($warehouse->vehicle_id === null) {
-            throw new BusinessRuleException('WAREHOUSE_VEHICLE_REQUIRED', 'A warehouse of type "vehicle" must be linked to a vehicle.');
+        if ($warehouse->sales_representative_id === null) {
+            throw new BusinessRuleException('WAREHOUSE_REPRESENTATIVE_REQUIRED', 'A warehouse of type "representative" must be linked to a sales representative.');
         }
 
-        $vehicle = Vehicle::query()->findOrFail($warehouse->vehicle_id);
-        if ((int) $vehicle->branch_id !== (int) $warehouse->branch_id) {
-            throw new BusinessRuleException('WAREHOUSE_VEHICLE_BRANCH_MISMATCH', "Vehicle {$vehicle->code} belongs to another branch.");
+        $representative = SalesRepresentative::query()->findOrFail($warehouse->sales_representative_id);
+        if ((int) $representative->branch_id !== (int) $warehouse->branch_id) {
+            throw new BusinessRuleException('WAREHOUSE_REPRESENTATIVE_BRANCH_MISMATCH', "Representative {$representative->code} belongs to another branch.");
         }
 
-        $taken = Warehouse::query()->where('vehicle_id', $vehicle->id)
+        $taken = Warehouse::query()->where('sales_representative_id', $representative->id)
             ->when($warehouse->exists, fn ($query) => $query->whereKeyNot($warehouse->id))
             ->value('code');
         if ($taken !== null) {
-            throw new BusinessRuleException('VEHICLE_ALREADY_HAS_WAREHOUSE', "Vehicle {$vehicle->code} already has warehouse {$taken}.");
+            throw new BusinessRuleException('REPRESENTATIVE_ALREADY_HAS_WAREHOUSE', "Representative {$representative->code} already has warehouse {$taken}.");
         }
     }
 }

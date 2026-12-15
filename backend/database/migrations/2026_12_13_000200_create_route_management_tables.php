@@ -7,7 +7,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
- * Route management: visiting-day schedules (route + day + representative + vehicle) and the
+ * Route management: visiting-day schedules (route + day + representative) and the
  * customer-to-route assignment history with visit sequence.
  *
  * customers.sales_route_id stays the "current route" pointer for backward compatibility; the
@@ -33,7 +33,6 @@ return new class extends Migration
             $table->foreignId('sales_route_id')->constrained()->restrictOnDelete();
             $table->unsignedTinyInteger('day_of_week');
             $table->foreignId('sales_representative_id')->constrained()->restrictOnDelete();
-            $table->foreignId('vehicle_id')->nullable()->constrained()->restrictOnDelete();
             $table->date('effective_from');
             $table->date('effective_to')->nullable();
             $table->string('notes', 500)->nullable();
@@ -44,7 +43,6 @@ return new class extends Migration
 
             $table->index(['sales_route_id', 'day_of_week'], 'idx_route_schedules_route_day');
             $table->index(['sales_representative_id', 'day_of_week'], 'idx_route_schedules_rep_day');
-            $table->index(['vehicle_id', 'day_of_week'], 'idx_route_schedules_vehicle_day');
         });
         DatabaseGuards::addCheck('sales_route_schedules', 'chk_sales_route_schedules_values',
             'day_of_week BETWEEN 1 AND 7 AND (effective_to IS NULL OR effective_to >= effective_from)');

@@ -13,7 +13,7 @@ class StoreLoadingSheetRequest extends FormRequest
     protected function prepareForValidation(): void
     {
         PublicIdInput::toInternalIds($this, [
-            'vehicle_id' => 'vehicles',
+            'sales_representative_id' => 'sales_representatives',
             'warehouse_id' => 'warehouses',
             'items.*.product_id' => 'products',
             'items.*.unit_id' => 'units_of_measure',
@@ -26,10 +26,10 @@ class StoreLoadingSheetRequest extends FormRequest
     public function rules(): array
     {
         return [
-            /** load = main warehouse to vehicle, return = vehicle to warehouse, damage = vehicle to damaged warehouse. */
+            /** load = main warehouse to representative, return = representative to warehouse, damage = representative to damaged warehouse. */
             'type' => ['required', 'in:load,return,damage'],
-            'vehicle_id' => ['required', 'integer', 'exists:vehicles,id'],
-            /** The warehouse on the other side of the vehicle: the source of a load, the destination of a return or damage. */
+            'sales_representative_id' => ['required', 'integer', 'exists:sales_representatives,id'],
+            /** The warehouse on the other side of the representative: the source of a load, the destination of a return or damage. */
             'warehouse_id' => ['required', 'integer', 'exists:warehouses,id'],
             'transfer_date' => ['required', 'date_format:Y-m-d'],
             'notes' => ['nullable', 'string', 'max:1000'],

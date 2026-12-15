@@ -1,6 +1,6 @@
 import '../../../core/utils/json.dart';
 
-/// One line of `GET inventory/movements` for the representative's own vehicle.
+/// One line of `GET inventory/movements` for the representative's own stock.
 class StockMovementRow {
   const StockMovementRow({
     required this.id,
@@ -57,7 +57,7 @@ class LoadingSheetItem {
   }
 }
 
-/// A load, return or damaged-goods sheet of the representative's vehicle.
+/// A load, return or damaged-goods sheet of the representative's stock.
 class LoadingSheet {
   const LoadingSheet({
     required this.id,
@@ -66,7 +66,6 @@ class LoadingSheet {
     required this.date,
     required this.status,
     this.confirmation,
-    this.vehicle,
     this.representative,
     this.issuedBy,
     this.receivedBy,
@@ -83,7 +82,6 @@ class LoadingSheet {
   final String date;
   final String status;
   final String? confirmation;
-  final String? vehicle;
   final String? representative;
   final String? issuedBy;
   final String? receivedBy;
@@ -109,7 +107,6 @@ class LoadingSheet {
     date: asString(j['transfer_date']) ?? '',
     status: asString(j['status']) ?? '',
     confirmation: asString(j['confirmation_status']),
-    vehicle: asString(asMap(j['vehicle'])?['registration_number']),
     representative: asString(asMap(j['sales_representative'])?['name']),
     issuedBy: asString(asMap(j['issued_by'])?['name']),
     receivedBy: asString(asMap(j['received_by'])?['name']),

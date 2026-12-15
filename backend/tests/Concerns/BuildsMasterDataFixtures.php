@@ -5,8 +5,7 @@ namespace Tests\Concerns;
 use App\Modules\Identity\Models\User;
 use App\Modules\Products\Models\ProductCategory;
 use App\Modules\Representatives\Models\SalesRepresentative;
-use App\Modules\Vehicles\Models\Vehicle;
-use App\Modules\Vehicles\Services\VehicleService;
+use App\Modules\Representatives\Services\SalesRepresentativeService;
 use App\Modules\Warehouses\Models\Warehouse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -44,20 +43,13 @@ trait BuildsMasterDataFixtures
     }
 
     /**
-     * Gives the user's representative a vehicle (with its own stock warehouse) and returns that warehouse.
+     * The stock warehouse of the user's representative (created on first use).
      */
-    protected function assignVehicleTo(User $user): Warehouse
+    protected function ownWarehouseOf(User $user): Warehouse
     {
-        $vehicle = $this->vehicle();
-        $warehouse = app(VehicleService::class)->ensureWarehouse($vehicle);
-        app(VehicleService::class)->assign($vehicle, ['sales_representative_id' => (int) DB::table('sales_representatives')->where('user_id', $user->id)->value('id')]);
+        $representative = SalesRepresentative::query()->where('user_id', $user->id)->firstOrFail();
 
-        return $warehouse;
-    }
-
-    protected function vehicle(array $attributes = []): Vehicle
-    {
-        return Vehicle::factory()->create($attributes + ['branch_id' => $this->branch->id]);
+        return app(SalesRepresentativeService::class)->ensureWarehouse($representative);
     }
 
     protected function salesRouteId(string $code = 'R01'): int

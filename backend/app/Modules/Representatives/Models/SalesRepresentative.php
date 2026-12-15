@@ -6,11 +6,13 @@ use App\Modules\Core\Models\Branch;
 use App\Modules\Core\Models\Concerns\HasPublicUlid;
 use App\Modules\Core\Models\Concerns\HasUserStamps;
 use App\Modules\Identity\Models\User;
+use App\Modules\Warehouses\Models\Warehouse;
 use Database\Factories\SalesRepresentativeFactory;
 use Illuminate\Database\Eloquent\Attributes\UseFactory;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 
@@ -43,5 +45,11 @@ class SalesRepresentative extends Model
     public function branch(): BelongsTo
     {
         return $this->belongsTo(Branch::class);
+    }
+
+    /** The representative's own stock account (warehouse of type "representative"). @return HasOne<Warehouse, $this> */
+    public function warehouse(): HasOne
+    {
+        return $this->hasOne(Warehouse::class);
     }
 }

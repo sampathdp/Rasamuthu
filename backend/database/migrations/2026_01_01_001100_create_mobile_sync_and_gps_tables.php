@@ -56,7 +56,6 @@ return new class extends Migration
             $table->id();
             $table->publicId();
             $table->foreignId('sales_representative_id')->constrained()->restrictOnDelete();
-            $table->foreignId('vehicle_id')->nullable()->constrained()->restrictOnDelete();
             $table->foreignId('sales_route_id')->nullable()->constrained()->restrictOnDelete();
             $table->foreignId('warehouse_id')->nullable()->constrained()->restrictOnDelete();
             $table->date('session_date');
@@ -131,7 +130,6 @@ return new class extends Migration
             $table->id();
             $table->foreignId('mobile_device_id')->constrained()->restrictOnDelete();
             $table->foreignId('sales_representative_id')->nullable()->constrained()->restrictOnDelete();
-            $table->foreignId('vehicle_id')->nullable()->constrained()->restrictOnDelete();
             $table->foreignId('daily_sales_session_id')->nullable()->constrained()->restrictOnDelete();
             $table->foreignId('sync_batch_id')->nullable()->constrained()->restrictOnDelete();
             $table->char('client_point_id', 26);
@@ -146,7 +144,6 @@ return new class extends Migration
 
             $table->unique(['mobile_device_id', 'client_point_id']);
             $table->index(['sales_representative_id', 'recorded_at']);
-            $table->index(['vehicle_id', 'recorded_at']);
             $table->index('recorded_at');
         });
         DatabaseGuards::addCheck('gps_locations', 'chk_gps_locations_coordinates', 'latitude BETWEEN -90 AND 90 AND longitude BETWEEN -180 AND 180');

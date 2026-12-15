@@ -4,14 +4,13 @@ namespace App\Modules\Representatives\Models;
 
 use App\Modules\Core\Models\Concerns\HasPublicUlid;
 use App\Modules\Core\Models\Concerns\HasUserStamps;
-use App\Modules\Vehicles\Models\Vehicle;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
 
 /**
- * "Representative X (with vehicle Y) works route R every <weekday>" for an effective period.
+ * "Representative X works route R every <weekday>" for an effective period.
  * day_of_week is ISO-8601: 1 = Monday ... 7 = Sunday. An ended schedule keeps its row.
  *
  * @property int $id
@@ -19,7 +18,6 @@ use Illuminate\Support\Carbon;
  * @property int $sales_route_id
  * @property int $day_of_week
  * @property int $sales_representative_id
- * @property int|null $vehicle_id
  * @property Carbon $effective_from
  * @property Carbon|null $effective_to
  * @property string|null $notes
@@ -72,11 +70,5 @@ class SalesRouteSchedule extends Model
     public function salesRepresentative(): BelongsTo
     {
         return $this->belongsTo(SalesRepresentative::class);
-    }
-
-    /** @return BelongsTo<Vehicle, $this> */
-    public function vehicle(): BelongsTo
-    {
-        return $this->belongsTo(Vehicle::class);
     }
 }

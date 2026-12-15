@@ -26,7 +26,6 @@ return new class extends Migration
         'master_data.customers.view_all' => 'View customers of all sales representatives',
         'master_data.suppliers.view' => 'View suppliers',
         'master_data.warehouses.view' => 'View warehouses',
-        'master_data.vehicles.view' => 'View vehicles and vehicle assignments',
         'master_data.representatives.view' => 'View sales representatives',
     ];
 
@@ -42,7 +41,6 @@ return new class extends Migration
         'master_data.suppliers.create' => 'Create suppliers',
         'master_data.suppliers.update' => 'Update and activate/deactivate suppliers',
         'master_data.warehouses.manage' => 'Create, update and activate/deactivate warehouses',
-        'master_data.vehicles.manage' => 'Create and update vehicles and assign them',
         'master_data.representatives.manage' => 'Create and update sales representatives, link users, assign branches',
     ];
 
@@ -76,7 +74,7 @@ return new class extends Migration
     {
         $now = now();
         DB::table('permissions')->insertOrIgnore([
-            ['code' => 'master_data.view', 'module' => 'master_data', 'action' => 'view', 'description' => 'View master data (products, customers, suppliers, warehouses, vehicles)', 'created_at' => $now, 'updated_at' => $now],
+            ['code' => 'master_data.view', 'module' => 'master_data', 'action' => 'view', 'description' => 'View master data (products, customers, suppliers, warehouses)', 'created_at' => $now, 'updated_at' => $now],
             ['code' => 'master_data.manage', 'module' => 'master_data', 'action' => 'manage', 'description' => 'Create and update master data', 'created_at' => $now, 'updated_at' => $now],
         ]);
         $ids = DB::table('permissions')->pluck('id', 'code');

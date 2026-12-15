@@ -7,7 +7,6 @@ use App\Modules\Core\Models\Concerns\HasUserStamps;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Enums\StockDocumentStatus;
 use App\Modules\Representatives\Models\SalesRepresentative;
-use App\Modules\Vehicles\Models\Vehicle;
 use App\Modules\Warehouses\Models\Warehouse;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -15,8 +14,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
 
 /**
- * Stock transfer between warehouses. transfer_type "vehicle_load"/"vehicle_unload" records
- * vehicle stock allocations (vehicles are warehouses of type "vehicle").
+ * Stock transfer between warehouses. transfer_type "representative_load"/"representative_unload" records
+ * representative stock allocations (a representative owns a warehouse of type "representative").
  *
  * @property Carbon $transfer_date
  * @property StockDocumentStatus $status
@@ -56,12 +55,6 @@ class StockTransfer extends Model
     public function sourceWarehouse(): BelongsTo
     {
         return $this->belongsTo(Warehouse::class, 'source_warehouse_id');
-    }
-
-    /** @return BelongsTo<Vehicle, $this> */
-    public function vehicle(): BelongsTo
-    {
-        return $this->belongsTo(Vehicle::class);
     }
 
     /** @return BelongsTo<SalesRepresentative, $this> */

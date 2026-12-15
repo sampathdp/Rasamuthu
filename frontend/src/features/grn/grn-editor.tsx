@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { ProductPicker } from "@/components/erp/product-picker";
 import { SupplierPicker } from "@/components/erp/supplier-picker";
 import { TotalsTable } from "@/components/erp/document";
+import { RECEIVABLE_PRODUCT_TYPES } from "@/features/products/product-form";
 import { Button, IconButton } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { DateInput, Field, Input, NumberInput, Select, Textarea } from "@/components/ui/form";
@@ -39,6 +40,9 @@ interface Draft {
 
 type Errors = Record<string, string>;
 
+/** Warehouse types that may receive purchased materials (mirrors WarehouseType::receivesPurchases on the server). */
+const PURCHASE_WAREHOUSE_TYPES = ["general", "raw_material"];
+
 let lineSeq = 0;
 const newLine = (): Line => ({ key: `l${++lineSeq}`, productId: "", unitId: "", qty: NaN, unitCost: NaN });
 
@@ -54,10 +58,10 @@ function unitsFor(p: Product | undefined): Ref[] {
 function validate(v: Draft): Errors {
   const e: Errors = {};
   if (!v.supplierId) e.supplierId = "Select the supplier.";
-  if (!v.warehouseId) e.warehouseId = "Select the receiving warehouse.";
+  if (!v.warehouseId) e.warehouseId = "Select the receiving store.";
   if (!v.date) e.date = "Enter the received date.";
   const lines = v.lines.filter((l) => l.productId);
-  if (!lines.length) e.lines = "Add at least one product.";
+  if (!lines.length) e.lines = "Add at least one material.";
   v.lines.forEach((l, i) => {
     if (!l.productId) return;
     if (!(l.qty > 0)) e[`line.${i}.qty`] = "Enter a quantity above zero.";
@@ -120,10 +124,10 @@ export function GrnEditor({ grn, onExit, onSaved }: { grn: GoodsReceivedNote | n
   const receivedDate = v.date || today || "";
   const products = useMemo(() => byId(productsQuery.data), [productsQuery.data]);
   const receivable = useMemo(
-    () => (productsQuery.data ?? []).filter((p) => p.status === "active" && p.is_purchasable && p.is_stock_tracked),
+    () => (productsQuery.data ?? []).filter((p) => p.status === "active" && p.is_purchasable && p.is_stock_tracked && RECEIVABLE_PRODUCT_TYPES.includes(p.product_type)),
     [productsQuery.data],
   );
-  const activeWarehouses = useMemo(() => (warehouses.data ?? []).filter((w) => w.is_active), [warehouses.data]);
+  const activeWarehouses = useMemo(() => (warehouses.data ?? []).filter((w) => w.is_active && PURCHASE_WAREHOUSE_TYPES.includes(w.warehouse_type)), [warehouses.data]);
   const warehouseId = v.warehouseId || (grn ? "" : (activeWarehouses[0]?.id ?? ""));
   const stock = useMemo(() => stockIndex(balances.data, warehouseId), [balances.data, warehouseId]);
   const used = new Set(v.lines.map((l) => l.productId).filter(Boolean));
@@ -205,7 +209,7 @@ export function GrnEditor({ grn, onExit, onSaved }: { grn: GoodsReceivedNote | n
       <PageHeader
         crumbs={[{ label: "Purchasing" }, { label: "Goods Received Notes", href: "/purchasing/grn" }, { label: grn ? grn.grn_number : "New GRN" }]}
         title={grn ? `Edit ${grn.grn_number}` : "New goods received note"}
-        description="Record goods received from a supplier. Posting adds the quantities to the receiving warehouse at the cost entered."
+        description="Record raw and packaging materials received from a supplier. Posting adds the quantities to the receiving store at the cost entered."
         actions={
           <Button icon={ArrowLeft} variant="ghost" onClick={exit}>
             Back
@@ -236,10 +240,10 @@ export function GrnEditor({ grn, onExit, onSaved }: { grn: GoodsReceivedNote | n
                   />
                 )}
               </Field>
-              <Field label="Receiving warehouse" required error={errors.warehouseId}>
+              <Field label="Receiving store" required error={errors.warehouseId}>
                 {(p) => (
                   <Select {...p} value={warehouseId} onChange={(e) => set("warehouseId", e.target.value)} invalid={!!errors.warehouseId}>
-                    <option value="">Select warehouse…</option>
+                    <option value="">Select store…</option>
                     {activeWarehouses.map((w) => (
                       <option key={w.id} value={w.id}>
                         {w.name}
@@ -264,8 +268,8 @@ export function GrnEditor({ grn, onExit, onSaved }: { grn: GoodsReceivedNote | n
 
           <Card>
             <CardHeader
-              title="Items received"
-              description={`${filledCount} product line${filledCount === 1 ? "" : "s"}`}
+              title="Materials received"
+              description={`${filledCount} material line${filledCount === 1 ? "" : "s"}`}
               actions={
                 <Button size="sm" icon={Plus} onClick={() => update({ ...v, lines: [...v.lines, newLine()] })}>
                   Add line
@@ -277,7 +281,7 @@ export function GrnEditor({ grn, onExit, onSaved }: { grn: GoodsReceivedNote | n
                 <thead>
                   <tr className="border-b border-border bg-surface-2/70 text-left text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">
                     <th className="w-8 px-3 py-2">#</th>
-                    <th className="px-3 py-2">Product</th>
+                    <th className="px-3 py-2">Material</th>
                     <th className="w-28 px-3 py-2">Unit</th>
                     <th className="w-28 px-3 py-2 text-right">Quantity</th>
                     <th className="w-32 px-3 py-2 text-right">Unit cost</th>
@@ -372,7 +376,7 @@ export function GrnEditor({ grn, onExit, onSaved }: { grn: GoodsReceivedNote | n
             </div>
             <div className="border-t border-border p-3">
               <Button size="sm" variant="ghost" icon={Plus} onClick={() => update({ ...v, lines: [...v.lines, newLine()] })}>
-                Add another product
+                Add another material
               </Button>
             </div>
           </Card>

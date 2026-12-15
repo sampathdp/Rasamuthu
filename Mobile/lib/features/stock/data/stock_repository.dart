@@ -7,8 +7,8 @@ import '../../../core/utils/json.dart';
 import '../../products/data/product_models.dart';
 import 'stock_models.dart';
 
-/// The representative's own vehicle stock. The server already limits every call here to the
-/// vehicle assigned to the signed-in user, so the app never sees other stock.
+/// The representative's own stock. The server already limits every call here to the
+/// stock account of the signed-in user, so the app never sees other stock.
 class StockRepository {
   StockRepository(this._api);
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { Car, Ruler, Tags, Truck, UserCheck, Warehouse as WarehouseIcon } from "lucide-react";
+import { Ruler, Tags, Truck, UserCheck, Warehouse as WarehouseIcon } from "lucide-react";
 import Link from "next/link";
 import { useMemo } from "react";
 import { Badge, StatusBadge } from "@/components/ui/badge";
@@ -18,11 +18,10 @@ import {
   useSuppliers,
   useTaxCategories,
   useUnits,
-  useVehicles,
   useWarehouses,
 } from "@/lib/api/resources";
-import type { GoodsReceivedNote, ProductCategory, SalesRepresentative, Supplier, UnitOfMeasure, Vehicle, Warehouse } from "@/lib/api/types";
-import { addDays, amount, date, int, label, money, moneyShort, num, qty } from "@/lib/format";
+import type { GoodsReceivedNote, ProductCategory, SalesRepresentative, Supplier, UnitOfMeasure, Warehouse } from "@/lib/api/types";
+import { amount, date, int, label, money, moneyShort, num } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { useToday } from "@/lib/use-today";
 import type { MasterField } from "./master-form";
@@ -36,9 +35,7 @@ const optionsOf = (rows: { id: string; name: string | null; code?: string | null
 
 const str = (v: string | number | null | undefined) => (v == null ? "" : String(v));
 
-const WAREHOUSE_TYPES = ["general", "raw_material", "work_in_progress", "packing", "finished_goods", "damaged", "returns", "vehicle"];
-const VEHICLE_TYPES = ["lorry", "van", "truck", "three_wheeler", "motorcycle", "car"];
-const OWNERSHIP = ["owned", "leased", "hired"];
+const WAREHOUSE_TYPES = ["general", "raw_material", "work_in_progress", "packing", "finished_goods", "damaged", "returns", "representative"];
 
 /** Fixed list plus any value already in use, so editing never drops an unknown value. */
 const codeOptions = (codes: string[], used: (string | null | undefined)[] = []) =>
@@ -265,7 +262,6 @@ export function WarehousesView() {
   const warehouses = useWarehouses();
   const { can } = useSession();
   const branches = useBranches();
-  const vehicles = useVehicles();
   const warehouseFields: MasterField[] = [
     { key: "code", label: "Code", autoCode: true },
     { key: "name", label: "Name", required: true },
@@ -276,13 +272,6 @@ export function WarehousesView() {
       type: "select",
       required: true,
       options: codeOptions(WAREHOUSE_TYPES, (warehouses.data ?? []).map((w) => w.warehouse_type)),
-    },
-    {
-      key: "vehicle_id",
-      label: "Vehicle",
-      type: "select",
-      options: (vehicles.data ?? []).map((v) => ({ value: v.id, label: `${v.registration_number} (${v.code})` })),
-      hint: "For vehicle stock locations",
     },
     { key: "address", label: "Address", type: "textarea" },
     { key: "is_sellable_stock", label: "Sellable stock", type: "checkbox" },
@@ -304,7 +293,7 @@ export function WarehousesView() {
   return (
     <MasterList<Warehouse>
       title="Warehouses"
-      description="Stock locations — main store, branch stores, depots and vehicles."
+      description="Stock locations — main store, branch stores, depots and each sales representative's own stock."
       icon={WarehouseIcon}
       query={warehouses}
       manage={{
@@ -317,7 +306,6 @@ export function WarehousesView() {
           name: w.name,
           branch_id: w.branch?.id ?? "",
           warehouse_type: w.warehouse_type,
-          vehicle_id: w.vehicle?.id ?? "",
           address: str(w.address),
           is_sellable_stock: w.is_sellable_stock,
           allow_negative_stock: w.allow_negative_stock,
@@ -364,7 +352,7 @@ export function WarehousesView() {
         items: [
           ["Branch", w.branch?.name ?? "—"],
           ["Address", w.address || "—"],
-          ["Vehicle", w.vehicle ? `${w.vehicle.registration_number} (${w.vehicle.code})` : "—"],
+          ["Sales representative", w.sales_representative ? `${w.sales_representative.name} (${w.sales_representative.code})` : "—"],
           ["Sellable stock", w.is_sellable_stock ? "Yes" : "No"],
           ["Negative stock allowed", w.allow_negative_stock ? "Yes" : "No"],
           ...(can("inventory.view")
@@ -379,125 +367,6 @@ export function WarehousesView() {
             View stock in this warehouse
           </Link>
         ) : undefined,
-      })}
-    />
-  );
-}
-
-function expiryTone(iso: string | null, today: string | null): "danger" | "warning" | "neutral" {
-  if (!iso || !today) return "neutral";
-  if (iso < today) return "danger";
-  if (iso <= addDays(today, 30)) return "warning";
-  return "neutral";
-}
-
-export function VehiclesView() {
-  const vehicles = useVehicles();
-  const today = useToday();
-  const branches = useBranches();
-  const vehicleFields: MasterField[] = [
-    { key: "code", label: "Code", autoCode: true },
-    { key: "registration_number", label: "Registration number", required: true },
-    { key: "branch_id", label: "Branch", type: "select", required: true, options: optionsOf(branches.data) },
-    {
-      key: "vehicle_type",
-      label: "Type",
-      type: "select",
-      required: true,
-      options: codeOptions(VEHICLE_TYPES, (vehicles.data ?? []).map((v) => v.vehicle_type)),
-    },
-    { key: "make", label: "Make" },
-    { key: "model", label: "Model" },
-    { key: "manufacture_year", label: "Year", type: "number" },
-    { key: "load_capacity_kg", label: "Load capacity (kg)", type: "number" },
-    {
-      key: "ownership",
-      label: "Ownership",
-      type: "select",
-      omitEmpty: true,
-      options: codeOptions(OWNERSHIP, (vehicles.data ?? []).map((v) => v.ownership)),
-    },
-    { key: "current_odometer_km", label: "Odometer (km)", type: "number" },
-    { key: "revenue_licence_expiry", label: "Revenue licence expiry", type: "date" },
-    { key: "insurance_expiry", label: "Insurance expiry", type: "date" },
-    { key: "emission_test_expiry", label: "Emission test expiry", type: "date" },
-  ];
-  return (
-    <MasterList<Vehicle>
-      title="Vehicles"
-      description="Distribution fleet, documents and current assignments."
-      icon={Car}
-      query={vehicles}
-      manage={{
-        permission: "master_data.vehicles.manage",
-        path: PATHS.vehicles,
-        noun: "Vehicle",
-        fields: vehicleFields,
-        values: (v) => ({
-          code: v.code,
-          registration_number: v.registration_number,
-          branch_id: v.branch?.id ?? "",
-          vehicle_type: v.vehicle_type,
-          make: str(v.make),
-          model: str(v.model),
-          manufacture_year: str(v.manufacture_year),
-          load_capacity_kg: str(v.load_capacity_kg),
-          ownership: str(v.ownership),
-          current_odometer_km: str(v.current_odometer_km),
-          revenue_licence_expiry: str(v.revenue_licence_expiry),
-          insurance_expiry: str(v.insurance_expiry),
-          emission_test_expiry: str(v.emission_test_expiry),
-        }),
-        isActive: (v) => v.status === "active",
-        nameOf: (v) => v.registration_number,
-      }}
-      rows={vehicles.data ?? []}
-      statusOf={(v) => v.status}
-      searchText={(v) => `${v.code} ${v.registration_number} ${v.make ?? ""} ${v.model ?? ""} ${v.current_assignment?.driver_name ?? ""}`}
-      searchPlaceholder="Search registration, make, driver…"
-      initialSort={{ key: "reg", dir: "asc" }}
-      columns={[
-        { key: "reg", header: "Registration", sortValue: (v) => v.registration_number, cell: (v) => <span className="font-mono text-[12px]">{v.registration_number}</span> },
-        {
-          key: "type",
-          header: "Vehicle",
-          cell: (v) => (
-            <div>
-              <div className="font-medium">{[v.make, v.model].filter(Boolean).join(" ") || label(v.vehicle_type)}</div>
-              <div className="text-[12px] text-fg-muted">{label(v.vehicle_type)}</div>
-            </div>
-          ),
-        },
-        { key: "driver", header: "Driver", cell: (v) => v.current_assignment?.driver_name ?? <span className="text-fg-subtle">—</span>, hideBelow: "md" },
-        { key: "rep", header: "Sales rep", cell: (v) => v.current_assignment?.sales_representative?.name ?? <span className="text-fg-subtle">—</span>, hideBelow: "lg" },
-        {
-          key: "ins",
-          header: "Insurance expiry",
-          sortValue: (v) => v.insurance_expiry ?? "",
-          cell: (v) => (v.insurance_expiry ? <Badge tone={expiryTone(v.insurance_expiry, today)}>{date(v.insurance_expiry)}</Badge> : "—"),
-          hideBelow: "sm",
-        },
-        { key: "status", header: "Status", cell: (v) => <StatusBadge status={v.status} /> },
-      ]}
-      detailTitle={(v) => v.registration_number}
-      detailSubtitle={(v) => v.code}
-      detailBadges={(v) => <StatusBadge status={v.status} />}
-      detail={(v) => ({
-        items: [
-          ["Type", label(v.vehicle_type)],
-          ["Make / model", [v.make, v.model].filter(Boolean).join(" ") || "—"],
-          ["Year", v.manufacture_year ?? "—"],
-          ["Load capacity", v.load_capacity_kg ? `${qty(num(v.load_capacity_kg))} kg` : "—"],
-          ["Ownership", label(v.ownership) || "—"],
-          ["Revenue licence expiry", date(v.revenue_licence_expiry) || "—"],
-          ["Insurance expiry", date(v.insurance_expiry) || "—"],
-          ["Emission test expiry", date(v.emission_test_expiry) || "—"],
-          ["Odometer", v.current_odometer_km != null ? `${int(v.current_odometer_km)} km` : "—"],
-          ["Driver", v.current_assignment?.driver_name ?? "—"],
-          ["Sales rep", v.current_assignment?.sales_representative?.name ?? "—"],
-          ["Route", v.current_assignment?.sales_route?.name ?? "—"],
-          ["Vehicle stock location", v.warehouse?.name ?? "—"],
-        ],
       })}
     />
   );

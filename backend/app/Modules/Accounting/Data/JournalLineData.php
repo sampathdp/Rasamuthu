@@ -7,12 +7,12 @@ use Brick\Math\BigDecimal;
 
 /**
  * One debit OR credit line. Amounts are numeric strings; dimensions are optional ids used
- * for sub-ledger analysis (customer, supplier, vehicle, representative...).
+ * for sub-ledger analysis (customer, supplier, representative...).
  */
 final readonly class JournalLineData
 {
     /**
-     * @param  array{customer_id?: int|null, supplier_id?: int|null, cash_bank_account_id?: int|null, warehouse_id?: int|null, vehicle_id?: int|null, sales_representative_id?: int|null, tax_type_id?: int|null}  $dimensions
+     * @param  array{customer_id?: int|null, supplier_id?: int|null, cash_bank_account_id?: int|null, warehouse_id?: int|null, sales_representative_id?: int|null, tax_type_id?: int|null}  $dimensions
      */
     public function __construct(
         public int $accountId,

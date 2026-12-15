@@ -3,6 +3,7 @@
 namespace Tests\Feature\MasterData;
 
 use App\Modules\Core\Models\Branch;
+use App\Modules\Representatives\Services\SalesRepresentativeService;
 use App\Modules\Warehouses\Models\Warehouse;
 use Illuminate\Support\Facades\DB;
 use Tests\Concerns\BuildsErpFixtures;
@@ -38,24 +39,20 @@ class WarehouseApiTest extends TestCase
         $this->getJson('/api/v1/master-data/warehouses?warehouse_type=finished_goods&branch_id='.$this->branch->ulid)->assertOk()->assertJsonCount(1, 'data');
     }
 
-    public function test_vehicle_warehouses_follow_adr_0011(): void
+    public function test_representative_warehouses_are_managed_with_the_representative(): void
     {
         $this->actingWithPermissions(self::MANAGE);
-        $vehicle = $this->vehicle();
-        $otherBranchVehicle = $this->vehicle(['branch_id' => Branch::factory()->create(['company_id' => $this->company->id])->id]);
-        $base = ['name' => 'Van stock', 'branch_id' => $this->branch->ulid, 'warehouse_type' => 'vehicle'];
+        $representative = $this->representative();
 
-        $this->postJson('/api/v1/master-data/warehouses', $base + ['code' => 'VAN-0'])
-            ->assertStatus(422)->assertJsonPath('error.code', 'WAREHOUSE_VEHICLE_REQUIRED');
-        $this->postJson('/api/v1/master-data/warehouses', $base + ['code' => 'VAN-X', 'vehicle_id' => $otherBranchVehicle->ulid])
-            ->assertStatus(422)->assertJsonPath('error.code', 'WAREHOUSE_VEHICLE_BRANCH_MISMATCH');
-        $this->postJson('/api/v1/master-data/warehouses', ['code' => 'GEN', 'name' => 'General', 'branch_id' => $this->branch->ulid, 'warehouse_type' => 'general', 'vehicle_id' => $vehicle->ulid])
-            ->assertStatus(422)->assertJsonPath('error.code', 'WAREHOUSE_VEHICLE_NOT_ALLOWED');
+        $this->postJson('/api/v1/master-data/warehouses', ['code' => 'REP-0', 'name' => 'Rep stock', 'branch_id' => $this->branch->ulid, 'warehouse_type' => 'representative'])
+            ->assertStatus(422)->assertJsonPath('error.code', 'WAREHOUSE_REPRESENTATIVE_REQUIRED');
 
-        $this->postJson('/api/v1/master-data/warehouses', $base + ['code' => 'VAN-1', 'vehicle_id' => $vehicle->ulid])
-            ->assertCreated()->assertJsonPath('data.vehicle.id', $vehicle->ulid);
-        $this->postJson('/api/v1/master-data/warehouses', $base + ['code' => 'VAN-2', 'vehicle_id' => $vehicle->ulid])
-            ->assertStatus(422)->assertJsonPath('error.code', 'VEHICLE_ALREADY_HAS_WAREHOUSE');
+        $warehouse = app(SalesRepresentativeService::class)->ensureWarehouse($representative);
+        $this->assertSame($warehouse->id, app(SalesRepresentativeService::class)->ensureWarehouse($representative)->id);
+        $this->getJson("/api/v1/master-data/warehouses/{$warehouse->ulid}")
+            ->assertOk()->assertJsonPath('data.warehouse_type', 'representative')->assertJsonPath('data.sales_representative.id', $representative->ulid);
+        $this->patchJson("/api/v1/master-data/warehouses/{$warehouse->ulid}", ['warehouse_type' => 'general'])
+            ->assertStatus(422)->assertJsonPath('error.code', 'WAREHOUSE_REPRESENTATIVE_NOT_ALLOWED');
     }
 
     public function test_history_locks_branch_type_and_account_but_not_name_or_negative_stock_policy(): void

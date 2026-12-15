@@ -76,20 +76,20 @@ class StockDocumentsTest extends TestCase
         $this->assertSame(0, DB::table('journal_entries')->count());
     }
 
-    public function test_vehicle_load_transfer_moves_quantity_and_exact_value(): void
+    public function test_representative_load_transfer_moves_quantity_and_exact_value(): void
     {
         $this->actingWithPermissions(['inventory.transfer']);
         $product = $this->product();
         $main = $this->warehouse();
-        $vehicle = $this->warehouse(['warehouse_type' => WarehouseType::Vehicle]);
+        $representativeStore = $this->warehouse(['warehouse_type' => WarehouseType::Representative]);
         $this->receiveStock($product, $main, '3', '10.003333');
 
         $draft = $this->postJson('/api/v1/inventory/transfers', [
             'branch_id' => $this->branch->id,
             'source_warehouse_id' => $main->id,
-            'destination_warehouse_id' => $vehicle->id,
+            'destination_warehouse_id' => $representativeStore->id,
             'transfer_date' => '2026-12-02',
-            'transfer_type' => 'vehicle_load',
+            'transfer_type' => 'representative_load',
             'items' => [['product_id' => $product->id, 'unit_id' => $product->base_unit_id, 'quantity' => '1']],
         ])->assertCreated();
 
@@ -97,7 +97,7 @@ class StockDocumentsTest extends TestCase
 
         $ledger = app(InventoryLedgerService::class);
         $this->assertSame('2.0000', $ledger->availableQuantity($product->id, $main->id));
-        $this->assertSame('1.0000', $ledger->availableQuantity($product->id, $vehicle->id));
+        $this->assertSame('1.0000', $ledger->availableQuantity($product->id, $representativeStore->id));
         $this->assertSame('0.0000', (string) DB::table('stock_movements')->where('source_type', 'stock_transfer')->sum('total_cost'));
         $this->assertSame(0, DB::table('journal_entries')->where('source_type', 'stock_transfer')->count(), 'Same inventory account: no journal needed.');
     }

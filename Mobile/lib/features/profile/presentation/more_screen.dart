@@ -59,7 +59,7 @@ class MoreScreen extends ConsumerWidget {
             InfoRow('Last sign-in', timestamp(user?.lastLoginAt)),
             const SizedBox(height: 6),
             const Notice(
-              message: 'Representative code, route and assigned vehicle are not provided by the ERP API to the mobile app yet.',
+              message: 'Representative code, route and stock account are not provided by the ERP API to the mobile app yet.',
             ),
           ]),
         ),

@@ -124,22 +124,22 @@ class _InvoiceCreateScreenState extends ConsumerState<InvoiceCreateScreen> {
                 loading: () => const LinearProgressIndicator(),
                 error: (e, _) => ErrorView(error: e, compact: true, onRetry: () => ref.invalidate(sellableWarehousesProvider)),
                 data: (list) {
-                  // A representative bills from one vehicle only: select it without asking.
+                  // A representative bills from their own stock only: select it without asking.
                   if (list.length == 1 && draft.warehouse == null) {
                     WidgetsBinding.instance.addPostFrameCallback((_) => ctrl.setWarehouse(list.first));
                   }
                   return list.isEmpty
-                    ? const Notice(tone: NoticeTone.warning, message: 'No vehicle stock is available to you. Ask the warehouse to load your vehicle.')
+                    ? const Notice(tone: NoticeTone.warning, message: 'No stock is available to you. Ask the warehouse to load your stock.')
                     : DropdownButtonFormField<String>(
                         initialValue: draft.warehouse?.id,
                         isExpanded: true,
-                        decoration: const InputDecoration(hintText: 'Select warehouse or vehicle'),
+                        decoration: const InputDecoration(hintText: 'Select warehouse'),
                         items: [
                           for (final w in list)
                             DropdownMenuItem(
                               value: w.id,
                               child: Text(
-                                '${w.name}${w.vehicleRegistration != null ? ' · ${w.vehicleRegistration}' : ''}',
+                                w.name,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),

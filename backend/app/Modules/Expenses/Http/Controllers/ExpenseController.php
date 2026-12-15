@@ -36,7 +36,6 @@ class ExpenseController extends Controller
             'paid_from_account_id' => ['nullable', 'integer', 'exists:cash_bank_accounts,id'],
             'reference' => ['nullable', 'string', 'max:100'],
             'description' => ['nullable', 'string', 'max:1000'],
-            'vehicle_id' => ['nullable', 'integer', 'exists:vehicles,id'],
             'sales_representative_id' => ['nullable', 'integer', 'exists:sales_representatives,id'],
         ]);
 

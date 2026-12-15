@@ -16,7 +16,6 @@ import type {
   StockBalance,
   Supplier,
   UnitOfMeasure,
-  Vehicle,
   Warehouse,
 } from "./types";
 
@@ -35,7 +34,6 @@ export const PATHS = {
   units: "master-data/units-of-measure",
   suppliers: "master-data/suppliers",
   warehouses: "master-data/warehouses",
-  vehicles: "master-data/vehicles",
   reps: "master-data/sales-representatives",
   taxCategories: "master-data/tax-categories",
   paymentTerms: "master-data/payment-terms",
@@ -53,6 +51,7 @@ export const PATHS = {
   loadingSheets: "inventory/loading-sheets",
   stockDashboard: "inventory/dashboard",
   grns: "purchasing/grns",
+  productionEntries: "production/entries",
   invoices: "sales/invoices",
   reports: "reports",
 } as const;
@@ -77,7 +76,6 @@ export const useCategories = () => useList<ProductCategory>(PATHS.categories);
 export const useUnits = () => useList<UnitOfMeasure>(PATHS.units);
 export const useSuppliers = () => useList<Supplier>(PATHS.suppliers);
 export const useWarehouses = () => useList<Warehouse>(PATHS.warehouses);
-export const useVehicles = () => useList<Vehicle>(PATHS.vehicles);
 export const useReps = () => useList<SalesRepresentative>(PATHS.reps);
 export const useTaxCategories = () => useList<Lookup>(PATHS.taxCategories);
 export const usePaymentTerms = () => useList<Lookup>(PATHS.paymentTerms);

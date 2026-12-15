@@ -24,10 +24,10 @@ class WarehouseResource extends JsonResource
             'name' => $this->name,
             'warehouse_type' => $this->warehouse_type->value,
             'branch' => $this->whenLoaded('branch', fn () => PublicReference::of($this->branch)),
-            'vehicle' => $this->whenLoaded('vehicle', fn () => $this->vehicle === null ? null : [
-                'id' => $this->vehicle->ulid,
-                'code' => $this->vehicle->code,
-                'registration_number' => $this->vehicle->registration_number,
+            'sales_representative' => $this->whenLoaded('salesRepresentative', fn () => $this->salesRepresentative === null ? null : [
+                'id' => $this->salesRepresentative->ulid,
+                'code' => $this->salesRepresentative->code,
+                'name' => $this->salesRepresentative->name,
             ]),
             'inventory_account' => $this->whenLoaded('inventoryAccount', fn () => PublicReference::of($this->inventoryAccount)),
             'allow_negative_stock' => $this->allow_negative_stock,

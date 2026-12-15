@@ -7,10 +7,13 @@ use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Services\DocumentNumberService;
 use App\Modules\MasterData\Enums\MasterDataStatus;
 use App\Modules\Representatives\Models\SalesRepresentative;
+use App\Modules\Warehouses\Enums\WarehouseType;
+use App\Modules\Warehouses\Models\Warehouse;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Single writer for sales representatives.
+ * Single writer for sales representatives. Every representative owns one stock account, a
+ * warehouse of type "representative" created with them (ensureWarehouse).
  *
  * The linked user decides who may sync through the representative's devices
  * (DeviceService::resolveActiveDevice). Changing that link or the branch is therefore audited
@@ -33,8 +36,37 @@ class SalesRepresentativeService
             $data = $this->numbers->withMasterCode($data, 'sales_representative', 'sales_representatives');
             $representative = SalesRepresentative::query()->create($data + ['status' => MasterDataStatus::Active->value])->refresh();
             $this->auditLogger->record('representative_created', 'master_data', $representative, newValues: $representative->only(array_keys($data)));
+            $this->ensureWarehouse($representative);
 
             return $representative;
+        });
+    }
+
+    /**
+     * Idempotent: creates the representative's stock warehouse on first call and returns the
+     * existing one afterwards.
+     */
+    public function ensureWarehouse(SalesRepresentative $representative): Warehouse
+    {
+        return DB::transaction(function () use ($representative): Warehouse {
+            SalesRepresentative::query()->whereKey($representative->id)->lockForUpdate()->firstOrFail();
+
+            $existing = Warehouse::query()->withTrashed()->where('sales_representative_id', $representative->id)->first();
+            if ($existing !== null) {
+                return $existing;
+            }
+
+            $data = $this->numbers->withMasterCode([], 'warehouse', 'warehouses');
+
+            return Warehouse::query()->create($data + [
+                'branch_id' => $representative->branch_id,
+                'name' => "Stock {$representative->code} {$representative->name}",
+                'warehouse_type' => WarehouseType::Representative,
+                'sales_representative_id' => $representative->id,
+                'is_sellable_stock' => true,
+                'allow_negative_stock' => false,
+                'is_active' => true,
+            ]);
         });
     }
 
@@ -51,10 +83,18 @@ class SalesRepresentativeService
                 throw new BusinessRuleException('REPRESENTATIVE_HAS_DEVICE', "Representative {$representative->code} holds a mobile device; link another user instead of removing the user.", status: 409);
             }
 
+            $branchChanged = $representative->isDirty('branch_id');
+            if ($branchChanged && DB::table('stock_movements as m')->join('warehouses as w', 'w.id', '=', 'm.warehouse_id')->where('w.sales_representative_id', $representative->id)->exists()) {
+                throw new BusinessRuleException('REPRESENTATIVE_HAS_STOCK_HISTORY', "Representative {$representative->code} has stock movements in their own warehouse; they cannot move to another branch.", status: 409);
+            }
+
             if ($representative->isDirty()) {
                 $event = $representative->isDirty(['user_id', 'branch_id']) ? 'representative_assignment_changed' : 'representative_updated';
                 $this->auditLogger->recordModelChanges($event, 'master_data', $representative);
                 $representative->save();
+                if ($branchChanged) {
+                    Warehouse::query()->where('sales_representative_id', $representative->id)->update(['branch_id' => $representative->branch_id]);
+                }
             }
 
             return $representative;
@@ -68,9 +108,8 @@ class SalesRepresentativeService
             if ($representative->status === $status->value) {
                 return $representative;
             }
-            if ($status === MasterDataStatus::Inactive
-                && DB::table('vehicle_assignments')->where('sales_representative_id', $representative->id)->whereNull('assigned_to')->exists()) {
-                throw new BusinessRuleException('REPRESENTATIVE_HAS_VEHICLE', "Representative {$representative->code} is assigned a vehicle. End the assignment before deactivating.", status: 409);
+            if ($status === MasterDataStatus::Inactive && $this->holdsStock($representative)) {
+                throw new BusinessRuleException('REPRESENTATIVE_HAS_STOCK', "Representative {$representative->code} still holds stock. Return or adjust it to zero before deactivating.", status: 409);
             }
 
             $representative->status = $status->value;
@@ -79,6 +118,15 @@ class SalesRepresentativeService
 
             return $representative;
         });
+    }
+
+    private function holdsStock(SalesRepresentative $representative): bool
+    {
+        return DB::table('inventory_balances as b')
+            ->join('warehouses as w', 'w.id', '=', 'b.warehouse_id')
+            ->where('w.sales_representative_id', $representative->id)
+            ->where('b.quantity_on_hand', '<>', 0)
+            ->exists();
     }
 
     private function holdsDevice(SalesRepresentative $representative): bool

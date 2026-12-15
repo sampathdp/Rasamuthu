@@ -73,7 +73,6 @@ class ExpenseService
                 'paid_from_account_id' => $data['paid_from_account_id'] ?? null,
                 'reference' => $data['reference'] ?? null,
                 'description' => $data['description'] ?? null,
-                'vehicle_id' => $data['vehicle_id'] ?? null,
                 'sales_representative_id' => $data['sales_representative_id'] ?? null,
                 'daily_sales_session_id' => $data['daily_sales_session_id'] ?? null,
                 'status' => $category->requires_approval ? DocumentStatus::Submitted : DocumentStatus::Approved,
@@ -116,7 +115,6 @@ class ExpenseService
 
             $narration = "Expense {$locked->expense_number}".($locked->payee_name ? " - {$locked->payee_name}" : '');
             $dims = array_filter([
-                'vehicle_id' => $locked->vehicle_id,
                 'sales_representative_id' => $locked->sales_representative_id,
                 'supplier_id' => $locked->supplier_id,
             ]);

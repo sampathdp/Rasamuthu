@@ -26,7 +26,7 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Validation\Rule;
 
 /**
- * Route management: routes, visiting-day schedules (representative + vehicle per weekday) and
+ * Route management: routes, visiting-day schedules (representative per weekday) and
  * customer assignments with visit order. Administrative endpoints; the sales representative role
  * holds none of the distribution.routes.* permissions.
  *
@@ -34,7 +34,7 @@ use Illuminate\Validation\Rule;
  */
 class SalesRouteController extends Controller
 {
-    private const SCHEDULE_RELATIONS = ['salesRoute', 'salesRepresentative', 'vehicle'];
+    private const SCHEDULE_RELATIONS = ['salesRoute', 'salesRepresentative'];
 
     public function __construct(private readonly SalesRouteService $routes) {}
 
@@ -112,8 +112,8 @@ class SalesRouteController extends Controller
     }
 
     /**
-     * Plan a representative (and vehicle) on this route for a weekday. 409 on
-     * ROUTE_DAY_CONFLICT, REPRESENTATIVE_DAY_CONFLICT or VEHICLE_DAY_CONFLICT.
+     * Plan a representative on this route for a weekday. 409 on
+     * ROUTE_DAY_CONFLICT or REPRESENTATIVE_DAY_CONFLICT.
      */
     public function addSchedule(StoreRouteScheduleRequest $request, SalesRoute $salesRoute): JsonResponse
     {
@@ -131,7 +131,7 @@ class SalesRouteController extends Controller
 
     /**
      * All schedules in force on a date (default today) for the assignment board, filterable by
-     * weekday, representative and vehicle.
+     * weekday and representative.
      */
     public function scheduleBoard(Request $request): AnonymousResourceCollection
     {
@@ -139,14 +139,12 @@ class SalesRouteController extends Controller
             'date' => ['nullable', 'date_format:Y-m-d'],
             'day_of_week' => ['nullable', 'integer', 'between:1,7'],
             'sales_representative_id' => ['nullable', 'string', 'size:26'],
-            'vehicle_id' => ['nullable', 'string', 'size:26'],
         ]);
 
         return SalesRouteScheduleResource::collection(SalesRouteSchedule::query()->with(self::SCHEDULE_RELATIONS)
             ->effectiveOn($validated['date'] ?? $this->today())
             ->when($validated['day_of_week'] ?? null, fn ($q, $day) => $q->where('day_of_week', (int) $day))
             ->when($validated['sales_representative_id'] ?? null, fn ($q, string $ulid) => $q->whereHas('salesRepresentative', fn ($r) => $r->where('ulid', $ulid)))
-            ->when($validated['vehicle_id'] ?? null, fn ($q, string $ulid) => $q->whereHas('vehicle', fn ($v) => $v->where('ulid', $ulid)))
             ->orderBy('day_of_week')->orderBy('sales_route_id')->get());
     }
 

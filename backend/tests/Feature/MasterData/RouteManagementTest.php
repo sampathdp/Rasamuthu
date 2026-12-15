@@ -33,10 +33,10 @@ class RouteManagementTest extends TestCase
         return SalesRoute::query()->where('ulid', $id)->firstOrFail();
     }
 
-    private function schedule(SalesRoute $route, int $day, string $repUlid, ?string $vehicleUlid = null): TestResponse
+    private function schedule(SalesRoute $route, int $day, string $repUlid): TestResponse
     {
         return $this->postJson("/api/v1/distribution/routes/{$route->ulid}/schedules", array_filter([
-            'day_of_week' => $day, 'sales_representative_id' => $repUlid, 'vehicle_id' => $vehicleUlid,
+            'day_of_week' => $day, 'sales_representative_id' => $repUlid,
         ]), ['Idempotency-Key' => (string) Str::uuid()]);
     }
 
@@ -91,17 +91,6 @@ class RouteManagementTest extends TestCase
         $this->schedule($route, 3, $this->representative()->ulid)->assertCreated();
 
         $this->schedule($route, 3, $this->representative()->ulid)->assertStatus(409)->assertJsonPath('error.code', 'ROUTE_DAY_CONFLICT');
-    }
-
-    public function test_vehicle_cannot_serve_two_representatives_on_the_same_day(): void
-    {
-        $this->actingWithPermissions(self::MANAGE);
-        $vehicle = $this->vehicle();
-        $this->schedule($this->createRoute('PND'), 4, $this->representative()->ulid, $vehicle->ulid)->assertCreated();
-
-        $this->schedule($this->createRoute('HOR'), 4, $this->representative()->ulid, $vehicle->ulid)
-            ->assertStatus(409)->assertJsonPath('error.code', 'VEHICLE_DAY_CONFLICT');
-        $this->schedule($this->createRoute('BDG'), 5, $this->representative()->ulid, $vehicle->ulid)->assertCreated();
     }
 
     public function test_ended_schedule_frees_the_day_for_a_later_period(): void

@@ -15,4 +15,35 @@ enum ProductType: string
     case TradingGood = 'trading_good';
     case Consumable = 'consumable';
     case Service = 'service';
+
+    /**
+     * Types bought from suppliers on a GRN. The company manufactures what it sells, so
+     * finished and semi-finished goods enter stock through production, never a GRN.
+     *
+     * @return list<self>
+     */
+    public static function receivableOnGrn(): array
+    {
+        return [self::RawMaterial, self::PackagingMaterial];
+    }
+
+    /**
+     * Types the company makes. Production entries receive these into stock.
+     *
+     * @return list<self>
+     */
+    public static function producible(): array
+    {
+        return [self::FinishedGood, self::SemiFinished];
+    }
+
+    public function isProducible(): bool
+    {
+        return in_array($this, self::producible(), true);
+    }
+
+    public function isReceivableOnGrn(): bool
+    {
+        return in_array($this, self::receivableOnGrn(), true);
+    }
 }
