@@ -5,6 +5,7 @@ namespace App\Modules\Representatives\Services;
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Services\DocumentNumberService;
+use App\Modules\Identity\Services\UserService;
 use App\Modules\MasterData\Enums\MasterDataStatus;
 use App\Modules\Representatives\Models\SalesRepresentative;
 use App\Modules\Warehouses\Enums\WarehouseType;
@@ -25,14 +26,33 @@ class SalesRepresentativeService
     public function __construct(
         private readonly AuditLogger $auditLogger,
         private readonly DocumentNumberService $numbers,
+        private readonly UserService $users,
     ) {}
 
     /**
+     * "login" {username, password, email?} creates the app user and links it. One transaction:
+     * a failure leaves neither a user nor a representative behind.
+     *
      * @param  array<string, mixed>  $data
      */
     public function create(array $data): SalesRepresentative
     {
         return DB::transaction(function () use ($data): SalesRepresentative {
+            $login = $data['login'] ?? null;
+            unset($data['login']);
+            if ($login !== null) {
+                $user = $this->users->create([
+                    'name' => $data['name'],
+                    'username' => $login['username'],
+                    'email' => $login['email'] ?? null,
+                    'phone' => $data['phone'] ?? null,
+                    'password' => $login['password'],
+                    'default_branch_id' => $data['branch_id'],
+                    'roles' => ['sales_representative'],
+                ]);
+                $data['user_id'] = $user->id;
+            }
+
             $data = $this->numbers->withMasterCode($data, 'sales_representative', 'sales_representatives');
             $representative = SalesRepresentative::query()->create($data + ['status' => MasterDataStatus::Active->value])->refresh();
             $this->auditLogger->record('representative_created', 'master_data', $representative, newValues: $representative->only(array_keys($data)));

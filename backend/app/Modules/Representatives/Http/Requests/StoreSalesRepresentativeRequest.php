@@ -7,11 +7,16 @@ use App\Modules\Representatives\Models\SalesRepresentative;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Password;
 use Illuminate\Validation\Validator;
 
 /**
  * "user_id" is the ULID of an active user account not yet linked to another representative.
  * "cash_holding_limit" has no assumed value: it stays 0 until the business sets it.
+ *
+ * On create only, "login" {username, password, email?} makes the user account (role
+ * sales_representative, branch and phone from the representative) and links it, instead of
+ * "user_id". It needs the users.manage permission as well.
  */
 class StoreSalesRepresentativeRequest extends FormRequest
 {
@@ -30,7 +35,11 @@ class StoreSalesRepresentativeRequest extends FormRequest
             'code' => [$representativeId === null ? 'nullable' : 'sometimes', 'string', 'max:20', 'regex:/^[A-Za-z0-9][A-Za-z0-9._-]*$/', Rule::unique('sales_representatives', 'code')->ignore($representativeId)],
             'name' => [$required, 'string', 'max:150'],
             'branch_id' => [$required, ...$this->publicIdRule('branches', 'is_active')],
-            'user_id' => ['sometimes', 'nullable', ...$this->publicIdRule('users', 'status')],
+            'user_id' => ['sometimes', 'nullable', 'prohibits:login', ...$this->publicIdRule('users', 'status')],
+            'login' => [$representativeId === null ? 'sometimes' : 'prohibited', 'array'],
+            'login.username' => ['required_with:login', 'string', 'max:60', 'alpha_dash', 'unique:users,username'],
+            'login.email' => ['nullable', 'email', 'max:150', 'unique:users,email'],
+            'login.password' => ['required_with:login', 'string', Password::min(10)->letters()->mixedCase()->numbers()],
             'nic_number' => ['sometimes', 'nullable', 'string', 'max:20', Rule::unique('sales_representatives', 'nic_number')->ignore($representativeId)],
             'phone' => ['sometimes', 'nullable', 'string', 'max:30'],
             'joined_on' => ['sometimes', 'nullable', 'date_format:Y-m-d'],
@@ -46,6 +55,9 @@ class StoreSalesRepresentativeRequest extends FormRequest
     public function after(): array
     {
         return [function (Validator $validator): void {
+            if ($this->has('login') && ! $this->user()?->can('users.manage')) {
+                $validator->errors()->add('login', 'Creating a login needs the users.manage permission.');
+            }
             $userUlid = $this->input('user_id');
             if (! is_string($userUlid) || $validator->errors()->has('user_id')) {
                 return;
@@ -67,9 +79,13 @@ class StoreSalesRepresentativeRequest extends FormRequest
      */
     public function payload(): array
     {
-        return $this->resolvePublicIds($this->validated(), [
+        $validated = $this->validated();
+        $login = $validated['login'] ?? null;
+        unset($validated['login']);
+
+        return $this->resolvePublicIds($validated, [
             'branch_id' => ['branches', 'branch_id'],
             'user_id' => ['users', 'user_id'],
-        ]);
+        ]) + ($login === null ? [] : ['login' => $login]);
     }
 }

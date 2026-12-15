@@ -395,6 +395,12 @@ export function SalesRepsView() {
     { key: "nic_number", label: "NIC number" },
     { key: "joined_on", label: "Joined on", type: "date" },
     { key: "cash_holding_limit", label: "Cash holding limit (LKR)", type: "number", omitEmpty: true },
+    ...(can("users.manage")
+      ? ([
+          { key: "login.username", label: "App login username", createOnly: true, omitEmpty: true, hint: "Fill username and password to create the app login. Leave both blank for no login." },
+          { key: "login.password", label: "App login password", type: "password", createOnly: true, omitEmpty: true, hint: "10+ characters, upper and lower case, a number. Changed at first login." },
+        ] as MasterField[])
+      : []),
   ];
 
   return (

@@ -79,6 +79,38 @@ class RepresentativeApiTest extends TestCase
         $this->getJson("/api/v1/master-data/sales-representatives?branch_id={$otherBranch->ulid}&has_user=1")->assertOk()->assertJsonCount(1, 'data');
     }
 
+    public function test_representative_login_is_created_with_the_representative(): void
+    {
+        $this->actingWithPermissions(['master_data.representatives.manage', 'users.manage']);
+        $payload = [
+            'name' => 'Nimal Silva', 'branch_id' => $this->branch->ulid, 'phone' => '0771234567',
+            'login' => ['username' => 'nimal.silva', 'password' => 'Str0ngPassword1'],
+        ];
+
+        $id = $this->postJson('/api/v1/master-data/sales-representatives', $payload)
+            ->assertCreated()->assertJsonPath('data.user.username', 'nimal.silva')->json('data.id');
+
+        $user = User::query()->where('username', 'nimal.silva')->firstOrFail();
+        $this->assertSame($user->id, SalesRepresentative::query()->where('ulid', $id)->firstOrFail()->user_id);
+        $this->assertTrue($user->roles()->where('code', 'sales_representative')->exists());
+        $this->assertTrue($user->must_change_password);
+
+        $this->postJson('/api/v1/master-data/sales-representatives', $payload)
+            ->assertStatus(422)->assertJsonValidationErrors(['login.username'], 'error.details');
+        $this->postJson('/api/v1/master-data/sales-representatives', ['name' => 'Both', 'branch_id' => $this->branch->ulid, 'user_id' => $user->ulid, 'login' => ['username' => 'x.y', 'password' => 'Str0ngPassword1']])
+            ->assertStatus(422);
+    }
+
+    public function test_representative_login_needs_the_users_manage_permission(): void
+    {
+        $this->actingWithPermissions(['master_data.representatives.manage']);
+
+        $this->postJson('/api/v1/master-data/sales-representatives', [
+            'name' => 'No Rights', 'branch_id' => $this->branch->ulid, 'login' => ['username' => 'no.rights', 'password' => 'Str0ngPassword1'],
+        ])->assertStatus(422)->assertJsonValidationErrors(['login'], 'error.details');
+        $this->assertDatabaseMissing('users', ['username' => 'no.rights']);
+    }
+
     public function test_device_ownership_follows_the_linked_user_and_cannot_be_opened_up(): void
     {
         $this->actingWithPermissions(['master_data.representatives.manage']);

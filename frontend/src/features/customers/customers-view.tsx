@@ -17,7 +17,7 @@ import { useToast } from "@/components/ui/toast";
 import { QueryGate } from "@/components/ui/query-gate";
 import { api, errorMessage } from "@/lib/api/client";
 import { invalidate, useQuery } from "@/lib/api/query";
-import { PATHS, outstandingIndex, useAging, useCustomerCategories, useCustomers } from "@/lib/api/resources";
+import { PATHS, outstandingIndex, useAging, useCustomerCategories, useCustomers, useSalesRoutes } from "@/lib/api/resources";
 import type { Customer, SalesInvoice } from "@/lib/api/types";
 import { downloadCsv } from "@/lib/csv";
 import { amount, date, int, money, moneyShort, num } from "@/lib/format";
@@ -65,6 +65,7 @@ const IMPORT_NOTES = [
 export function CustomersView() {
   const customers = useCustomers();
   const categories = useCustomerCategories();
+  const salesRoutes = useSalesRoutes();
   const { can } = useSession();
   const today = useToday();
   const aging = useAging(today ?? "", Boolean(today) && can("reports.receivables.view"));
@@ -72,6 +73,7 @@ export function CustomersView() {
 
   const [q, setQ] = useState("");
   const [category, setCategory] = useState("");
+  const [route, setRoute] = useState("");
   const [status, setStatus] = useState("");
   const [terms, setTerms] = useState("");
   const [formOpen, setFormOpen] = useState(false);
@@ -91,10 +93,11 @@ export function CustomersView() {
       (c) =>
         (!term || [c.name, c.code, c.business_name, c.phone, cityOf(c), c.email, contactOf(c)].some((f) => (f ?? "").toLowerCase().includes(term))) &&
         (!category || c.category?.id === category) &&
+        (!route || (route === "none" ? !c.sales_route : c.sales_route?.id === route)) &&
         (!status || c.status === status) &&
         (!terms || (terms === "credit" ? c.credit.is_credit_allowed : !c.credit.is_credit_allowed)),
     );
-  }, [all, q, category, status, terms]);
+  }, [all, q, category, route, status, terms]);
 
   const viewing = viewId ? all.find((c) => c.id === viewId) ?? null : null;
   const recent = useQuery(viewing && can("sales.invoices.view") ? `${PATHS.invoices}:customer:${viewing.id}` : null, async () => {
@@ -102,7 +105,7 @@ export function CustomersView() {
     return res.data;
   });
 
-  const filtersOn = !!(q || category || status || terms);
+  const filtersOn = !!(q || category || route || status || terms);
   const totalOutstanding = [...outstanding.values()].reduce((a, b) => a + b, 0);
   const overLimit = all.filter((c) => c.credit.is_credit_allowed && (outstanding.get(c.id) ?? 0) > num(c.credit.credit_limit)).length;
 
@@ -118,6 +121,13 @@ export function CustomersView() {
           <div className="text-[12px] text-fg-muted">{cityOf(c) || c.business_name || " "}</div>
         </div>
       ),
+    },
+    {
+      key: "route",
+      header: "Route",
+      sortValue: (c) => c.sales_route?.name ?? "",
+      cell: (c) => (c.sales_route ? <span className="text-fg">{c.sales_route.name}</span> : <span className="text-fg-subtle">—</span>),
+      hideBelow: "lg",
     },
     {
       key: "category",
@@ -303,6 +313,15 @@ export function CustomersView() {
                 </option>
               ))}
             </Select>
+            <Select aria-label="Filter by route" value={route} onChange={(e) => setRoute(e.target.value)} className="sm:w-48">
+              <option value="">All routes</option>
+              <option value="none">No route</option>
+              {salesRoutes.data?.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name}
+                </option>
+              ))}
+            </Select>
             <Select aria-label="Filter by payment terms" value={terms} onChange={(e) => setTerms(e.target.value)} className="sm:w-36">
               <option value="">All terms</option>
               <option value="credit">Credit allowed</option>
@@ -320,6 +339,7 @@ export function CustomersView() {
                 onClick={() => {
                   setQ("");
                   setCategory("");
+                  setRoute("");
                   setStatus("");
                   setTerms("");
                 }}

@@ -11,7 +11,7 @@ import { invalidate } from "@/lib/api/query";
 export interface MasterField {
   key: string;
   label: string;
-  type?: "text" | "number" | "date" | "email" | "textarea" | "select" | "checkbox";
+  type?: "text" | "number" | "date" | "email" | "password" | "textarea" | "select" | "checkbox";
   required?: boolean;
   /** For type "select". */
   options?: { value: string; label: string }[];
@@ -22,26 +22,39 @@ export interface MasterField {
   hint?: string;
   /** A code the ERP generates: hidden when creating, shown read-only when editing, never sent. */
   autoCode?: boolean;
+  /** Only on the create dialog: hidden and never sent when editing. */
+  createOnly?: boolean;
 }
 
 export type MasterValues = Record<string, string | boolean>;
 
+/** Sets body["a.b"] as body.a.b, so a dotted field key becomes a nested object. */
+function setPath(body: Record<string, unknown>, key: string, value: unknown) {
+  const parts = key.split(".");
+  let node = body;
+  for (const part of parts.slice(0, -1)) {
+    node[part] = (node[part] as Record<string, unknown> | undefined) ?? {};
+    node = node[part] as Record<string, unknown>;
+  }
+  node[parts[parts.length - 1]] = value;
+}
+
 /** The request body: trimmed text, numbers as numbers, empty values as null (or left out). */
-function toBody(fields: MasterField[], v: MasterValues) {
+function toBody(fields: MasterField[], v: MasterValues, editing: boolean) {
   const body: Record<string, unknown> = {};
   for (const f of fields) {
-    if (f.autoCode) continue;
+    if (f.autoCode || (f.createOnly && editing)) continue;
     const raw = v[f.key];
     if (f.type === "checkbox") {
-      body[f.key] = Boolean(raw);
+      setPath(body, f.key, Boolean(raw));
       continue;
     }
     const s = typeof raw === "string" ? raw.trim() : "";
     if (!s) {
-      if (!f.omitEmpty) body[f.key] = null;
+      if (!f.omitEmpty) setPath(body, f.key, null);
       continue;
     }
-    body[f.key] = f.type === "number" ? Number(s) : s;
+    setPath(body, f.key, f.type === "number" ? Number(s) : s);
   }
   return body;
 }
@@ -76,14 +89,14 @@ export function MasterFormDialog({
   const save = async () => {
     const e: Record<string, string> = {};
     for (const f of fields) {
-      if (f.autoCode) continue;
+      if (f.autoCode || (f.createOnly && editId)) continue;
       if (f.required && f.type !== "checkbox" && !String(v[f.key] ?? "").trim()) e[f.key] = `Enter the ${f.label.toLowerCase()}.`;
     }
     setErrors(e);
     if (Object.keys(e).length) return;
     setBusy(true);
     try {
-      const body = toBody(fields, v);
+      const body = toBody(fields, v, Boolean(editId));
       if (editId) await api.patch(`${path}/${editId}`, body);
       else await api.post(path, body);
       invalidate(path);
@@ -118,6 +131,7 @@ export function MasterFormDialog({
         <div className="grid grid-cols-1 gap-x-4 gap-y-5 @md:grid-cols-2">
           {fields.map((f) => {
             const value = v[f.key];
+            if (f.createOnly && editId) return null;
             if (f.autoCode) {
               if (!editId) return null;
               return (
