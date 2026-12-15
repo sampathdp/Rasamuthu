@@ -5,6 +5,7 @@ import {
   CalendarDays,
   MapPinned,
   Route,
+  RotateCcw,
   ScrollText,
   ShieldCheck,
   UserPlus,
@@ -84,6 +85,7 @@ export const NAV: NavSection[] = [
     items: [
       { href: "/sales/invoices", label: "Sales Invoices", icon: Receipt, permission: "sales.invoices.view" },
       { href: "/sales/history", label: "Invoice History", icon: FileText, permission: "sales.invoices.view" },
+      { href: "/sales/returns", label: "Sales Returns", icon: RotateCcw, permission: "sales.returns.create" },
     ],
   },
   {

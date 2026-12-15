@@ -12,6 +12,7 @@ use App\Modules\MobileSync\Handlers\CustomerReceiptSyncHandler;
 use App\Modules\MobileSync\Handlers\ExpenseSyncHandler;
 use App\Modules\MobileSync\Handlers\GpsPointsSyncHandler;
 use App\Modules\MobileSync\Handlers\SalesInvoiceSyncHandler;
+use App\Modules\MobileSync\Handlers\SalesReturnSyncHandler;
 use App\Modules\MobileSync\Services\SyncHandlerRegistry;
 use App\Modules\Tax\Services\TaxCalculator;
 use Illuminate\Contracts\Foundation\Application;
@@ -27,6 +28,7 @@ class ModulesServiceProvider extends ServiceProvider
     {
         $this->app->tag([
             SalesInvoiceSyncHandler::class,
+            SalesReturnSyncHandler::class,
             CustomerReceiptSyncHandler::class,
             ExpenseSyncHandler::class,
             GpsPointsSyncHandler::class,

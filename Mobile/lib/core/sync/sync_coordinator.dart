@@ -118,10 +118,11 @@ class SyncCoordinator extends Notifier<SyncState> {
     state = state.copyWith(running: true);
     final invoices = ref.read(invoiceOutboxProvider);
     final receipts = ref.read(receiptOutboxProvider);
+    final returns = ref.read(returnOutboxProvider);
     String? error;
     var networkFailed = false;
     try {
-      for (final outbox in [invoices, receipts]) {
+      for (final outbox in [invoices, receipts, returns]) {
         final result = await outbox.retryPendingDetailed();
         if (result.transportError != null) {
           error = result.transportError!.userMessage;
@@ -142,7 +143,8 @@ class SyncCoordinator extends Notifier<SyncState> {
     } finally {
       ref.invalidate(unconfirmedInvoicesProvider);
       ref.invalidate(unconfirmedReceiptsProvider);
-      final pending = (await invoices.list(status: OutboxStatus.pending)).length + (await receipts.list(status: OutboxStatus.pending)).length;
+      ref.invalidate(unconfirmedReturnsProvider);
+      final pending = (await invoices.list(status: OutboxStatus.pending)).length + (await receipts.list(status: OutboxStatus.pending)).length + (await returns.list(status: OutboxStatus.pending)).length;
       state = state.copyWith(
         running: false,
         pending: pending,

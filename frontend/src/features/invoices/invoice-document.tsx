@@ -17,6 +17,7 @@ import type { SalesInvoice } from "@/lib/api/types";
 import { amount, date, dateTime, label, money, num, qty } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { printReceipt, receiptHtml } from "./invoice-receipt";
+import { ReturnDialog } from "../returns/return-dialog";
 
 export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; onBack: () => void }) {
   const toast = useToast();
@@ -28,6 +29,7 @@ export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; on
   const branches = useBranches();
   const [confirm, setConfirm] = useState<null | "post" | "cancel" | "reverse">(null);
   const [busy, setBusy] = useState(false);
+  const [returning, setReturning] = useState(false);
 
   const customer = customers.data?.find((c) => c.id === invoice.customer?.id);
   const warehouse = warehouses.data?.find((w) => w.id === invoice.warehouse?.id);
@@ -69,6 +71,11 @@ export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; on
             {draft && can("sales.invoices.cancel") && (
               <Button variant="ghost" icon={Ban} className="text-danger hover:text-danger" onClick={() => setConfirm("cancel")}>
                 Cancel draft
+              </Button>
+            )}
+            {posted && can("sales.returns.create") && (
+              <Button variant="ghost" icon={RotateCcw} onClick={() => setReturning(true)}>
+                Return goods
               </Button>
             )}
             {canReverse && (
@@ -215,6 +222,7 @@ export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; on
           </>
         }
       />
+      <ReturnDialog key={invoice.id} invoice={invoice} open={returning} onClose={() => setReturning(false)} />
       <CancelDialog
         open={confirm === "cancel"}
         busy={busy}

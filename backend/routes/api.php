@@ -35,6 +35,7 @@ use App\Modules\Representatives\Http\Controllers\SalesRepresentativeController;
 use App\Modules\Representatives\Http\Controllers\SalesRouteController;
 use App\Modules\Sales\Http\Controllers\CommercialController;
 use App\Modules\Sales\Http\Controllers\SalesInvoiceController;
+use App\Modules\Sales\Http\Controllers\SalesReturnController;
 use App\Modules\Suppliers\Http\Controllers\SupplierController;
 use App\Modules\Tax\Http\Controllers\TaxCategoryController;
 use App\Modules\Tax\Http\Controllers\TaxConfigurationController;
@@ -313,6 +314,10 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             Route::post('sales/invoices/{salesInvoice}/post', [SalesInvoiceController::class, 'post'])->middleware(['can:sales.invoices.post', 'idempotent'])->name('sales.invoices.post');
             Route::post('sales/invoices/{salesInvoice}/cancel', [SalesInvoiceController::class, 'cancel'])->middleware('can:sales.invoices.cancel')->name('sales.invoices.cancel');
             Route::post('sales/invoices/{salesInvoice}/reverse', [SalesInvoiceController::class, 'reverse'])->middleware(['can:sales.invoices.cancel', 'idempotent'])->name('sales.invoices.reverse');
+
+            Route::get('sales/returns', [SalesReturnController::class, 'index'])->middleware('can:sales.returns.create')->name('sales.returns.index');
+            Route::post('sales/returns', [SalesReturnController::class, 'store'])->middleware(['can:sales.returns.create', 'idempotent'])->name('sales.returns.store');
+            Route::get('sales/returns/{salesReturn}', [SalesReturnController::class, 'show'])->middleware('can:sales.returns.create')->name('sales.returns.show');
 
             Route::get('collections/receipts', [CustomerReceiptController::class, 'index'])->middleware('can:collections.receipts.view')->name('collections.receipts.index');
             Route::get('collections/payment-methods', [CustomerReceiptController::class, 'paymentMethods'])->middleware('can:collections.receipts.view')->name('collections.payment-methods.index');

@@ -122,6 +122,7 @@ class InvoiceOutbox {
   static const _table = 'outbox';
   static const invoiceType = 'sales_invoice';
   static const receiptType = 'customer_receipt';
+  static const returnType = 'sales_return';
 
   Future<OutboxEntry> enqueue({required Map<String, dynamic> payload, required Map<String, dynamic> summary, String? clientTransactionId}) async {
     final db = await _db.db;
@@ -288,3 +289,11 @@ final invoiceOutboxProvider = Provider<InvoiceOutbox>((ref) => InvoiceOutbox(ref
 
 /// Unconfirmed invoices (pending or rejected), refreshed by invalidation.
 final unconfirmedInvoicesProvider = FutureProvider.autoDispose<List<OutboxEntry>>((ref) => ref.watch(invoiceOutboxProvider).unconfirmed());
+
+/// Customer returns waiting in the same exactly-once outbox, under their own type.
+final returnOutboxProvider = Provider<InvoiceOutbox>(
+  (ref) => InvoiceOutbox(ref.watch(localDbProvider), ref.watch(syncClientProvider), type: InvoiceOutbox.returnType, noun: 'return'),
+);
+
+/// Unconfirmed returns (pending or rejected), refreshed by invalidation.
+final unconfirmedReturnsProvider = FutureProvider.autoDispose<List<OutboxEntry>>((ref) => ref.watch(returnOutboxProvider).unconfirmed());

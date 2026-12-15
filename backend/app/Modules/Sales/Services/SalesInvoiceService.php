@@ -365,6 +365,10 @@ class SalesInvoiceService
                 throw new BusinessRuleException('INVOICE_HAS_ALLOCATIONS', 'Remove receipt and credit-note allocations before reversing this invoice.');
             }
 
+            if (DB::table('sales_returns')->where('sales_invoice_id', $locked->id)->where('status', DocumentStatus::Posted->value)->exists()) {
+                throw new BusinessRuleException('INVOICE_HAS_RETURNS', 'Goods were returned against this invoice, so it can no longer be reversed.', status: 409);
+            }
+
             $original = $this->journals->findBySource(SalesInvoice::SOURCE_TYPE, (int) $locked->id, 'posting')
                 ?? throw new BusinessRuleException('JOURNAL_NOT_FOUND', 'The posting journal of this invoice was not found.');
             $reversal = $this->journals->reverse($original, "Invoice {$locked->invoice_number} reversed: {$reason}");

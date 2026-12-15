@@ -353,6 +353,22 @@ export interface SalesInvoice {
   }[];
 }
 
+export interface SalesReturn {
+  id: Ulid;
+  return_number: string;
+  status: DocumentStatus;
+  origin: string;
+  return_date: DateString;
+  reason: string | null;
+  net_total: string;
+  tax_total: string;
+  grand_total: string;
+  invoice?: { id: Ulid; invoice_number: string } | null;
+  customer?: { id: Ulid; code: string; name: string };
+  sales_representative?: { id: Ulid; code: string; name: string } | null;
+  posted_at: Timestamp | null;
+}
+
 export interface CreditCheck {
   customer: Ref;
   is_credit_allowed: boolean;

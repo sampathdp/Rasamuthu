@@ -78,6 +78,7 @@ class Perm {
   static const loadingSheetsConfirm = 'inventory.loading_sheets.confirm';
   static const invoicesView = 'sales.invoices.view';
   static const invoicesCreate = 'sales.invoices.create';
+  static const returnsCreate = 'sales.returns.create';
   static const pricesOverride = 'sales.prices.override';
   static const receiptsView = 'collections.receipts.view';
   static const receiptsCreate = 'collections.receipts.create';

@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+
+import '../../authentication/application/session_controller.dart';
+import '../../authentication/data/auth_models.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
@@ -59,7 +63,18 @@ class InvoiceDetailScreen extends ConsumerWidget {
           onRefresh: () async => ref.invalidate(invoiceProvider(invoiceId)),
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
-            children: [InvoiceDocument(invoice: inv)],
+            children: [
+              InvoiceDocument(invoice: inv),
+              if (inv.status == 'posted' && ref.watch(sessionProvider.select((s) => s.can(Perm.returnsCreate))))
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: OutlinedButton.icon(
+                    onPressed: () => context.push('/invoices/${inv.id}/return'),
+                    icon: const Icon(Icons.assignment_return_rounded),
+                    label: const Text('Return goods'),
+                  ),
+                ),
+            ],
           ),
         ),
       ),

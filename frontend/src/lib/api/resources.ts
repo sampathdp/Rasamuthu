@@ -53,6 +53,7 @@ export const PATHS = {
   grns: "purchasing/grns",
   productionEntries: "production/entries",
   invoices: "sales/invoices",
+  salesReturns: "sales/returns",
   reports: "reports",
 } as const;
 
