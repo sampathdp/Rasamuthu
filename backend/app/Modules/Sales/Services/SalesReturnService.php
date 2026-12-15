@@ -231,7 +231,7 @@ class SalesReturnService
             return BigDecimal::zero();
         }
 
-        return Decimal::of($amount)->multipliedBy($part)->dividedBy($whole, 6, RoundingMode::HALF_UP);
+        return Decimal::of($amount)->multipliedBy($part)->dividedBy($whole, 6, RoundingMode::HalfUp);
     }
 
     private function portionDelta(string $amount, BigDecimal $before, BigDecimal $quantity, BigDecimal $whole): BigDecimal
