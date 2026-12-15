@@ -84,20 +84,20 @@ class RepresentativeApiTest extends TestCase
         $this->actingWithPermissions(['master_data.representatives.manage', 'users.manage']);
         $payload = [
             'name' => 'Nimal Silva', 'branch_id' => $this->branch->ulid, 'phone' => '0771234567',
-            'login' => ['username' => 'nimal.silva', 'password' => 'Str0ngPassword1'],
+            'login' => ['username' => 'nimal_silva', 'password' => 'Str0ngPassword1'],
         ];
 
         $id = $this->postJson('/api/v1/master-data/sales-representatives', $payload)
-            ->assertCreated()->assertJsonPath('data.user.username', 'nimal.silva')->json('data.id');
+            ->assertCreated()->assertJsonPath('data.user.username', 'nimal_silva')->json('data.id');
 
-        $user = User::query()->where('username', 'nimal.silva')->firstOrFail();
+        $user = User::query()->where('username', 'nimal_silva')->firstOrFail();
         $this->assertSame($user->id, SalesRepresentative::query()->where('ulid', $id)->firstOrFail()->user_id);
         $this->assertTrue($user->roles()->where('code', 'sales_representative')->exists());
         $this->assertTrue($user->must_change_password);
 
         $this->postJson('/api/v1/master-data/sales-representatives', $payload)
             ->assertStatus(422)->assertJsonValidationErrors(['login.username'], 'error.details');
-        $this->postJson('/api/v1/master-data/sales-representatives', ['name' => 'Both', 'branch_id' => $this->branch->ulid, 'user_id' => $user->ulid, 'login' => ['username' => 'x.y', 'password' => 'Str0ngPassword1']])
+        $this->postJson('/api/v1/master-data/sales-representatives', ['name' => 'Both', 'branch_id' => $this->branch->ulid, 'user_id' => $user->ulid, 'login' => ['username' => 'x_y', 'password' => 'Str0ngPassword1']])
             ->assertStatus(422);
     }
 
@@ -106,9 +106,9 @@ class RepresentativeApiTest extends TestCase
         $this->actingWithPermissions(['master_data.representatives.manage']);
 
         $this->postJson('/api/v1/master-data/sales-representatives', [
-            'name' => 'No Rights', 'branch_id' => $this->branch->ulid, 'login' => ['username' => 'no.rights', 'password' => 'Str0ngPassword1'],
+            'name' => 'No Rights', 'branch_id' => $this->branch->ulid, 'login' => ['username' => 'no_rights', 'password' => 'Str0ngPassword1'],
         ])->assertStatus(422)->assertJsonValidationErrors(['login'], 'error.details');
-        $this->assertDatabaseMissing('users', ['username' => 'no.rights']);
+        $this->assertDatabaseMissing('users', ['username' => 'no_rights']);
     }
 
     public function test_device_ownership_follows_the_linked_user_and_cannot_be_opened_up(): void
