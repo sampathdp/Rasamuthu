@@ -427,6 +427,16 @@ class _SubmitBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final problems = draft.problems;
     final enabled = draft.canSubmit && deviceActive;
+    // Always say why the button is locked, so the representative is never left guessing.
+    final String? reason = enabled || draft.submitting
+        ? null
+        : problems.isNotEmpty
+            ? problems.first
+            : draft.anyLoading
+                ? 'Checking prices, discounts and credit with the server…'
+                : !deviceActive
+                    ? 'This device is not approved yet. Ask an administrator to approve it.'
+                    : null;
     return SafeArea(
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
@@ -438,11 +448,11 @@ class _SubmitBar extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (problems.isNotEmpty && draft.lines.isNotEmpty)
+            if (reason != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Text(
-                  problems.first,
+                  reason,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: AppColors.danger, fontSize: 12.5),

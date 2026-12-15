@@ -111,6 +111,12 @@ class DocumentNumberService
      * let two first documents deadlock on the unique index gap; committed independently, the
      * row is visible to the locking read and concurrent creators are absorbed by INSERT IGNORE.
      *
+     * Existence is also checked on the autocommit connection. The caller's plain read uses the
+     * transaction's REPEATABLE READ snapshot, which cannot see a row the autocommit connection
+     * created after that snapshot (for example the second journal entry of the first invoice of
+     * a year). INSERT IGNORE of such a row would wait for the shared lock on the row this same
+     * transaction already holds FOR UPDATE, blocking until innodb_lock_wait_timeout.
+     *
      * @param  array{prefix: string, padding?: int}  $config
      */
     private function lockSequence(string $documentType, string $scopeKey, array $config, ?int $branchId): DocumentSequence
@@ -118,7 +124,11 @@ class DocumentNumberService
         $exists = DocumentSequence::query()
             ->where('document_type', $documentType)
             ->where('scope_key', $scopeKey)
-            ->exists();
+            ->exists()
+            || $this->autocommitConnection()->table('document_sequences')
+                ->where('document_type', $documentType)
+                ->where('scope_key', $scopeKey)
+                ->exists();
 
         if (! $exists) {
             $this->autocommitConnection()->table('document_sequences')->insertOrIgnore([
