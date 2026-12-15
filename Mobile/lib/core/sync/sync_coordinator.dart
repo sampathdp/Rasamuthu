@@ -57,7 +57,7 @@ class SyncState {
 class SyncCoordinator extends Notifier<SyncState> {
   static Duration interval = const Duration(minutes: 2);
 
-  /// How often an open, online app re-checks the saved copy (history is itself limited to every 10 minutes).
+  /// How often an open, online app re-checks the saved copy (history is itself limited to every 10 minutes). Zero turns it off, as tests do.
   static Duration refreshInterval = const Duration(minutes: 10);
 
   StreamSubscription<List<ConnectivityResult>>? _sub;
@@ -76,9 +76,11 @@ class SyncCoordinator extends Notifier<SyncState> {
       _refreshTimer?.cancel();
     });
     // Keeps the offline copy fresh while the app stays open and online.
-    _refreshTimer = Timer.periodic(refreshInterval, (_) {
-      if (_platformOnline != false) syncNow().ignore();
-    });
+    if (refreshInterval > Duration.zero) {
+      _refreshTimer = Timer.periodic(refreshInterval, (_) {
+        if (_platformOnline != false) syncNow().ignore();
+      });
+    }
     _sub = ref.read(connectivityStreamProvider).listen(_onConnectivity, onError: (_) {});
     Future.microtask(() async {
       try {

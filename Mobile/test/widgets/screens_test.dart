@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:rasamuthu_erp_mobile/core/sync/sync_coordinator.dart';
 import 'package:rasamuthu_erp_mobile/core/theme/app_theme.dart';
 import 'package:rasamuthu_erp_mobile/features/authentication/application/session_controller.dart';
 import 'package:rasamuthu_erp_mobile/features/collections/presentation/collections_screen.dart';
@@ -13,6 +14,8 @@ Widget _app(ProviderContainer c, Widget child) =>
     UncontrolledProviderScope(container: c, child: MaterialApp(theme: AppTheme.light(), home: child));
 
 void main() {
+  setUpAll(() => SyncCoordinator.refreshInterval = Duration.zero);
+
   testWidgets('invoice document shows the server totals and tax breakdown', (tester) async {
     final c = makeContainer(FakeApi());
     await tester.pumpWidget(_app(c, Scaffold(body: SingleChildScrollView(child: InvoiceDocument(invoice: SalesInvoice.fromJson(invoiceJson()))))));
