@@ -35,6 +35,21 @@ class SnapshotStore {
   static const _generatedAtKey = 'snapshot_generated_at';
   static const _businessDateKey = 'snapshot_business_date';
   static const _profileKey = 'session_profile';
+  static const historyKey = 'history_saved_at';
+  static const historyVersionKey = 'history_version';
+
+  /// Bump when a new section is added, so an updated app downloads it on its first sync.
+  static const historyVersion = '2';
+
+  /// Saves recent invoices and receipts for the dashboard and lists. Kept apart from [save] so a
+  /// failed history download never removes the daily copy.
+  Future<void> saveHistory(Map<String, List<Map<String, dynamic>>> sections) async {
+    for (final e in sections.entries) {
+      await _write(e.key, e.value);
+    }
+    await _putKv(await _db.db, historyVersionKey, historyVersion);
+    await _putKv(await _db.db, historyKey, DateTime.now().toUtc().toIso8601String());
+  }
 
   /// Replaces the saved download. Runs in one transaction so a crash keeps the previous copy.
   Future<void> save(Map<String, dynamic> data) async {

@@ -188,7 +188,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
           const Notice(
             tone: NoticeTone.warning,
             title: 'No cash float',
-            message: 'You have no cash float, so cash and cheques cannot be recorded. Ask the office to add one under Cash & Bank Accounts.',
+            message: 'Cash and cheques are recorded into your own cash float, and this login has none. Only a sales representative login has a float. If you are a representative, ask the office to add one under Cash & Bank Accounts. Bank transfers and cards still work.',
           ),
           const SizedBox(height: 12),
         ],

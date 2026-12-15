@@ -63,6 +63,7 @@ return [
         'warehouse' => ['prefix' => 'WH', 'padding' => 3],
         'sales_representative' => ['prefix' => 'REP', 'padding' => 3],
         'sales_route' => ['prefix' => 'RT', 'padding' => 3],
+        'representative_float' => ['prefix' => 'FLT', 'padding' => 5],
     ],
 
     /*

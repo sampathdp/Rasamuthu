@@ -120,6 +120,16 @@ class CashBankAccountService
     }
 
     /**
+     * Whether the chart of accounts has the parent account representative floats are created
+     * under, and a free code in its range, so a float needs no ledger account chosen by hand.
+     */
+    public function floatLedgerAvailable(): bool
+    {
+        return Account::query()->where('code', self::GL_RANGES['float']['parent'])->exists()
+            && $this->nextGlCode('float') !== null;
+    }
+
+    /**
      * The code a new GL sub-account would get, or null when the range is full.
      */
     public function nextGlCode(string $purpose): ?string

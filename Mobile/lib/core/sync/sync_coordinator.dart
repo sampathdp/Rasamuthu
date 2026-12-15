@@ -9,6 +9,7 @@ import '../../features/collections/data/collection_repository.dart';
 import '../../features/invoices/data/invoice_outbox.dart';
 import '../../features/location/application/tracking_controller.dart';
 import '../offline/invoice_numbers.dart';
+import '../providers.dart';
 import '../offline/snapshot_controller.dart';
 
 /// Whether the phone has a network the app can use.
@@ -56,8 +57,12 @@ class SyncState {
 class SyncCoordinator extends Notifier<SyncState> {
   static Duration interval = const Duration(minutes: 2);
 
+  /// How often an open, online app re-checks the saved copy (history is itself limited to every 10 minutes).
+  static Duration refreshInterval = const Duration(minutes: 10);
+
   StreamSubscription<List<ConnectivityResult>>? _sub;
   Timer? _timer;
+  Timer? _refreshTimer;
   Future<void>? _running;
 
   /// Last platform report: false only when the phone has no network interface at all.
@@ -68,6 +73,11 @@ class SyncCoordinator extends Notifier<SyncState> {
     ref.onDispose(() {
       _sub?.cancel();
       _timer?.cancel();
+      _refreshTimer?.cancel();
+    });
+    // Keeps the offline copy fresh while the app stays open and online.
+    _refreshTimer = Timer.periodic(refreshInterval, (_) {
+      if (_platformOnline != false) syncNow().ignore();
     });
     _sub = ref.read(connectivityStreamProvider).listen(_onConnectivity, onError: (_) {});
     Future.microtask(() async {
@@ -136,6 +146,8 @@ class SyncCoordinator extends Notifier<SyncState> {
       // First connection of the day: download customers, prices and stock for offline billing.
       // After the outboxes, so bills made offline are on the server before stock is read.
       if (!networkFailed) await ref.read(snapshotControllerProvider.notifier).refresh();
+      // Saved invoices and receipts for the dashboard and lists while offline. Best effort.
+      if (!networkFailed) await ref.read(historyCacheProvider).refresh().catchError((_) {});
       // Keep a stock of invoice numbers on the phone for the next time the signal drops.
       if (!networkFailed) await ref.read(invoiceNumbersProvider).topUp();
     } catch (e) {

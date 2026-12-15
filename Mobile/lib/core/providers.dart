@@ -6,6 +6,7 @@ import 'api/api_client.dart';
 import 'auth/secure_store.dart';
 import 'config/app_config.dart';
 import 'device/device_identity.dart';
+import 'offline/history_cache.dart';
 import 'offline/offline_resolver.dart';
 import 'offline/snapshot_store.dart';
 import 'storage/local_db.dart';
@@ -38,6 +39,9 @@ final apiClientProvider = Provider<ApiClient>((ref) {
     ..offlinePost = resolver.post
     ..knownOffline = () => ref.read(syncCoordinatorProvider).offline;
 });
+
+/// Recent invoices and receipts kept for offline use.
+final historyCacheProvider = Provider<HistoryCache>((ref) => HistoryCache(ref.watch(apiClientProvider), ref.watch(snapshotStoreProvider)));
 
 final authRepositoryProvider =
     Provider<AuthRepository>((ref) => AuthRepository(ref.watch(apiClientProvider), ref.watch(deviceIdentityProvider)));

@@ -7,6 +7,8 @@ use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Services\DocumentNumberService;
 use App\Modules\Identity\Services\UserService;
 use App\Modules\MasterData\Enums\MasterDataStatus;
+use App\Modules\MasterData\Models\CashBankAccount;
+use App\Modules\MasterData\Services\CashBankAccountService;
 use App\Modules\Representatives\Models\SalesRepresentative;
 use App\Modules\Warehouses\Enums\WarehouseType;
 use App\Modules\Warehouses\Models\Warehouse;
@@ -27,6 +29,7 @@ class SalesRepresentativeService
         private readonly AuditLogger $auditLogger,
         private readonly DocumentNumberService $numbers,
         private readonly UserService $users,
+        private readonly CashBankAccountService $cashBankAccounts,
     ) {}
 
     /**
@@ -57,8 +60,45 @@ class SalesRepresentativeService
             $representative = SalesRepresentative::query()->create($data + ['status' => MasterDataStatus::Active->value])->refresh();
             $this->auditLogger->record('representative_created', 'master_data', $representative, newValues: $representative->only(array_keys($data)));
             $this->ensureWarehouse($representative);
+            $this->ensureFloat($representative);
 
             return $representative;
+        });
+    }
+
+    /**
+     * Idempotent: gives the representative the cash float their cash and cheque collections go
+     * into (BD-12). Returns the existing active float, a new one, or null when the chart of
+     * accounts has no room for one; "representatives:ensure-floats" fills those in later.
+     */
+    public function ensureFloat(SalesRepresentative $representative): ?CashBankAccount
+    {
+        return DB::transaction(function () use ($representative): ?CashBankAccount {
+            SalesRepresentative::query()->whereKey($representative->id)->lockForUpdate()->firstOrFail();
+
+            $existing = CashBankAccount::query()
+                ->where('sales_representative_id', $representative->id)
+                ->where('is_active', true)
+                ->first();
+            if ($existing !== null) {
+                return $existing;
+            }
+            if (! $this->cashBankAccounts->floatLedgerAvailable()) {
+                return null;
+            }
+
+            $code = $this->numbers->nextMasterCode(
+                'representative_float',
+                fn (string $candidate): bool => CashBankAccount::query()->where('code', $candidate)->exists(),
+            );
+
+            return $this->cashBankAccounts->create([
+                'code' => $code,
+                'name' => mb_substr("Cash float {$representative->code} {$representative->name}", 0, 150),
+                'account_kind' => 'cash',
+                'branch_id' => $representative->branch_id,
+                'sales_representative_id' => $representative->id,
+            ]);
         });
     }
 
@@ -135,6 +175,9 @@ class SalesRepresentativeService
             $representative->status = $status->value;
             $this->auditLogger->recordModelChanges($status === MasterDataStatus::Active ? 'representative_activated' : 'representative_deactivated', 'master_data', $representative);
             $representative->save();
+            if ($status === MasterDataStatus::Active) {
+                $this->ensureFloat($representative);
+            }
 
             return $representative;
         });

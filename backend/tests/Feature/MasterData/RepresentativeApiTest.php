@@ -4,9 +4,11 @@ namespace Tests\Feature\MasterData;
 
 use App\Modules\Core\Models\Branch;
 use App\Modules\Identity\Models\User;
+use App\Modules\MasterData\Models\CashBankAccount;
 use App\Modules\MobileSync\Models\MobileDevice;
 use App\Modules\MobileSync\Services\DeviceService;
 use App\Modules\Representatives\Models\SalesRepresentative;
+use App\Modules\Representatives\Services\SalesRepresentativeService;
 use App\Modules\Warehouses\Enums\WarehouseType;
 use App\Modules\Warehouses\Models\Warehouse;
 use Illuminate\Support\Facades\DB;
@@ -47,6 +49,54 @@ class RepresentativeApiTest extends TestCase
             ->assertStatus(409)->assertJsonPath('error.code', 'REPRESENTATIVE_HAS_STOCK_HISTORY');
         $this->postJson("/api/v1/master-data/sales-representatives/{$id}/deactivate")
             ->assertStatus(409)->assertJsonPath('error.code', 'REPRESENTATIVE_HAS_STOCK');
+    }
+
+    public function test_a_representative_gets_their_own_cash_float_when_created(): void
+    {
+        $this->actingWithPermissions(['master_data.representatives.manage']);
+
+        $id = $this->postJson('/api/v1/master-data/sales-representatives', ['code' => 'REP-FL', 'name' => 'Float owner', 'branch_id' => $this->branch->ulid])
+            ->assertCreated()->json('data.id');
+        $representative = SalesRepresentative::query()->where('ulid', $id)->firstOrFail();
+
+        $float = CashBankAccount::query()->where('sales_representative_id', $representative->id)->get();
+        $this->assertCount(1, $float);
+        $this->assertSame('cash', $float->first()->account_kind);
+        $this->assertTrue($float->first()->is_active);
+        $this->assertSame($this->branch->id, (int) $float->first()->branch_id);
+        $this->assertStringStartsWith('FLT-', $float->first()->code);
+    }
+
+    public function test_ensure_float_is_idempotent_and_backfills_a_representative_without_one(): void
+    {
+        $representative = SalesRepresentative::factory()->create(['branch_id' => $this->branch->id]);
+        $service = app(SalesRepresentativeService::class);
+
+        $this->assertSame(0, CashBankAccount::query()->where('sales_representative_id', $representative->id)->count());
+
+        $first = $service->ensureFloat($representative);
+        $second = $service->ensureFloat($representative);
+
+        $this->assertNotNull($first);
+        $this->assertSame($first->id, $second->id);
+        $this->assertSame(1, CashBankAccount::query()->where('sales_representative_id', $representative->id)->count());
+
+        $this->artisan('representatives:ensure-floats')->assertSuccessful();
+        $this->assertSame(1, CashBankAccount::query()->where('sales_representative_id', $representative->id)->count());
+    }
+
+    public function test_reactivating_a_representative_restores_a_missing_float(): void
+    {
+        $this->actingWithPermissions(['master_data.representatives.manage']);
+        $id = $this->postJson('/api/v1/master-data/sales-representatives', ['code' => 'REP-RA', 'name' => 'Comes back', 'branch_id' => $this->branch->ulid])
+            ->assertCreated()->json('data.id');
+        $representative = SalesRepresentative::query()->where('ulid', $id)->firstOrFail();
+        $this->postJson("/api/v1/master-data/sales-representatives/{$id}/deactivate")->assertOk();
+        CashBankAccount::query()->where('sales_representative_id', $representative->id)->update(['is_active' => false]);
+
+        $this->postJson("/api/v1/master-data/sales-representatives/{$id}/activate")->assertOk();
+
+        $this->assertSame(1, CashBankAccount::query()->where('sales_representative_id', $representative->id)->where('is_active', true)->count());
     }
 
     public function test_representative_is_created_linked_to_a_user_and_moved_between_branches(): void

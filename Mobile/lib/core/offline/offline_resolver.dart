@@ -1,5 +1,6 @@
 import '../utils/decimal.dart';
 import '../utils/json.dart';
+import 'history_cache.dart';
 import 'snapshot_store.dart';
 
 /// Answers the API calls the invoice screens make, from the saved daily download, when the
@@ -17,12 +18,33 @@ class OfflineResolver {
 
   static final _customerPath = RegExp(r'^master-data/customers/([^/]+)$');
   static final _productPath = RegExp(r'^master-data/products/([^/]+)$');
+  static final _invoicePath = RegExp(r'^sales/invoices/([^/]+)$');
+  static final _sheetPath = RegExp(r'^inventory/loading-sheets/([^/]+)$');
   static final _creditPath = RegExp(r'^commercial/customers/([^/]+)/credit-check$');
 
   /// The response body (an envelope with `data` and optional `meta`) or `null` when unsupported.
   Future<Map<String, dynamic>?> get(String path, Map<String, dynamic>? query) async {
-    if (!await _store.hasData) return null;
     final q = query ?? const {};
+
+    // Saved history (dashboard figures, invoice and receipt lists) needs no daily copy.
+    if (path == 'sales/invoices') return _history('invoices', q, 'invoice_date', ['invoice_number', 'client_reference']);
+    if (path == 'collections/receipts') return _history('receipts', q, 'receipt_date', ['receipt_number', 'reference']);
+    if (path == 'inventory/movements') return _history('movements', q, 'created_at', const []);
+    if (path == 'inventory/loading-sheets') return _history('sheets', q, 'created_at', const []);
+    final sheet = _sheetPath.firstMatch(path);
+    if (sheet != null) {
+      final id = sheet.group(1);
+      final rows = await _store.list('sheet_details');
+      final found = rows.where((r) => r['id'] == id).firstOrNull ?? (await _store.list('sheets')).where((r) => r['id'] == id).firstOrNull;
+      return found == null ? null : {'data': found};
+    }
+    final invoice = _invoicePath.firstMatch(path);
+    if (invoice != null) {
+      final found = (await _store.list('invoices')).where((i) => i['id'] == invoice.group(1)).firstOrNull;
+      return found == null ? null : {'data': found};
+    }
+
+    if (!await _store.hasData) return null;
 
     if (path == 'master-data/customers') return _customers(q);
     if (path == 'master-data/products') return _products(q);
@@ -50,6 +72,11 @@ class OfflineResolver {
     if (!await _store.hasData) return null;
     if (path == 'pricing/discount-check') return {'data': await _discountCheck(asMap(body) ?? const {})};
     return null;
+  }
+
+  Future<Map<String, dynamic>?> _history(String section, Map<String, dynamic> q, String dateField, List<String> searchFields) async {
+    if (await _store.readKv(SnapshotStore.historyKey) == null) return null;
+    return _page(filterHistory(await _store.list(section), q, dateField: dateField, searchFields: searchFields), q);
   }
 
   // --- Lists -------------------------------------------------------------------------------
@@ -105,7 +132,9 @@ class OfflineResolver {
   Future<Map<String, dynamic>> _stock(Map<String, dynamic> q) async {
     final product = asString(q['product_id']);
     final warehouse = asString(q['warehouse_id']);
+    final inStock = asBool(q['only_in_stock']) == true;
     final rows = (await _store.list('stock'))
+        .where((s) => !inStock || (Dec.tryParse(asString(s['quantity'])) ?? Dec.zero) > Dec.zero)
         .where((s) => product == null || s['product_id'] == product)
         .where((s) => warehouse == null || s['warehouse_id'] == warehouse)
         .toList();

@@ -200,13 +200,14 @@ class SessionController extends Notifier<SessionState> {
     });
   }
 
-  /// Signs in from the saved profile. Only an approved device with a saved daily copy qualifies,
-  /// since that is the only case where the app can work without the server.
+  /// Signs in from the saved profile. Only an approved device qualifies. A saved daily
+  /// copy is not required: without one billing is unavailable offline, but the app stays signed in
+  /// instead of dropping to the login screen.
   Future<bool> _restoreSavedProfile() async {
     final store = ref.read(snapshotStoreProvider);
     final profile = await store.loadProfile();
     final user = asMap(profile?['user']);
-    if (profile == null || user == null || profile['device_active'] != true || !await store.hasData) return false;
+    if (profile == null || user == null || profile['device_active'] != true) return false;
     state = SessionState(
       status: SessionStatus.authenticated,
       user: AppUser.fromJson(user),

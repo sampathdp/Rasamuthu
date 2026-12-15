@@ -98,6 +98,7 @@ export function LoadingSheetEditor({ onExit, onSaved }: { onExit: () => void; on
   );
   const sourceId = v.type === "load" ? v.warehouseId : (repWarehouse?.id ?? "");
   const stock = useMemo(() => stockIndex(balances.data, sourceId), [balances.data, sourceId]);
+  const allowNegative = !!(warehouses.data ?? []).find((w) => w.id === sourceId)?.allow_negative_stock;
   const used = new Set(v.lines.map((l) => l.productId).filter(Boolean));
   const filled = v.lines.filter((l) => l.productId).length;
   const text = TYPE_TEXT[v.type];
@@ -251,7 +252,7 @@ export function LoadingSheetEditor({ onExit, onSaved }: { onExit: () => void; on
                     const p = products.get(l.productId);
                     const units = unitsFor(p);
                     const available = p ? (stock.get(p.id) ?? 0) : 0;
-                    const over = !!p && !!balances.data && sourceId !== "" && l.qty > 0 && l.qty > available;
+                    const over = !allowNegative && !!p && !!balances.data && sourceId !== "" && l.qty > 0 && l.qty > available;
                     return (
                       <tr key={l.key} className="border-b border-border align-top last:border-0">
                         <td className="px-3 py-3 text-fg-subtle tnum">{i + 1}</td>

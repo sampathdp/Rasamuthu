@@ -90,6 +90,20 @@ void main() {
     expect(await empty.get('master-data/customers', null), isNull);
   });
 
+  test('saved invoices answer the dashboard and list queries', () async {
+    expect(await resolver.get('sales/invoices', {'per_page': 10}), isNull);
+    await container.read(snapshotStoreProvider).saveHistory({'invoices': [
+      {'id': 'i1', 'invoice_number': 'INV-1', 'invoice_date': '2026-12-15', 'status': 'posted', 'payment_status': 'unpaid', 'customer': {'id': 'c1'}},
+      {'id': 'i2', 'invoice_number': 'INV-2', 'invoice_date': '2026-12-10', 'status': 'posted', 'payment_status': 'paid', 'customer': {'id': 'c1'}},
+    ]}..addAll({'receipts': <Map<String, dynamic>>[]}));
+    final today = await resolver.get('sales/invoices', {'date_from': '2026-12-15', 'date_to': '2026-12-15'});
+    expect(today!['meta']['total'], 1);
+    final unpaid = await resolver.get('sales/invoices', {'payment_status': 'unpaid', 'search': 'inv-1'});
+    expect((unpaid!['data'] as List).single['id'], 'i1');
+    expect((await resolver.get('sales/invoices/i2', null))!['data']['invoice_number'], 'INV-2');
+    expect((await resolver.get('collections/receipts', {}))!['meta']['total'], 0);
+  });
+
   test('customer list is searchable and paged like the server', () async {
     final all = await resolver.get('master-data/customers', {'per_page': 1, 'page': 2});
     expect((all!['data'] as List).single['code'], 'C002');
