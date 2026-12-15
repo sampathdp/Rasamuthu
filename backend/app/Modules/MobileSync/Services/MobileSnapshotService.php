@@ -108,7 +108,7 @@ class MobileSnapshotService
             ->join('products as p', 'p.id', '=', 'v.product_id')
             ->join('warehouses as w', 'w.id', '=', 'v.warehouse_id')
             ->join('units_of_measure as u', 'u.id', '=', 'p.base_unit_id')
-            ->whereIn('v.warehouse_id', $allowed === null ? $warehouseIds : array_values(array_intersect($allowed, $warehouseIds)) ?: [0])
+            ->whereIn('v.warehouse_id', $allowed === null ? $warehouseIds : (array_values(array_intersect($allowed, $warehouseIds)) ?: [0]))
             ->select(['p.ulid as product_id', 'p.code as product_code', 'p.name as product_name', 'w.ulid as warehouse_id', 'w.code as warehouse_code', 'w.name as warehouse_name', 'u.code as unit', 'v.quantity', 'v.updated_at'])
             ->get()
             ->map(fn ($row): array => (array) $row)
