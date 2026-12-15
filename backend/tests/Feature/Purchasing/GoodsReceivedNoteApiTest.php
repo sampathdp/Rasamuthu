@@ -115,7 +115,7 @@ class GoodsReceivedNoteApiTest extends TestCase
     public function test_updating_a_draft_replaces_its_lines_and_total(): void
     {
         $this->actingWithPermissions(self::ALL_PERMISSIONS);
-        $flour = $this->product();
+        $flour = $this->product(attributes: ['product_type' => ProductType::RawMaterial]);
         $id = $this->postJson('/api/v1/purchasing/grns', $this->draftPayload())->json('data.id');
 
         $this->putJson("/api/v1/purchasing/grns/{$id}", $this->draftPayload(['items' => [

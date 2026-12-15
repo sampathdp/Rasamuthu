@@ -89,60 +89,73 @@ UPDATE permissions SET description = 'Create and update routes, plan representat
 COMMIT;
 
 -- ---------------------------------------------------------------------------
--- STEP 6. Drop vehicle columns. (DDL auto-commits in MySQL, so it runs after
--- the data steps above. Indexes that include vehicle_id are dropped first,
--- otherwise MySQL only shrinks them.)
+-- STEP 6. Drop vehicle columns. Names of foreign keys and indexes are looked up in
+-- information_schema, so it works whatever they are called on this server.
+-- (DDL auto-commits in MySQL, so this runs after the data steps above.)
 -- ---------------------------------------------------------------------------
+-- 6a. Optional: see what exists (read only).
+SELECT TABLE_NAME, COLUMN_NAME, CONSTRAINT_NAME, REFERENCED_TABLE_NAME
+FROM information_schema.KEY_COLUMN_USAGE
+WHERE TABLE_SCHEMA = DATABASE() AND (COLUMN_NAME = 'vehicle_id' OR REFERENCED_TABLE_NAME = 'vehicles');
+
 SET FOREIGN_KEY_CHECKS = 0;
 
+DROP PROCEDURE IF EXISTS drop_vehicle_refs;
+DELIMITER $$
+CREATE PROCEDURE drop_vehicle_refs()
+BEGIN
+  DECLARE done INT DEFAULT 0;
+  DECLARE tbl VARCHAR(64);
+  DECLARE cur CURSOR FOR
+    SELECT DISTINCT TABLE_NAME FROM information_schema.COLUMNS
+    WHERE TABLE_SCHEMA = DATABASE() AND COLUMN_NAME = 'vehicle_id'
+      AND TABLE_NAME NOT IN ('vehicles', 'vehicle_assignments');
+  DECLARE CONTINUE HANDLER FOR NOT FOUND SET done = 1;
+
+  OPEN cur;
+  table_loop: LOOP
+    FETCH cur INTO tbl;
+    IF done = 1 THEN LEAVE table_loop; END IF;
+
+    -- foreign keys on vehicle_id
+    SET @fk = (SELECT GROUP_CONCAT(CONCAT('DROP FOREIGN KEY `', CONSTRAINT_NAME, '`') SEPARATOR ', ')
+               FROM (SELECT DISTINCT CONSTRAINT_NAME FROM information_schema.KEY_COLUMN_USAGE
+                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = tbl
+                       AND COLUMN_NAME = 'vehicle_id' AND REFERENCED_TABLE_NAME IS NOT NULL) f);
+    IF @fk IS NOT NULL THEN
+      SET @sql = CONCAT('ALTER TABLE `', tbl, '` ', @fk);
+      PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
+    END IF;
+
+    -- every index that contains vehicle_id (single and composite)
+    SET @ix = (SELECT GROUP_CONCAT(CONCAT('DROP INDEX `', INDEX_NAME, '`') SEPARATOR ', ')
+               FROM (SELECT DISTINCT INDEX_NAME FROM information_schema.STATISTICS
+                     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = tbl
+                       AND COLUMN_NAME = 'vehicle_id' AND INDEX_NAME <> 'PRIMARY') i);
+    IF @ix IS NOT NULL THEN
+      SET @sql = CONCAT('ALTER TABLE `', tbl, '` ', @ix);
+      PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
+    END IF;
+
+    SET @sql = CONCAT('ALTER TABLE `', tbl, '` DROP COLUMN `vehicle_id`');
+    PREPARE s FROM @sql; EXECUTE s; DEALLOCATE PREPARE s;
+  END LOOP;
+  CLOSE cur;
+END$$
+DELIMITER ;
+
+CALL drop_vehicle_refs();
+DROP PROCEDURE drop_vehicle_refs;
+
+-- 6b. Warehouses now point at the representative: one warehouse per representative.
+--     (If this errors on duplicate values, step 0a was skipped: fix the data first.)
 ALTER TABLE warehouses
-  DROP FOREIGN KEY warehouses_vehicle_id_foreign,
-  DROP INDEX warehouses_vehicle_id_unique,
-  DROP COLUMN vehicle_id,
   ADD UNIQUE KEY warehouses_sales_representative_id_unique (sales_representative_id),
   ADD CONSTRAINT warehouses_sales_representative_id_foreign
       FOREIGN KEY (sales_representative_id) REFERENCES sales_representatives (id) ON DELETE RESTRICT;
 
-ALTER TABLE stock_transfers
-  DROP FOREIGN KEY stock_transfers_vehicle_id_foreign,
-  DROP INDEX stock_transfers_vehicle_id_transfer_date_index,
-  DROP COLUMN vehicle_id;
-
-ALTER TABLE sales_invoices
-  DROP FOREIGN KEY sales_invoices_vehicle_id_foreign,
-  DROP INDEX sales_invoices_vehicle_id_invoice_date_index,
-  DROP COLUMN vehicle_id;
-
-ALTER TABLE sales_returns
-  DROP FOREIGN KEY sales_returns_vehicle_id_foreign,
-  DROP COLUMN vehicle_id;
-
-ALTER TABLE expenses
-  DROP FOREIGN KEY expenses_vehicle_id_foreign,
-  DROP INDEX expenses_vehicle_id_expense_date_index,
-  DROP COLUMN vehicle_id;
-
-ALTER TABLE gps_locations
-  DROP FOREIGN KEY gps_locations_vehicle_id_foreign,
-  DROP INDEX gps_locations_vehicle_id_recorded_at_index,
-  DROP COLUMN vehicle_id;
-
-ALTER TABLE daily_sales_sessions
-  DROP FOREIGN KEY daily_sales_sessions_vehicle_id_foreign,
-  DROP COLUMN vehicle_id;
-
-ALTER TABLE journal_entry_lines
-  DROP FOREIGN KEY journal_entry_lines_vehicle_id_foreign,
-  DROP INDEX journal_entry_lines_vehicle_id_entry_date_index,
-  DROP COLUMN vehicle_id;
-
-ALTER TABLE sales_route_schedules
-  DROP FOREIGN KEY sales_route_schedules_vehicle_id_foreign,
-  DROP INDEX idx_route_schedules_vehicle_day,
-  DROP COLUMN vehicle_id;
-
-DROP TABLE vehicle_assignments;
-DROP TABLE vehicles;
+DROP TABLE IF EXISTS vehicle_assignments;
+DROP TABLE IF EXISTS vehicles;
 
 SET FOREIGN_KEY_CHECKS = 1;
 
