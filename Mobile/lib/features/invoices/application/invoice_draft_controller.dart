@@ -1,6 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/errors/api_exception.dart';
+import '../../../core/offline/invoice_numbers.dart';
+import '../../../core/providers.dart';
+import '../../../core/sync/sync_coordinator.dart';
 import '../../../core/utils/decimal.dart';
 import '../../../core/utils/format.dart';
 import '../../authentication/application/session_controller.dart';
@@ -271,6 +274,14 @@ final invoiceDraftProvider = NotifierProvider.autoDispose<InvoiceDraftController
 /// the backend; a representative holding `sales.prices.override` may type a different unit
 /// price, which the server accepts only at or above the minimum price. Submission goes through
 /// [InvoiceOutbox].
+/// No invoice numbers are left on the phone and there is no connection to get more.
+class NoInvoiceNumbersException implements Exception {
+  const NoInvoiceNumbersException();
+
+  @override
+  String toString() => 'No invoice numbers are left on this phone. Connect to the internet once to get more numbers, then try again.';
+}
+
 class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
   int _nextKey = 1;
 
@@ -468,6 +479,54 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
     };
   }
 
+  /// The next of this representative's reserved invoice numbers. Asks the server for more when the
+  /// phone is running low and a connection exists; with none left and no connection, billing stops
+  /// rather than printing an invoice without a number.
+  Future<String?> _takeInvoiceNumber() async {
+    final session = ref.read(sessionProvider);
+    if (!canUseInvoiceNumbers(session)) return null;
+    final numbers = ref.read(invoiceNumbersProvider);
+    final offline = ref.read(syncCoordinatorProvider).offline;
+    if (!offline) await numbers.topUp();
+    final number = await numbers.take();
+    if (number == null && offline) throw const NoInvoiceNumbersException();
+    return number;
+  }
+
+  /// Everything the phone needs to print this invoice without the server: the lines, prices and
+  /// totals shown on screen. Tax is included only when the server previewed it.
+  Map<String, dynamic> _receiptSnapshot(String? number, String date) {
+    final d = state;
+    final tax = d.taxPreview;
+    final includesTax = d.pricesIncludeTax;
+    final net = d.netPreview ?? Dec.zero;
+    return {
+      'invoice_number': number,
+      'invoice_date': date,
+      'sale_type': d.saleType.name,
+      'customer_name': d.customer!.name,
+      'customer_code': d.customer!.code,
+      'representative_name': ref.read(sessionProvider).user?.name,
+      'notes': d.notes.trim().isEmpty ? null : d.notes.trim(),
+      'prices_include_tax': includesTax,
+      'gross_total': d.grossPreview?.toFixed(2),
+      'discount_total': d.discountPreview?.toFixed(2),
+      'tax_total': tax?.toFixed(2),
+      'grand_total': (includesTax || tax == null ? net : net + tax).toFixed(2),
+      'lines': [
+        for (final l in d.lines)
+          {
+            'code': l.product.code,
+            'name': l.product.name,
+            'quantity': l.quantity?.toFixed(4),
+            'unit_price': l.unitPrice?.toFixed(2),
+            'discount_amount': l.discountPreview?.toFixed(2),
+            'line_total': l.netPreview?.toFixed(2),
+          },
+      ],
+    };
+  }
+
   /// Saves the invoice to the outbox and sends it once. Guarded against double taps.
   Future<SubmitOutcome?> submit() async {
     if (state.submitting || !state.canSubmit) return null;
@@ -475,6 +534,8 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
     try {
       final fix = ref.read(trackingProvider).recentFix;
       final payload = buildPayload(latitude: fix?.latitude, longitude: fix?.longitude);
+      final number = await _takeInvoiceNumber();
+      if (number != null) payload['invoice_number'] = number;
       final outbox = ref.read(invoiceOutboxProvider);
       final entry = await outbox.enqueue(
         payload: payload,
@@ -485,9 +546,18 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
           'sale_type': state.saleType.name,
           'line_count': state.lines.length,
           'net_preview': state.netPreview?.toFixed(2),
+          'receipt': _receiptSnapshot(number, payload['invoice_date'] as String),
         },
       );
-      final outcome = await outbox.send(entry.clientTransactionId);
+      // With no network the invoice simply stays saved on the phone; the coordinator sends it
+      // when the connection returns, so the representative is not kept waiting for a timeout.
+      final outcome = ref.read(syncCoordinatorProvider).offline
+          ? SubmitOutcome(entry: entry)
+          : await outbox.send(entry.clientTransactionId);
+      if (outcome.unconfirmed) {
+        // Keep the saved stock and credit balance in step with what was sold on this phone.
+        await ref.read(snapshotStoreProvider).applyOfflineInvoice(payload, netTotal: state.netPreview?.toFixed(2));
+      }
       state = state.copyWith(submitting: false, lastOutcome: outcome);
       return outcome;
     } catch (e) {

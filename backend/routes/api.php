@@ -334,6 +334,8 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             Route::post('mobile/devices/{device}/approve', [MobileSyncController::class, 'approve'])->middleware('can:mobile.devices.manage')->name('mobile.devices.approve');
             Route::post('mobile/devices/{device}/block', [MobileSyncController::class, 'block'])->middleware('can:mobile.devices.manage')->name('mobile.devices.block');
             Route::post('mobile/sync', [MobileSyncController::class, 'sync'])->middleware(['can:mobile.sync', 'throttle:sync'])->name('mobile.sync');
+            Route::post('mobile/invoice-number-blocks', [MobileSyncController::class, 'numberBlock'])->middleware('can:mobile.sync')->name('mobile.invoice-number-blocks');
+            Route::get('mobile/snapshot', [MobileSyncController::class, 'snapshot'])->middleware('can:mobile.sync')->name('mobile.snapshot');
             Route::get('mobile/sync/{batch}', [MobileSyncController::class, 'batch'])->middleware('can:mobile.sync')->name('mobile.sync.show');
             Route::get('gps/route-history', [GpsController::class, 'routeHistory'])->middleware('can:gps.view')->name('gps.route-history');
             Route::get('gps/latest', [GpsController::class, 'latest'])->middleware('can:gps.view')->name('gps.latest');

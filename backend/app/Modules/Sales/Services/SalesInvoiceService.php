@@ -132,7 +132,7 @@ class SalesInvoiceService
             $this->allocateInvoiceDiscount($lines, Decimal::money($data['invoice_discount_amount'] ?? 0));
 
             $invoice = SalesInvoice::query()->create([
-                'invoice_number' => $this->numbers->next('sales_invoice', $date, (int) $data['branch_id']),
+                'invoice_number' => $data['invoice_number'] ?? $this->numbers->next('sales_invoice', $date, (int) $data['branch_id']),
                 'invoice_type' => 'standard',
                 'sale_type' => $saleType,
                 'branch_id' => $data['branch_id'],

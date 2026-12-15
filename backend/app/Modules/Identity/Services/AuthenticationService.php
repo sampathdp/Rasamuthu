@@ -62,6 +62,14 @@ class AuthenticationService
                     ->where('device_identifier', $deviceIdentifier)
                     ->where('status', DeviceStatus::Active)
                     ->first();
+
+                // One user, one mobile device: signing in on a device signs the user out of any other mobile device.
+                $user->tokens()
+                    ->whereNotNull('mobile_device_id')
+                    ->when($device !== null, fn ($query) => $query->where('mobile_device_id', '!=', $device->id))
+                    ->whereKeyNot($token->accessToken->getKey())
+                    ->delete();
+
                 if ($device !== null) {
                     $token->accessToken->forceFill(['mobile_device_id' => $device->id])->save();
                 }

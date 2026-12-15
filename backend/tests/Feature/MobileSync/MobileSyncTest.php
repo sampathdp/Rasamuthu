@@ -340,4 +340,84 @@ class MobileSyncTest extends TestCase
 
         $this->assertSame('pending', DB::table('mobile_devices')->where('ulid', $deviceUlid)->value('status'));
     }
+
+    public function test_snapshot_gives_the_representative_everything_needed_to_bill_offline(): void
+    {
+        $customer = $this->customer(['default_sales_representative_id' => $this->representativeId]);
+        $this->customer();
+
+        $response = $this->getJson('/api/v1/mobile/snapshot', ['X-Device-Id' => $this->deviceIdentifier])->assertOk();
+
+        $response->assertJsonPath('data.customers.0.id', $customer->ulid)
+            ->assertJsonCount(1, 'data.customers')
+            ->assertJsonPath('data.warehouses.0.id', $this->repStore->ulid)
+            ->assertJsonPath('data.stock.0.product_id', $this->productA->ulid);
+        $this->assertContains($this->productA->ulid, array_column($response->json('data.products'), 'id'));
+        $this->assertArrayHasKey($customer->ulid, $response->json('data.customer_balances'));
+        $this->assertNotEmpty($response->json('data.prices'));
+    }
+
+    public function test_snapshot_needs_an_approved_device(): void
+    {
+        $this->getJson('/api/v1/mobile/snapshot', ['X-Device-Id' => 'unknown-device'])
+            ->assertForbidden()
+            ->assertJsonPath('error.code', 'DEVICE_NOT_ACTIVE');
+    }
+
+    public function test_representative_reserves_numbers_and_an_offline_invoice_keeps_its_number(): void
+    {
+        $block = $this->postJson('/api/v1/mobile/invoice-number-blocks', ['remaining' => 0], ['X-Device-Id' => $this->deviceIdentifier])
+            ->assertCreated()
+            ->assertJsonPath('data.prefix', 'INV-REP01')
+            ->assertJsonPath('data.start_number', 1)
+            ->assertJsonPath('data.end_number', 100)
+            ->json('data');
+
+        $number = sprintf('INV-REP01-%d-%06d', $block['year'], 7);
+        $item = $this->invoiceItem((string) Str::ulid());
+        $item['payload']['invoice_number'] = $number;
+
+        $this->sync([$item])->assertJsonPath('data.results.0.status', 'processed')->assertJsonPath('data.results.0.server_reference', $number);
+        $this->assertSame($number, DB::table('sales_invoices')->value('invoice_number'));
+
+        // A later request receives the next range, never the same numbers.
+        $second = $this->postJson('/api/v1/mobile/invoice-number-blocks', ['remaining' => 0], ['X-Device-Id' => $this->deviceIdentifier])->assertCreated();
+        $this->assertSame(101, $second->json('data.start_number'));
+    }
+
+    public function test_a_phone_with_plenty_of_numbers_is_not_given_more(): void
+    {
+        $this->postJson('/api/v1/mobile/invoice-number-blocks', ['remaining' => 90], ['X-Device-Id' => $this->deviceIdentifier])
+            ->assertStatus(409)
+            ->assertJsonPath('error.code', 'NUMBER_BLOCK_NOT_NEEDED');
+    }
+
+    public function test_an_invoice_number_that_was_not_issued_to_the_representative_is_rejected(): void
+    {
+        $this->postJson('/api/v1/mobile/invoice-number-blocks', [], ['X-Device-Id' => $this->deviceIdentifier])->assertCreated();
+
+        $item = $this->invoiceItem((string) Str::ulid());
+        $item['payload']['invoice_number'] = 'INV-OTHER-'.date('Y').'-000001';
+
+        $this->sync([$item])
+            ->assertJsonPath('data.results.0.status', 'rejected')
+            ->assertJsonPath('data.results.0.error_code', 'INVOICE_NUMBER_NOT_ALLOWED');
+        $this->assertSame(0, DB::table('sales_invoices')->count());
+    }
+
+    public function test_a_reserved_number_cannot_be_used_by_two_invoices(): void
+    {
+        $block = $this->postJson('/api/v1/mobile/invoice-number-blocks', [], ['X-Device-Id' => $this->deviceIdentifier])->json('data');
+        $number = sprintf('INV-REP01-%d-%06d', $block['year'], 3);
+
+        $first = $this->invoiceItem((string) Str::ulid());
+        $first['payload']['invoice_number'] = $number;
+        $this->sync([$first])->assertJsonPath('data.results.0.status', 'processed');
+
+        $second = $this->invoiceItem((string) Str::ulid());
+        $second['payload']['invoice_number'] = $number;
+        $this->sync([$second])
+            ->assertJsonPath('data.results.0.status', 'rejected')
+            ->assertJsonPath('data.results.0.error_code', 'INVOICE_NUMBER_USED');
+    }
 }

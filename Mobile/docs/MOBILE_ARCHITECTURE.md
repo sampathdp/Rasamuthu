@@ -85,16 +85,30 @@ SQLite is used only where losing data would be wrong:
 | `outbox` | Invoices sent through mobile sync: id, exact payload JSON, status, server reference | Rejected: by the user. Synced: after 7 days |
 | `gps_points` | Points recorded while tracking | Uploaded points older than 2 days |
 
-Customers and products are not cached offline in this release (see "Offline" below).
+`snapshot` / `kv` hold the daily download and the saved sign-in profile (see "Offline status").
 
 ## Offline status
 
-This release is online-first:
+The app can create invoices with no connection, from a daily download:
 
-- Lists and details need a connection; failures show an error state with retry.
-- Invoices and GPS points survive network loss through the outbox and the GPS queue, and are re-sent safely.
-- There is no offline catalogue, because the backend has no master-data download or delta endpoints yet (audit gap G13). The outbox and sync client are the base for a later offline release.
+- `GET mobile/snapshot` returns the representative's customers (with credit balance), sellable products, price lists and prices, discount limits and the stock of their warehouse, in the same JSON shapes as the online endpoints. It is stored in SQLite (`snapshot` table) after sign-in, on the first connection of each day, when the app returns to the foreground and from More > Offline data > Refresh now.
+- `ApiClient` answers failed reads (customers, products, warehouses, stock, price lookup, credit check) and the discount check from that copy through `OfflineResolver`, so the screens have no offline code. When the platform reports no network the saved copy is used immediately.
+- The sign-in profile is saved too, so the app opens offline for an approved device that has a saved download.
+- A bill made while unconfirmed reduces the saved stock and, on credit, raises the saved balance (`SnapshotStore.applyOfflineInvoice`). A new download re-applies bills still waiting.
+- Bills go to the outbox and are sent when the connection returns. The server recalculates and validates everything; a price, stock or credit difference rejects the bill, shown as "Rejected" for the representative to correct.
+- Not available offline: customer history, tax preview, discount or credit overrides.
+- The snapshot is removed on sign-out and when a different user signs in.
 
 ## Design
 
 Colours come from the web prototype tokens in `frontend/src/app/globals.css` (OKLCH hue 250–262, accent blue, navy sidebar), converted to sRGB in `AppTheme`. Cards with 1 px borders, 14 px radius, tabular figures for money, 48–52 px touch targets, and one bottom navigation: Home, Customers, Invoices, Location, More.
+
+## Offline invoice numbers
+
+Each representative has their own yearly sequence, `INV-<rep code>-<year>-<number>` (for example `INV-REP01-2026-000007`).
+
+- `POST mobile/invoice-number-blocks` reserves a range (100 by default) for the representative's approved phone. The phone asks when fewer than 30 remain, after each sync, so it always holds numbers before the signal drops.
+- Blocks are stored in the `number_blocks` table. A number is taken in one SQLite transaction that also moves the block pointer, so two invoices can never get the same number. Unused numbers are gaps and are never reissued.
+- The number is part of the `sales_invoice` payload. The server accepts it only when it lies inside a block issued to that representative and is not used by another invoice (`INVOICE_NUMBER_NOT_ALLOWED`, `INVOICE_NUMBER_USED`), then posts the invoice under that number.
+- With no numbers left and no connection the app refuses to create the invoice rather than print one without a number.
+- The lines and totals shown on screen are stored with the outbox entry (`summary.receipt`), so the receipt can be printed before the server confirms it. Amounts are the phone's preview; the server recalculates on posting.

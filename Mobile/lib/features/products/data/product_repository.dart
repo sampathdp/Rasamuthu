@@ -76,7 +76,7 @@ class ProductRepository {
     required String grossAmount,
     required String discountPercent,
   }) async =>
-      DiscountCheck.fromJson(asMap(await _api.postData('pricing/discount-check', body: {
+      DiscountCheck.fromJson(asMap(await _api.postPreview('pricing/discount-check', body: {
             'product_id': productId,
             if (customerId != null) 'customer_id': customerId,
             'date': todayColombo(),

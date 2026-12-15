@@ -7,6 +7,8 @@ import 'package:sqflite/sqflite.dart';
 ///   A row keeps the exact JSON payload and its client_transaction_id so a retry is
 ///   byte-identical and the server answers `duplicate` instead of creating a second invoice.
 /// - `gps_points`: location points recorded while tracking is on, until uploaded.
+/// - `snapshot` and `kv`: the daily download used to bill without a connection, and the saved
+///   sign-in profile (see `SnapshotStore`).
 class LocalDb {
   LocalDb._(this._factory, this._path);
 
@@ -19,7 +21,7 @@ class LocalDb {
   final String? _path;
   Database? _db;
 
-  static const _version = 1;
+  static const _version = 3;
 
   Future<Database> get db async {
     if (_db != null) return _db!;
@@ -27,7 +29,7 @@ class LocalDb {
     final path = _path ?? p.join(await getDatabasesPath(), 'rasamuthu_mobile.db');
     _db = await factory.openDatabase(
       path,
-      options: OpenDatabaseOptions(version: _version, onCreate: _create),
+      options: OpenDatabaseOptions(version: _version, onCreate: _create, onUpgrade: _upgrade),
     );
     return _db!;
   }
@@ -64,6 +66,36 @@ class LocalDb {
       )
     ''');
     await db.execute('CREATE INDEX gps_points_uploaded ON gps_points(uploaded, recorded_at)');
+    await _createOfflineTables(db);
+    await _createNumberTables(db);
+  }
+
+  static Future<void> _upgrade(Database db, int oldVersion, int newVersion) async {
+    if (oldVersion < 2) await _createOfflineTables(db);
+    if (oldVersion < 3) await _createNumberTables(db);
+  }
+
+  /// `number_blocks`: invoice numbers reserved by the server for this phone. `next_number` moves
+  /// forward each time an invoice is numbered, so a number is never handed out twice.
+  static Future<void> _createNumberTables(Database db) async {
+    await db.execute('''
+      CREATE TABLE number_blocks (
+        block_id TEXT PRIMARY KEY,
+        prefix TEXT NOT NULL,
+        year INTEGER NOT NULL,
+        padding INTEGER NOT NULL,
+        start_number INTEGER NOT NULL,
+        end_number INTEGER NOT NULL,
+        next_number INTEGER NOT NULL
+      )
+    ''');
+  }
+
+  /// `snapshot`: one JSON document per section of the daily download (customers, products,
+  /// prices, stock...). `kv`: small values such as the saved profile of the signed-in user.
+  static Future<void> _createOfflineTables(Database db) async {
+    await db.execute('CREATE TABLE snapshot (section TEXT PRIMARY KEY, json TEXT NOT NULL)');
+    await db.execute('CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
   }
 
   Future<void> close() async {

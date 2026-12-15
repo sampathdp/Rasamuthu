@@ -62,20 +62,61 @@ class ApiClient {
     if (kDebugMode) debugPrint('[api] $line');
   }
 
-  /// GET returning the `data` member of the envelope.
-  Future<dynamic> getData(String path, {Map<String, dynamic>? query}) async {
-    final body = await _send(() => dio.get<dynamic>(path, queryParameters: _clean(query)), retry: true);
-    return _unwrap(body);
+  /// Answers reads from the saved daily download when the phone has no connection. Returns the
+  /// response body, or `null` for a call it cannot answer (the network error is then thrown).
+  Future<Map<String, dynamic>?> Function(String path, Map<String, dynamic>? query)? offlineGet;
+
+  /// Same for the POST calls that only compute a preview (discount check).
+  Future<Map<String, dynamic>?> Function(String path, Object? body)? offlinePost;
+
+  /// True when the platform reports no network at all. The saved copy is then used straight
+  /// away instead of waiting for the request to time out.
+  bool Function()? knownOffline;
+
+  Future<Object?> _read(String path, Map<String, dynamic>? query, {Map<String, String>? headers}) async {
+    if (knownOffline?.call() == true && offlineGet != null) {
+      final saved = await offlineGet!(path, _clean(query));
+      if (saved != null) return saved;
+    }
+    try {
+      return await _send(() => dio.get<dynamic>(path, queryParameters: _clean(query), options: headers == null ? null : Options(headers: headers)), retry: true);
+    } on ApiException catch (e) {
+      if (e.kind != ApiFailureKind.network || offlineGet == null) rethrow;
+      final saved = await offlineGet!(path, _clean(query));
+      if (saved == null) rethrow;
+      _log('GET $path -> saved copy');
+      return saved;
+    }
   }
+
+  /// GET returning the `data` member of the envelope.
+  Future<dynamic> getData(String path, {Map<String, dynamic>? query, Map<String, String>? headers}) async =>
+      _unwrap(await _read(path, query, headers: headers));
 
   /// GET of a paginated list (`data` + `meta`).
   Future<Paginated<T>> getPage<T>(
     String path,
     T Function(Map<String, dynamic>) fromJson, {
     Map<String, dynamic>? query,
-  }) async {
-    final body = await _send(() => dio.get<dynamic>(path, queryParameters: _clean(query)), retry: true);
-    return Paginated.fromBody(body, fromJson);
+  }) async =>
+      Paginated.fromBody(await _read(path, query), fromJson);
+
+  /// POST of a calculation that changes nothing on the server and may be answered from the
+  /// saved download when offline.
+  Future<dynamic> postPreview(String path, {Object? body}) async {
+    if (knownOffline?.call() == true && offlinePost != null) {
+      final saved = await offlinePost!(path, body);
+      if (saved != null) return _unwrap(saved);
+    }
+    try {
+      return await postData(path, body: body);
+    } on ApiException catch (e) {
+      if (e.kind != ApiFailureKind.network || offlinePost == null) rethrow;
+      final saved = await offlinePost!(path, body);
+      if (saved == null) rethrow;
+      _log('POST $path -> saved copy');
+      return _unwrap(saved);
+    }
   }
 
   /// POST returning the `data` member. [idempotencyKey] is sent as `Idempotency-Key`.

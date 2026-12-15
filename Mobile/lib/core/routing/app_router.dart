@@ -132,7 +132,7 @@ class _ConnectionBanner extends ConsumerWidget {
         ? ''
         : ' ${sync.pending} document${sync.pending == 1 ? '' : 's'} waiting to sync.';
     final text = sync.offline
-        ? 'No connection to the server. Work is saved on this phone and sent automatically when you are back online.$waiting'
+        ? 'No connection. You can keep billing from the data saved this morning; bills are sent automatically when you are back online.$waiting'
         : 'Online.$waiting';
     final color = sync.offline ? AppColors.danger : AppColors.warning;
     return Material(

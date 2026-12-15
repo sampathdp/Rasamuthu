@@ -3,6 +3,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
 import '../../../core/config/app_config.dart';
+import '../../../core/offline/invoice_numbers.dart';
+import '../../../core/offline/snapshot_controller.dart';
 import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
@@ -32,6 +34,8 @@ class MoreScreen extends ConsumerWidget {
     final facts = ref.watch(_deviceFactsProvider);
     final server = ref.watch(_serverCheckProvider);
     final tracking = ref.watch(trackingProvider);
+    final offlineData = ref.watch(snapshotControllerProvider);
+    final numbersLeft = ref.watch(invoiceNumbersLeftProvider);
 
     return Scaffold(
       appBar: AppBar(title: const Text('More')),
@@ -108,6 +112,32 @@ class MoreScreen extends ConsumerWidget {
                 onPressed: () => ref.invalidate(_serverCheckProvider),
                 icon: const Icon(Icons.network_check_rounded),
                 label: const Text('Test connection'),
+              ),
+            ),
+          ]),
+        ),
+        const SizedBox(height: 12),
+        SectionCard(
+          title: 'Offline data',
+          trailing: offlineData.downloading
+              ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+              : StatusChip(!offlineData.hasCopy ? 'none' : (offlineData.isStale ? 'old' : 'today'),
+                  tone: !offlineData.hasCopy || offlineData.isStale ? AppColors.warning : AppColors.success),
+          child: Column(children: [
+            InfoRow('Saved on this phone', offlineData.downloadedAt == null ? 'Nothing yet' : timestamp(offlineData.downloadedAt!.toIso8601String())),
+            InfoRow('Invoice numbers left', numbersLeft.valueOrNull?.toString() ?? '—'),
+            const Text(
+              'Customers, products, prices and stock are saved every morning so you can bill with no connection. '
+              'Refresh after stock is loaded or prices change.',
+              style: TextStyle(color: AppColors.fgMuted, fontSize: 12.5),
+            ),
+            if (offlineData.error != null) Notice(tone: NoticeTone.danger, message: offlineData.error!),
+            Align(
+              alignment: Alignment.centerRight,
+              child: TextButton.icon(
+                onPressed: offlineData.downloading ? null : () => ref.read(snapshotControllerProvider.notifier).refresh(force: true),
+                icon: const Icon(Icons.download_rounded),
+                label: const Text('Refresh now'),
               ),
             ),
           ]),

@@ -9,9 +9,11 @@ use App\Modules\Inventory\Services\InventoryVisibility;
 use App\Modules\MobileSync\Contracts\SyncHandler;
 use App\Modules\MobileSync\Data\SyncContext;
 use App\Modules\MobileSync\Data\SyncResult;
+use App\Modules\MobileSync\Services\InvoiceNumberBlockService;
 use App\Modules\Products\Models\Product;
 use App\Modules\Products\Models\UnitOfMeasure;
 use App\Modules\Sales\Enums\DocumentStatus;
+use App\Modules\Sales\Models\SalesInvoice;
 use App\Modules\Sales\Services\SalesInvoiceService;
 use App\Modules\Warehouses\Models\Warehouse;
 
@@ -32,6 +34,7 @@ class SalesInvoiceSyncHandler implements SyncHandler
         private readonly SalesInvoiceService $invoices,
         private readonly CustomerVisibility $customers,
         private readonly InventoryVisibility $stock,
+        private readonly InvoiceNumberBlockService $numberBlocks,
     ) {}
 
     public function type(): string
@@ -55,6 +58,7 @@ class SalesInvoiceSyncHandler implements SyncHandler
             'latitude' => ['nullable', 'numeric', 'between:-90,90'],
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'notes' => ['nullable', 'string', 'max:1000'],
+            'invoice_number' => ['nullable', 'string', 'max:40'],
             'items' => ['required', 'array', 'min:1', 'max:200'],
             'items.*.product_id' => ['required', 'string', 'exists:products,ulid'],
             'items.*.unit_code' => ['required', 'string', 'exists:units_of_measure,code'],
@@ -76,6 +80,16 @@ class SalesInvoiceSyncHandler implements SyncHandler
             throw new BusinessRuleException('FREE_ISSUE_NOT_ALLOWED', 'You are not allowed to issue goods free of charge.', status: 403);
         }
 
+        // An invoice numbered and printed on the phone keeps that number, if it was issued to this
+        // representative and no other invoice has it. Without one the server numbers it as before.
+        $invoiceNumber = $payload['invoice_number'] ?? null;
+        if ($invoiceNumber !== null) {
+            $this->numberBlocks->assertReserved($invoiceNumber, (int) $context->salesRepresentativeId);
+            if (SalesInvoice::query()->where('invoice_number', $invoiceNumber)->where('client_reference', '!=', $clientTransactionId)->exists()) {
+                throw new BusinessRuleException('INVOICE_NUMBER_USED', "Invoice number {$invoiceNumber} is already used by another invoice.", status: 409);
+            }
+        }
+
         $canOverridePrice = $context->user->hasPermission('sales.prices.override');
 
         $warehouse = Warehouse::query()->where('ulid', $payload['warehouse_id'])->firstOrFail();
@@ -95,6 +109,7 @@ class SalesInvoiceSyncHandler implements SyncHandler
             'trust_client_prices' => $canOverridePrice,
             'allow_price_override' => $canOverridePrice,
             'client_reference' => $clientTransactionId,
+            'invoice_number' => $invoiceNumber,
             'mobile_device_id' => $context->device->id,
             'latitude' => $payload['latitude'] ?? null,
             'longitude' => $payload['longitude'] ?? null,

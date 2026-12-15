@@ -36,6 +36,19 @@ class AppUser {
         lastLoginAt: asString(j['last_login_at']),
       );
 
+  /// Same keys as [AppUser.fromJson], for the profile saved on the phone.
+  Map<String, dynamic> toJson() => {
+        'id': id,
+        'name': name,
+        'username': username,
+        'email': email,
+        'phone': phone,
+        'status': status,
+        'roles': roles,
+        'must_change_password': mustChangePassword,
+        'last_login_at': lastLoginAt,
+      };
+
   String get initials {
     final parts = name.trim().split(RegExp(r'\s+')).where((p) => p.isNotEmpty).toList();
     if (parts.isEmpty) return '?';

@@ -56,6 +56,29 @@ class DocumentNumberService
     }
 
     /**
+     * Reserves $size consecutive numbers of a yearly sequence that is kept separately for each
+     * $scope (for example one representative), and returns the first one. Call inside the
+     * caller's transaction; the row stays locked until it ends, so no number is handed out twice.
+     *
+     * @return array{start: int, padding: int}
+     */
+    public function reserveBlock(string $documentType, CarbonInterface|string $documentDate, string $prefix, int $size, string $scope): array
+    {
+        if (DB::transactionLevel() === 0) {
+            throw new LogicException('Document numbers must be allocated inside a database transaction.');
+        }
+
+        $year = (int) substr($documentDate instanceof CarbonInterface ? $documentDate->toDateString() : $documentDate, 0, 4);
+        $sequence = $this->lockSequence($documentType, "Y{$year}:{$scope}", ['prefix' => $prefix, 'padding' => 6], null);
+
+        $start = (int) $sequence->next_number;
+        $sequence->next_number = $start + $size;
+        $sequence->save();
+
+        return ['start' => $start, 'padding' => (int) $sequence->padding];
+    }
+
+    /**
      * Next master-data code such as CUS-00001: one sequence that never resets, under the same
      * row lock as document numbers. Codes for which $isTaken returns true (entered by hand)
      * are skipped.

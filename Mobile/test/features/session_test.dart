@@ -8,6 +8,39 @@ import 'package:rasamuthu_erp_mobile/features/authentication/data/auth_models.da
 import '../support/fake_api.dart';
 
 void main() {
+  test('with no connection at start-up, an approved device with a saved download stays signed in', () async {
+    final online = FakeApi();
+    stubSignIn(online);
+    final store = MemorySecureStore();
+    final first = makeContainer(online, store: store);
+    await first.read(sessionProvider.notifier).login('nimal', 'p@ss');
+    // The morning download (any content) marks this phone as ready to work offline.
+    await first.read(snapshotStoreProvider).save({'business_date': '2026-12-15'});
+    final dbSnapshot = first.read(snapshotStoreProvider);
+
+    final offline = FakeApi()
+      ..on('GET', 'auth/me', (_) => const FakeReply.network())
+      ..on('POST', 'mobile/devices', (_) => const FakeReply.network());
+    final second = makeContainer(offline, store: store, overrides: [snapshotStoreProvider.overrideWithValue(dbSnapshot)]);
+    await second.read(sessionProvider.notifier).restore();
+
+    final s = second.read(sessionProvider);
+    expect(s.status, SessionStatus.authenticated);
+    expect(s.user!.name, 'Nimal Perera');
+    expect(s.deviceActive, isTrue);
+    expect(s.can('sales.invoices.create'), isTrue);
+    expect(s.needsDeviceGate, isFalse);
+  });
+
+  test('with no connection and no saved download the login screen is shown', () async {
+    final store = MemorySecureStore();
+    store.values[SecureKeys.accessToken] = '1|secret-token';
+    final offline = FakeApi()..on('GET', 'auth/me', (_) => const FakeReply.network());
+    final c = makeContainer(offline, store: store);
+    await c.read(sessionProvider.notifier).restore();
+    expect(c.read(sessionProvider).status, SessionStatus.unauthenticated);
+  });
+
   test('login stores the token securely, never the password, and registers the device', () async {
     final api = FakeApi();
     stubSignIn(api, deviceStatus: 'pending');

@@ -12,6 +12,7 @@ import '../data/invoice_models.dart';
 import '../data/invoice_outbox.dart';
 import '../data/invoice_repository.dart';
 import '../printing/print_receipt_action.dart';
+import '../printing/provisional_invoice.dart';
 import 'invoice_detail_screen.dart';
 
 final _outboxEntryProvider = FutureProvider.autoDispose.family<OutboxEntry?, String>((ref, id) => ref.watch(invoiceOutboxProvider).find(id));
@@ -87,11 +88,31 @@ class _InvoiceSubmissionScreenState extends ConsumerState<InvoiceSubmissionScree
                       'The invoice is saved on this phone but the server has not confirmed it'
                       '${e.errorMessage != null ? ':\n${e.errorMessage}' : '.'}\n\n'
                       'Retrying is safe: it re-sends the same invoice, and the server will never create it twice. '
-                      'It is also sent automatically when the connection returns.\n\n'
-                      'The receipt can be printed once the server confirms the invoice, because the final '
-                      'invoice number, tax and totals come from the server.',
+                      'It is also sent automatically when the connection returns.'
+                      '${provisionalInvoice(e) == null ? '\n\nThe receipt can be printed once the server confirms the invoice, because the invoice number and totals come from the server.' : ''}',
                 ),
                 const SizedBox(height: 12),
+                if (provisionalInvoice(e) case final invoice?) ...[
+                  Notice(
+                    title: 'Invoice ${invoice.invoiceNumber}',
+                    message: 'This number is reserved for you, so the receipt can be printed now. Amounts are from this morning\'s saved prices; the server confirms them when the invoice is sent.',
+                  ),
+                  const SizedBox(height: 8),
+                  FilledButton.icon(
+                    onPressed: () => printInvoiceReceipt(context, ref, invoice),
+                    icon: const Icon(Icons.print_rounded),
+                    label: const Text('Print receipt'),
+                  ),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: () => printInvoiceReceipt(context, ref, invoice, choosePrinter: true),
+                      icon: const Icon(Icons.settings_bluetooth_rounded, size: 18),
+                      label: const Text('Print on another printer'),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                ],
                 _Summary(entry: e),
                 const SizedBox(height: 16),
                 FilledButton.icon(

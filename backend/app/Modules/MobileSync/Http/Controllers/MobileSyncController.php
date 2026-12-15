@@ -3,6 +3,7 @@
 namespace App\Modules\MobileSync\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Http\ApiResponse;
 use App\Modules\Identity\Models\User;
 use App\Modules\MobileSync\Enums\DeviceStatus;
@@ -10,6 +11,8 @@ use App\Modules\MobileSync\Models\DeviceAssignment;
 use App\Modules\MobileSync\Models\MobileDevice;
 use App\Modules\MobileSync\Models\SyncBatch;
 use App\Modules\MobileSync\Services\DeviceService;
+use App\Modules\MobileSync\Services\InvoiceNumberBlockService;
+use App\Modules\MobileSync\Services\MobileSnapshotService;
 use App\Modules\MobileSync\Services\SyncBatchProcessor;
 use App\Modules\MobileSync\Services\SyncHandlerRegistry;
 use App\Modules\Representatives\Models\SalesRepresentative;
@@ -27,6 +30,8 @@ class MobileSyncController extends Controller
         private readonly DeviceService $devices,
         private readonly SyncBatchProcessor $processor,
         private readonly SyncHandlerRegistry $handlers,
+        private readonly MobileSnapshotService $snapshots,
+        private readonly InvoiceNumberBlockService $numberBlocks,
     ) {}
 
     /**
@@ -168,6 +173,49 @@ class MobileSyncController extends Controller
         $device = $this->devices->resolveActiveDevice((string) $request->header('X-Device-Id', ''), $user);
 
         return ApiResponse::success($this->processor->process($user, $device, $validated['batch_id'], $validated['items'], $validated['app_version'] ?? null));
+    }
+
+    /**
+     * Customers, products, prices, discount limits, credit balances and stock of the signed-in
+     * representative, so the phone can create invoices without a connection. Requires the
+     * X-Device-Id header of an approved device. Previews only: invoices are validated again on sync.
+     */
+    public function snapshot(Request $request): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $this->devices->resolveActiveDevice((string) $request->header('X-Device-Id', ''), $user);
+
+        return ApiResponse::success($this->snapshots->build($user, $request));
+    }
+
+    /**
+     * Reserves a range of this representative's invoice numbers (INV-<rep code>-<year>-<number>)
+     * so the phone can number and print invoices with no connection. Send how many numbers are
+     * still unused as "remaining"; a phone that has plenty is refused.
+     */
+    public function numberBlock(Request $request): JsonResponse
+    {
+        $validated = $request->validate(['remaining' => ['nullable', 'integer', 'min:0']]);
+
+        /** @var User $user */
+        $user = $request->user();
+        $device = $this->devices->resolveActiveDevice((string) $request->header('X-Device-Id', ''), $user);
+        $representativeId = $device->currentSalesRepresentativeId();
+        if ($representativeId === null) {
+            throw new BusinessRuleException('DEVICE_NOT_ASSIGNED', 'This device is not assigned to a sales representative. Ask an administrator to assign it.', status: 403);
+        }
+
+        $block = $this->numberBlocks->allocate($device, $representativeId, (int) ($validated['remaining'] ?? 0));
+
+        return ApiResponse::success([
+            'block_id' => $block->ulid,
+            'prefix' => $block->prefix,
+            'year' => $block->year,
+            'padding' => $block->padding,
+            'start_number' => $block->start_number,
+            'end_number' => $block->end_number,
+        ], 201);
     }
 
     /**

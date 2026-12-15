@@ -1,0 +1,241 @@
+import '../utils/decimal.dart';
+import '../utils/json.dart';
+import 'snapshot_store.dart';
+
+/// Answers the API calls the invoice screens make, from the saved daily download, when the
+/// phone has no connection. Replies use the same JSON as the server, so the repositories and
+/// screens need no offline code of their own.
+///
+/// Only calls needed to find a customer and product and to build a bill are answered. Anything
+/// else (history, summaries, tax preview) returns `null` and fails as it does without a network.
+/// Prices, discount limits and credit use the rules of the backend services; the server decides
+/// again when the invoice is synchronised.
+class OfflineResolver {
+  OfflineResolver(this._store);
+
+  final SnapshotStore _store;
+
+  static final _customerPath = RegExp(r'^master-data/customers/([^/]+)$');
+  static final _productPath = RegExp(r'^master-data/products/([^/]+)$');
+  static final _creditPath = RegExp(r'^commercial/customers/([^/]+)/credit-check$');
+
+  /// The response body (an envelope with `data` and optional `meta`) or `null` when unsupported.
+  Future<Map<String, dynamic>?> get(String path, Map<String, dynamic>? query) async {
+    if (!await _store.hasData) return null;
+    final q = query ?? const {};
+
+    if (path == 'master-data/customers') return _customers(q);
+    if (path == 'master-data/products') return _products(q);
+    if (path == 'master-data/product-categories') return _page(await _store.list('categories'), q);
+    if (path == 'master-data/warehouses') return _warehouses(q);
+    if (path == 'inventory/balances') return _stock(q);
+    if (path == 'pricing/price-lookup') return {'data': await _priceLookup(q)};
+
+    final customer = _customerPath.firstMatch(path);
+    if (customer != null) {
+      final found = (await _store.list('customers')).where((c) => c['id'] == customer.group(1)).firstOrNull;
+      return found == null ? null : {'data': found};
+    }
+    final product = _productPath.firstMatch(path);
+    if (product != null) {
+      final found = (await _store.list('products')).where((p) => p['id'] == product.group(1)).firstOrNull;
+      return found == null ? null : {'data': found};
+    }
+    final credit = _creditPath.firstMatch(path);
+    if (credit != null) return _creditCheck(credit.group(1)!, asString(q['amount']));
+    return null;
+  }
+
+  Future<Map<String, dynamic>?> post(String path, Object? body) async {
+    if (!await _store.hasData) return null;
+    if (path == 'pricing/discount-check') return {'data': await _discountCheck(asMap(body) ?? const {})};
+    return null;
+  }
+
+  // --- Lists -------------------------------------------------------------------------------
+
+  Map<String, dynamic> _page(List<Map<String, dynamic>> all, Map<String, dynamic> q) {
+    final perPage = (asInt(q['per_page']) ?? 25).clamp(1, 500);
+    final total = all.length;
+    final lastPage = total == 0 ? 1 : ((total + perPage - 1) ~/ perPage);
+    final page = (asInt(q['page']) ?? 1).clamp(1, lastPage);
+    final slice = all.skip((page - 1) * perPage).take(perPage).toList();
+    return {
+      'data': slice,
+      'meta': {'current_page': page, 'last_page': lastPage, 'per_page': perPage, 'total': total},
+    };
+  }
+
+  bool _matches(Map<String, dynamic> row, String search, List<String> fields) {
+    final needle = search.trim().toLowerCase();
+    if (needle.isEmpty) return true;
+    return fields.any((f) => (asString(row[f]) ?? '').toLowerCase().contains(needle));
+  }
+
+  Future<Map<String, dynamic>> _customers(Map<String, dynamic> q) async {
+    final status = asString(q['status']);
+    final rows = (await _store.list('customers'))
+        .where((c) => status == null || c['status'] == status)
+        .where((c) => _matches(c, asString(q['search']) ?? '', ['code', 'name', 'business_name', 'phone']))
+        .toList();
+    return _page(rows, q);
+  }
+
+  Future<Map<String, dynamic>> _products(Map<String, dynamic> q) async {
+    final status = asString(q['status']);
+    final category = asString(q['category_id']);
+    final sellable = q['is_sellable'];
+    final rows = (await _store.list('products'))
+        .where((p) => status == null || p['status'] == status)
+        .where((p) => category == null || asString(asMap(p['category'])?['id']) == category)
+        .where((p) => sellable == null || asBool(p['is_sellable']) == asBool(sellable))
+        .where((p) => _matches(p, asString(q['search']) ?? '', ['code', 'name', 'short_name', 'barcode']))
+        .toList();
+    return _page(rows, q);
+  }
+
+  Future<Map<String, dynamic>> _warehouses(Map<String, dynamic> q) async {
+    final sellable = q['is_sellable_stock'];
+    final rows = (await _store.list('warehouses'))
+        .where((w) => sellable == null || asBool(w['is_sellable_stock']) == asBool(sellable))
+        .toList();
+    return _page(rows, q);
+  }
+
+  Future<Map<String, dynamic>> _stock(Map<String, dynamic> q) async {
+    final product = asString(q['product_id']);
+    final warehouse = asString(q['warehouse_id']);
+    final rows = (await _store.list('stock'))
+        .where((s) => product == null || s['product_id'] == product)
+        .where((s) => warehouse == null || s['warehouse_id'] == warehouse)
+        .toList();
+    return _page(rows, q);
+  }
+
+  // --- Price: same order as PriceResolutionService -------------------------------------------
+
+  Future<Map<String, dynamic>> _priceLookup(Map<String, dynamic> q) async {
+    final productId = asString(q['product_id']);
+    final product = (await _store.list('products')).where((p) => p['id'] == productId).firstOrNull;
+    final unitId = asString(q['unit_id']) ?? asString(asMap(product?['sales_unit'] ?? product?['base_unit'])?['id']);
+    final customer = (await _store.list('customers')).where((c) => c['id'] == asString(q['customer_id'])).firstOrNull;
+
+    final lists = await _store.list('price_lists');
+    final listsById = {for (final l in lists) l['id'] as String: l};
+    final pricing = await _store.map('pricing');
+    final defaultList = lists.where((l) => asBool(l['is_default'])).firstOrNull;
+
+    // Customer's own list, then the category's default list when enabled, then the default list.
+    final candidates = <Map<String, dynamic>?>[
+      listsById[asString(asMap(customer?['price_list'])?['id'])],
+      if (asBool(pricing['use_customer_category_price_list']))
+        listsById[asString((await _store.map('category_price_lists'))[asString(asMap(customer?['category'])?['id'])])],
+      defaultList,
+    ];
+    final selected = candidates.whereType<Map<String, dynamic>>().firstOrNull;
+    final prices = await _store.list('prices');
+
+    Map<String, dynamic>? priceIn(Map<String, dynamic>? list) => list == null
+        ? null
+        : prices.where((p) => p['price_list_id'] == list['id'] && p['product_id'] == productId && p['unit_id'] == unitId).firstOrNull;
+
+    var list = selected;
+    var price = priceIn(selected);
+    if (price == null && asBool(pricing['fall_back_to_default_price_list']) && defaultList != null && defaultList['id'] != selected?['id']) {
+      list = defaultList;
+      price = priceIn(defaultList);
+    }
+
+    return {
+      'found': price != null,
+      'date': await _store.businessDate(),
+      'price_list': list == null ? null : {'id': list['id'], 'code': list['code'], 'name': list['name']},
+      'price': price == null || list == null
+          ? null
+          : {
+              'price': asString(price['price']),
+              'minimum_price': asString(price['minimum_price']),
+              'currency_code': list['currency_code'],
+              'prices_include_tax': asBool(list['prices_include_tax']),
+              'effective_from': price['effective_from'],
+              'effective_to': price['effective_to'],
+            },
+      'rule': price == null ? null : 'saved_price_list',
+      'explanation': price == null
+          ? 'No price was saved for this product and unit in this morning\'s download.'
+          : 'Price from this morning\'s download (${list?['code']}). The server checks it again when the invoice is synchronised.',
+    };
+  }
+
+  // --- Discount: every applicable limit must hold, as in DiscountPolicyService ----------------
+
+  Future<Map<String, dynamic>> _discountCheck(Map<String, dynamic> body) async {
+    final productId = asString(body['product_id']);
+    final customer = (await _store.list('customers')).where((c) => c['id'] == asString(body['customer_id'])).firstOrNull;
+    final gross = Dec.parse(asString(body['gross_amount']));
+    final percent = Dec.parse(asString(body['discount_percent']));
+    final discount = gross.percent(percent).round(2);
+
+    final limits = (await _store.list('discount_limits')).where((l) {
+      return (l['product_id'] == null || l['product_id'] == productId) &&
+          (l['customer_id'] == null || l['customer_id'] == customer?['id']) &&
+          (l['customer_category_id'] == null || l['customer_category_id'] == asString(asMap(customer?['category'])?['id']));
+    }).toList();
+
+    final violations = <Map<String, dynamic>>[];
+    if (!discount.isZero) {
+      for (final l in limits) {
+        final maxPercent = Dec.tryParse(asString(l['max_discount_percent']));
+        final maxAmount = Dec.tryParse(asString(l['max_discount_amount']));
+        if (maxPercent != null && percent > maxPercent) {
+          violations.add({'limit': l['code'], 'reason': 'percent_exceeded'});
+        } else if (maxAmount != null && discount > maxAmount) {
+          violations.add({'limit': l['code'], 'reason': 'amount_exceeded'});
+        }
+      }
+    }
+
+    return {
+      'within_limits': violations.isEmpty,
+      'limits_configured': limits.isNotEmpty,
+      'gross_amount': gross.toFixed(2),
+      'discount_amount': discount.toFixed(2),
+      'discount_percent': percent.toFixed(4),
+      // Overrides are decided by the server; offline the limit is treated as firm.
+      'can_override': false,
+      'applicable_limits': limits,
+      'violations': violations,
+    };
+  }
+
+  // --- Credit: same decision as CreditControlService::evaluate() -----------------------------
+
+  Future<Map<String, dynamic>?> _creditCheck(String customerId, String? amount) async {
+    final customer = (await _store.list('customers')).where((c) => c['id'] == customerId).firstOrNull;
+    if (customer == null) return null;
+    final credit = asMap(customer['credit']) ?? const {};
+    final allowed = asBool(credit['is_credit_allowed']);
+    final limit = Dec.parse(asString(credit['credit_limit']));
+    final outstanding = Dec.parse(asString((await _store.map('customer_balances'))[customerId]));
+    final proposed = Dec.parse(amount);
+    final exposure = outstanding + proposed;
+    final available = limit - outstanding;
+
+    return {
+      'data': {
+        'is_credit_allowed': allowed,
+        'credit_limit': limit.toFixed(2),
+        'credit_days': asInt(credit['credit_days']),
+        'outstanding_balance': outstanding.toFixed(2),
+        'proposed_amount': proposed.toFixed(2),
+        'exposure': exposure.toFixed(2),
+        'available_credit': (available.isNegative ? Dec.zero : available).toFixed(2),
+        'decision': !allowed ? 'not_allowed' : (exposure > limit ? 'requires_override' : 'allowed'),
+        'can_override': false,
+        'warnings': [
+          {'code': 'OFFLINE_BALANCE', 'message': 'Balance is from this morning\'s download plus bills made on this phone. Collections are not included.'},
+        ],
+      },
+    };
+  }
+}

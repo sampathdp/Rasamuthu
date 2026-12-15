@@ -1,6 +1,8 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/errors/api_exception.dart';
+import '../../../core/utils/json.dart';
+import '../../../core/offline/invoice_numbers.dart';
 import '../../../core/providers.dart';
 import '../data/auth_models.dart';
 
@@ -100,13 +102,16 @@ class SessionController extends Notifier<SessionState> {
           isSuperAdministrator: me.isSuperAdministrator,
         );
         await refreshDevice();
+        await _saveProfile();
       } on ApiException catch (e) {
         if (e.kind == ApiFailureKind.unauthenticated) {
           await ref.read(tokenStoreProvider).clear();
           state = const SessionState(status: SessionStatus.unauthenticated, expiredNotice: true);
+        } else if (e.kind == ApiFailureKind.network && await _restoreSavedProfile()) {
+          // No connection at start-up: continue with the profile saved at the last sign-in so
+          // the representative can keep billing from the saved daily data.
         } else {
-          // Offline at start-up: keep the token, but the profile is unknown. Show the login
-          // screen with the error rather than pretending to be signed in.
+          // Offline with no saved profile: keep the token, but show the login screen with the error.
           state = SessionState(status: SessionStatus.unauthenticated, deviceError: e.userMessage);
         }
       }
@@ -123,12 +128,19 @@ class SessionController extends Notifier<SessionState> {
       throw ApiException(kind: ApiFailureKind.server, message: 'The server did not return a token.');
     }
     await ref.read(tokenStoreProvider).save(result.token, result.expiresAt);
+    // A different representative on this phone must never see the previous one's customers.
+    final saved = asMap((await ref.read(snapshotStoreProvider).loadProfile())?['user']);
+    if (saved != null && saved['id'] != result.user.id) {
+      await ref.read(snapshotStoreProvider).clear();
+      await ref.read(invoiceNumbersProvider).clear();
+    }
     state = SessionState(
       status: SessionStatus.authenticated,
       user: result.user,
       permissions: result.permissions,
     );
     await refreshDevice();
+    await _saveProfile();
   }
 
   /// Sets the representative's own password, then reloads the profile (which clears
@@ -140,6 +152,7 @@ class SessionController extends Notifier<SessionState> {
     final me = await repo.me();
     state = state.copyWith(user: me.user, permissions: me.permissions, isSuperAdministrator: me.isSuperAdministrator);
     await refreshDevice();
+    await _saveProfile();
   }
 
   /// Registers (or refreshes) the device to learn its approval status.
@@ -152,8 +165,11 @@ class SessionController extends Notifier<SessionState> {
     try {
       final reg = await ref.read(authRepositoryProvider).registerDevice();
       state = state.copyWith(device: reg.status, deviceId: reg.deviceId, clearDeviceError: true);
+      await _saveProfile();
     } on ApiException catch (e) {
       if (e.kind == ApiFailureKind.unauthenticated) return;
+      // No connection: an approved device stays approved, so billing keeps working.
+      if (e.kind == ApiFailureKind.network && state.deviceActive) return;
       state = state.copyWith(device: DeviceApproval.error, deviceError: e.userMessage);
     }
   }
@@ -167,7 +183,39 @@ class SessionController extends Notifier<SessionState> {
       // The token is removed locally whatever the server answers.
     }
     await ref.read(tokenStoreProvider).clear();
+    await ref.read(snapshotStoreProvider).clear();
     state = const SessionState(status: SessionStatus.unauthenticated);
+  }
+
+  /// Saves who is signed in and whether this device is approved, for start-up without a connection.
+  Future<void> _saveProfile() async {
+    final s = state;
+    if (s.status != SessionStatus.authenticated || s.user == null) return;
+    await ref.read(snapshotStoreProvider).saveProfile({
+      'user': s.user!.toJson(),
+      'permissions': s.permissions.toList(),
+      'is_super_administrator': s.isSuperAdministrator,
+      'device_active': s.deviceActive,
+      'device_id': s.deviceId,
+    });
+  }
+
+  /// Signs in from the saved profile. Only an approved device with a saved daily copy qualifies,
+  /// since that is the only case where the app can work without the server.
+  Future<bool> _restoreSavedProfile() async {
+    final store = ref.read(snapshotStoreProvider);
+    final profile = await store.loadProfile();
+    final user = asMap(profile?['user']);
+    if (profile == null || user == null || profile['device_active'] != true || !await store.hasData) return false;
+    state = SessionState(
+      status: SessionStatus.authenticated,
+      user: AppUser.fromJson(user),
+      permissions: ((profile['permissions'] as List?) ?? const []).map((e) => e.toString()).toSet(),
+      isSuperAdministrator: profile['is_super_administrator'] == true,
+      device: DeviceApproval.active,
+      deviceId: asString(profile['device_id']),
+    );
+    return true;
   }
 
   /// Called by the API client on any 401.

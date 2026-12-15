@@ -8,6 +8,8 @@ import '../../features/authentication/data/auth_models.dart';
 import '../../features/collections/data/collection_repository.dart';
 import '../../features/invoices/data/invoice_outbox.dart';
 import '../../features/location/application/tracking_controller.dart';
+import '../offline/invoice_numbers.dart';
+import '../offline/snapshot_controller.dart';
 
 /// Whether the phone has a network the app can use.
 ///
@@ -130,6 +132,11 @@ class SyncCoordinator extends Notifier<SyncState> {
       if (tracking.pendingCount > 0 && !networkFailed) {
         await ref.read(trackingProvider.notifier).uploadNow();
       }
+      // First connection of the day: download customers, prices and stock for offline billing.
+      // After the outboxes, so bills made offline are on the server before stock is read.
+      if (!networkFailed) await ref.read(snapshotControllerProvider.notifier).refresh();
+      // Keep a stock of invoice numbers on the phone for the next time the signal drops.
+      if (!networkFailed) await ref.read(invoiceNumbersProvider).topUp();
     } catch (e) {
       error = '$e';
     } finally {

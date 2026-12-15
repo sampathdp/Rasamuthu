@@ -95,6 +95,9 @@ return [
     'sync' => [
         'max_batch_items' => (int) env('ERP_SYNC_MAX_BATCH_ITEMS', 200),
         'max_gps_points_per_item' => (int) env('ERP_SYNC_MAX_GPS_POINTS', 500),
+        // Invoice numbers handed to a phone at a time, and the count under which it may ask for more.
+        'invoice_number_block_size' => (int) env('ERP_SYNC_NUMBER_BLOCK_SIZE', 100),
+        'invoice_number_low_water' => (int) env('ERP_SYNC_NUMBER_LOW_WATER', 30),
     ],
 
     'gps' => [
