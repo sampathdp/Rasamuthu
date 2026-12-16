@@ -3,6 +3,7 @@
 namespace App\Modules\Representatives\Models;
 
 use App\Modules\Core\Models\Branch;
+use App\Modules\Core\Models\Concerns\BelongsToBranch;
 use App\Modules\Core\Models\Concerns\HasPublicUlid;
 use App\Modules\Core\Models\Concerns\HasUserStamps;
 use App\Modules\Customers\Models\Customer;
@@ -26,6 +27,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class SalesRoute extends Model
 {
+    use BelongsToBranch;
     use HasPublicUlid, HasUserStamps;
 
     protected $guarded = ['id'];

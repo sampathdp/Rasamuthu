@@ -28,6 +28,7 @@ class StoreUserRequest extends FormRequest
             'phone' => ['nullable', 'string', 'max:30'],
             'password' => ['required', 'string', Password::min(10)->letters()->mixedCase()->numbers()],
             'default_branch_id' => ['nullable', 'integer', 'exists:branches,id'],
+            'branch_locked' => ['sometimes', 'boolean'],
             'roles' => ['array'],
             'roles.*' => ['string', 'exists:roles,code'],
         ];

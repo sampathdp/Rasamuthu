@@ -2,6 +2,7 @@
 
 namespace App\Modules\Sales\Models;
 
+use App\Modules\Core\Models\Concerns\BelongsToBranch;
 use App\Modules\Core\Models\Concerns\HasPublicUlid;
 use App\Modules\Core\Models\Concerns\HasUserStamps;
 use App\Modules\Customers\Models\Customer;
@@ -28,6 +29,7 @@ use Illuminate\Support\Carbon;
  */
 class SalesReturn extends Model
 {
+    use BelongsToBranch;
     use HasPublicUlid, HasUserStamps;
 
     public const SOURCE_TYPE = 'sales_return';

@@ -4,6 +4,7 @@ namespace App\Modules\Products\Models;
 
 use App\Modules\Core\Models\Concerns\HasPublicUlid;
 use App\Modules\Core\Models\Concerns\HasUserStamps;
+use App\Modules\Core\Models\Concerns\VisibleThroughBranch;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -25,6 +26,13 @@ use Illuminate\Support\Carbon;
  */
 class ProductPrice extends Model
 {
+    use VisibleThroughBranch;
+
+    public function branchParent(): string
+    {
+        return 'product';
+    }
+
     use HasPublicUlid, HasUserStamps;
 
     protected $guarded = ['id'];

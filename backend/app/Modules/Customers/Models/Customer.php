@@ -3,6 +3,7 @@
 namespace App\Modules\Customers\Models;
 
 use App\Modules\Core\Models\Branch;
+use App\Modules\Core\Models\Concerns\BelongsToBranch;
 use App\Modules\Core\Models\Concerns\HasPublicUlid;
 use App\Modules\Core\Models\Concerns\HasUserStamps;
 use App\Modules\MasterData\Models\PaymentTerm;
@@ -31,6 +32,8 @@ use Illuminate\Support\Carbon;
 #[UseFactory(CustomerFactory::class)]
 class Customer extends Model
 {
+    use BelongsToBranch;
+
     /** @use HasFactory<CustomerFactory> */
     use HasFactory, HasPublicUlid, HasUserStamps, SoftDeletes;
 

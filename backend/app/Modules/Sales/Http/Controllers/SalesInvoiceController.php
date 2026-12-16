@@ -96,21 +96,21 @@ class SalesInvoiceController extends Controller
             return $post ? $this->invoices->post($invoice) : $invoice;
         });
 
-        return ApiResponse::success(new SalesInvoiceResource($invoice->load(['customer', 'salesRepresentative', 'items.product', 'items.taxes', 'warehouse'])), 201);
+        return ApiResponse::success(new SalesInvoiceResource($invoice->load(['branch', 'customer', 'salesRepresentative', 'items.product', 'items.taxes', 'warehouse'])), 201);
     }
 
     public function show(Request $request, SalesInvoice $salesInvoice): SalesInvoiceResource
     {
         $this->ensureVisible($request, $salesInvoice);
 
-        return new SalesInvoiceResource($salesInvoice->load(['customer', 'salesRepresentative', 'items.product', 'items.taxes', 'warehouse']));
+        return new SalesInvoiceResource($salesInvoice->load(['branch', 'customer', 'salesRepresentative', 'items.product', 'items.taxes', 'warehouse']));
     }
 
     public function post(Request $request, SalesInvoice $salesInvoice): SalesInvoiceResource
     {
         $this->ensureVisible($request, $salesInvoice);
 
-        return new SalesInvoiceResource($this->invoices->post($salesInvoice)->load(['customer', 'salesRepresentative', 'items.product', 'warehouse']));
+        return new SalesInvoiceResource($this->invoices->post($salesInvoice)->load(['branch', 'customer', 'salesRepresentative', 'items.product', 'warehouse']));
     }
 
     public function cancel(Request $request, SalesInvoice $salesInvoice): SalesInvoiceResource

@@ -22,9 +22,23 @@ import { useSession } from "@/lib/session";
 
 /* ---------------- Business & branches ---------------- */
 
-type BranchFields = "name" | "address_line1" | "address_line2" | "city" | "district" | "phone";
+type BranchFields =
+  | "name"
+  | "legal_name"
+  | "business_registration_number"
+  | "taxpayer_identification_number"
+  | "vat_registration_number"
+  | "address_line1"
+  | "address_line2"
+  | "city"
+  | "district"
+  | "phone";
 const BRANCH_FIELDS: [BranchFields, string, boolean][] = [
   ["name", "Branch name", true],
+  ["legal_name", "Registered company name", false],
+  ["business_registration_number", "Business registration no.", false],
+  ["taxpayer_identification_number", "Taxpayer ID (TIN)", false],
+  ["vat_registration_number", "VAT registration no.", false],
   ["address_line1", "Address line 1", false],
   ["address_line2", "Address line 2", false],
   ["city", "City", false],

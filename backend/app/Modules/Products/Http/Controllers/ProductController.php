@@ -5,6 +5,7 @@ namespace App\Modules\Products\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\Core\Http\ApiResponse;
 use App\Modules\Core\Http\ListQuery;
+use App\Modules\Core\Models\Branch;
 use App\Modules\Core\Services\SpreadsheetImporter;
 use App\Modules\MasterData\Enums\MasterDataStatus;
 use App\Modules\Products\Enums\ProductType;
@@ -14,6 +15,7 @@ use App\Modules\Products\Http\Resources\ProductResource;
 use App\Modules\Products\Models\Product;
 use App\Modules\Products\Services\ProductImportService;
 use App\Modules\Products\Services\ProductService;
+use App\Modules\Representatives\Models\SalesRepresentative;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -24,7 +26,7 @@ use Illuminate\Validation\Rule;
  */
 class ProductController extends Controller
 {
-    private const RELATIONS = ['category', 'baseUnit', 'salesUnit', 'purchaseUnit', 'taxCategory', 'units.unit'];
+    private const RELATIONS = ['branch', 'category', 'baseUnit', 'salesUnit', 'purchaseUnit', 'taxCategory', 'units.unit'];
 
     public function __construct(private readonly ProductService $products) {}
 
@@ -37,6 +39,7 @@ class ProductController extends Controller
             'status' => ['nullable', Rule::enum(MasterDataStatus::class)],
             'product_type' => ['nullable', Rule::enum(ProductType::class)],
             'category_id' => ['nullable', 'string', 'size:26'],
+            'branch_id' => ['nullable', 'string', 'size:26'],
             'is_sellable' => ListQuery::BOOLEAN_FILTER,
             'is_purchasable' => ListQuery::BOOLEAN_FILTER,
             'is_stock_tracked' => ListQuery::BOOLEAN_FILTER,
@@ -46,6 +49,14 @@ class ProductController extends Controller
             ->when($validated['status'] ?? null, fn ($q, string $status) => $q->where('status', $status))
             ->when($validated['product_type'] ?? null, fn ($q, string $type) => $q->where('product_type', $type))
             ->when($validated['category_id'] ?? null, fn ($q, string $ulid) => $q->whereHas('category', fn ($c) => $c->where('ulid', $ulid)));
+        if (isset($validated['branch_id'])) {
+            $query->forBranch((int) Branch::query()->where('ulid', $validated['branch_id'])->value('id'));
+        }
+        // A sales representative only ever sells the products of their own branch.
+        $ownBranchId = SalesRepresentative::query()->where('user_id', $request->user()?->id)->value('branch_id');
+        if ($ownBranchId !== null) {
+            $query->forBranch((int) $ownBranchId);
+        }
         foreach (['is_sellable', 'is_purchasable', 'is_stock_tracked'] as $flag) {
             if (isset($validated[$flag])) {
                 $query->where($flag, $request->boolean($flag));

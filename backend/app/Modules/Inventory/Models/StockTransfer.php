@@ -2,6 +2,7 @@
 
 namespace App\Modules\Inventory\Models;
 
+use App\Modules\Core\Models\Concerns\BelongsToBranch;
 use App\Modules\Core\Models\Concerns\HasPublicUlid;
 use App\Modules\Core\Models\Concerns\HasUserStamps;
 use App\Modules\Identity\Models\User;
@@ -28,6 +29,7 @@ use Illuminate\Support\Carbon;
  */
 class StockTransfer extends Model
 {
+    use BelongsToBranch;
     use HasPublicUlid, HasUserStamps;
 
     public const SOURCE_TYPE = 'stock_transfer';

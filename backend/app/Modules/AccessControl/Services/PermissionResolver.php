@@ -3,6 +3,7 @@
 namespace App\Modules\AccessControl\Services;
 
 use App\Modules\AccessControl\Models\Role;
+use App\Modules\Core\Support\BranchAccess;
 use App\Modules\Identity\Models\User;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -23,6 +24,9 @@ class PermissionResolver
     public function userHasPermission(User $user, string $permission): bool
     {
         $resolved = $this->resolve($user);
+        if (! $resolved['super'] && $user->isBranchLocked() && in_array($permission, BranchAccess::GROUP_PERMISSIONS, true)) {
+            return false;
+        }
 
         return $resolved['super'] || isset($resolved['permissions'][$permission]);
     }
@@ -37,7 +41,9 @@ class PermissionResolver
      */
     public function permissionsFor(User $user): array
     {
-        return array_keys($this->resolve($user)['permissions']);
+        $permissions = array_keys($this->resolve($user)['permissions']);
+
+        return $user->isBranchLocked() ? array_values(array_diff($permissions, BranchAccess::GROUP_PERMISSIONS)) : $permissions;
     }
 
     public function flush(): void

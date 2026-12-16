@@ -2,6 +2,7 @@
 
 namespace App\Modules\Core\Models;
 
+use App\Modules\Core\Models\Concerns\BelongsToBranch;
 use App\Modules\Core\Models\Concerns\HasPublicUlid;
 use Database\Factories\BranchFactory;
 use Illuminate\Database\Eloquent\Attributes\UseFactory;
@@ -19,6 +20,13 @@ use Illuminate\Support\Carbon;
 #[UseFactory(BranchFactory::class)]
 class Branch extends Model
 {
+    use BelongsToBranch;
+
+    public function branchColumn(): string
+    {
+        return 'id';
+    }
+
     /** @use HasFactory<BranchFactory> */
     use HasFactory, HasPublicUlid, SoftDeletes;
 

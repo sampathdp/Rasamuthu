@@ -79,6 +79,7 @@ class SalesInvoice {
     this.customer,
     this.salesRepresentative,
     this.warehouse,
+    this.branch,
     this.notes,
     this.pricesIncludeTax = false,
     this.grossTotal,
@@ -105,6 +106,9 @@ class SalesInvoice {
   final Ref? customer;
   final Ref? salesRepresentative;
   final Ref? warehouse;
+
+  /// Identity of the branch that issued the invoice, as sent by the server.
+  final Map<String, dynamic>? branch;
   final String? notes;
   final bool pricesIncludeTax;
   final String? grossTotal;
@@ -131,6 +135,7 @@ class SalesInvoice {
     customer: Ref.fromJson(j['customer']),
     salesRepresentative: Ref.fromJson(j['sales_representative']),
     warehouse: Ref.fromJson(j['warehouse']),
+    branch: asMap(j['branch']),
     notes: asString(j['notes']),
     pricesIncludeTax: asBool(j['prices_include_tax']),
     grossTotal: asString(j['gross_total']),

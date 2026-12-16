@@ -3,6 +3,8 @@
 namespace App\Modules\MobileSync\Services;
 
 use App\Modules\Collections\Models\CustomerLedgerEntry;
+use App\Modules\Core\Models\Branch;
+use App\Modules\Core\Models\Company;
 use App\Modules\Core\Support\BusinessClock;
 use App\Modules\Customers\Http\Resources\CustomerResource;
 use App\Modules\Customers\Models\Customer;
@@ -13,6 +15,7 @@ use App\Modules\Products\Http\Resources\ProductCategoryResource;
 use App\Modules\Products\Http\Resources\ProductResource;
 use App\Modules\Products\Models\Product;
 use App\Modules\Products\Models\ProductCategory;
+use App\Modules\Representatives\Models\SalesRepresentative;
 use App\Modules\Warehouses\Http\Resources\WarehouseResource;
 use App\Modules\Warehouses\Models\Warehouse;
 use Illuminate\Http\Request;
@@ -45,8 +48,10 @@ class MobileSnapshotService
         $this->customerVisibility->apply($customerQuery, $user);
         $customers = $customerQuery->get();
 
+        $ownBranchId = SalesRepresentative::query()->where('user_id', $user->id)->value('branch_id');
         $products = Product::query()
-            ->with(['category', 'baseUnit', 'salesUnit', 'purchaseUnit', 'taxCategory', 'units.unit'])
+            ->when($ownBranchId !== null, fn ($q) => $q->forBranch((int) $ownBranchId))
+            ->with(['branch', 'category', 'baseUnit', 'salesUnit', 'purchaseUnit', 'taxCategory', 'units.unit'])
             ->where('is_sellable', true)->where('status', 'active')
             ->orderBy('name')->get();
 
@@ -59,6 +64,7 @@ class MobileSnapshotService
         return [
             'generated_at' => now()->toIso8601ZuluString(),
             'business_date' => $today,
+            'issuer' => $this->issuer($ownBranchId),
             'customers' => CustomerResource::collection($customers)->resolve($request),
             'customer_balances' => $this->customerBalances($customers->pluck('id')->all(), $customers),
             'products' => ProductResource::collection($products)->resolve($request),
@@ -73,6 +79,33 @@ class MobileSnapshotService
                 'fall_back_to_default_price_list' => (bool) config('erp.pricing.fall_back_to_default_price_list', false),
             ],
             'discount_limits' => $this->discountLimits($today),
+        ];
+    }
+
+    /**
+     * Who the phone prints at the top of receipts: the representative's branch when it has its
+     * own registered name, otherwise the company.
+     *
+     * @return array<string, mixed>
+     */
+    private function issuer(mixed $branchId): array
+    {
+        $branch = $branchId === null ? null : Branch::query()->find($branchId);
+        $source = $branch?->legal_name !== null ? $branch : Company::query()->first();
+        if ($source === null) {
+            return [];
+        }
+        $isBranch = $source instanceof Branch;
+
+        return [
+            'legal_name' => $source->legal_name,
+            'trading_name' => $isBranch ? null : $source->trading_name,
+            'address_line1' => $source->address_line1,
+            'address_line2' => $source->address_line2,
+            'city' => $source->city,
+            'phone' => $source->phone,
+            'email' => $isBranch ? null : $source->email,
+            'vat_registration_number' => $isBranch ? $source->vat_registration_number : null,
         ];
     }
 

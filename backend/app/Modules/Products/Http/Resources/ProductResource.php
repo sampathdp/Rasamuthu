@@ -27,6 +27,7 @@ class ProductResource extends JsonResource
             'short_name' => $this->short_name,
             'description' => $this->description,
             'product_type' => $this->product_type->value,
+            'branch' => $this->whenLoaded('branch', fn () => PublicReference::of($this->branch)),
             'category' => $this->whenLoaded('category', fn () => PublicReference::of($this->category)),
             'base_unit' => $this->whenLoaded('baseUnit', fn () => PublicReference::of($this->baseUnit)),
             'sales_unit' => $this->whenLoaded('salesUnit', fn () => PublicReference::of($this->salesUnit)),

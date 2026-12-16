@@ -30,15 +30,17 @@ class UserService
                 'email' => $data['email'] ?? null,
                 'phone' => $data['phone'] ?? null,
                 'default_branch_id' => $data['default_branch_id'] ?? null,
+                'branch_locked' => $data['branch_locked'] ?? false,
                 'status' => UserStatus::Active,
             ]);
+            $this->assertLockHasBranch($user);
             $user->forceFill([
                 'password' => $data['password'],
                 'must_change_password' => true,
                 'password_changed_at' => now(),
             ])->save();
 
-            $this->auditLogger->record('user_created', 'identity', $user, newValues: $user->only(['name', 'username', 'email', 'phone', 'default_branch_id']));
+            $this->auditLogger->record('user_created', 'identity', $user, newValues: $user->only(['name', 'username', 'email', 'phone', 'default_branch_id', 'branch_locked']));
 
             if (! empty($data['roles'])) {
                 $this->syncRoles($user, $data['roles']);
@@ -61,6 +63,7 @@ class UserService
 
         return DB::transaction(function () use ($user, $data): User {
             $user->fill($data);
+            $this->assertLockHasBranch($user);
             if ($user->isDirty()) {
                 $this->auditLogger->recordModelChanges('user_updated', 'identity', $user);
                 $user->save();
@@ -71,6 +74,13 @@ class UserService
 
             return $user;
         });
+    }
+
+    private function assertLockHasBranch(User $user): void
+    {
+        if ($user->isBranchLocked() && $user->default_branch_id === null) {
+            throw new BusinessRuleException('BRANCH_REQUIRED', 'Choose the default branch of a user who is limited to one branch.');
+        }
     }
 
     /**

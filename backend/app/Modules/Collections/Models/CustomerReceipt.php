@@ -3,6 +3,7 @@
 namespace App\Modules\Collections\Models;
 
 use App\Modules\Core\Models\Branch;
+use App\Modules\Core\Models\Concerns\BelongsToBranch;
 use App\Modules\Core\Models\Concerns\HasPublicUlid;
 use App\Modules\Core\Models\Concerns\HasUserStamps;
 use App\Modules\Customers\Models\Customer;
@@ -27,6 +28,7 @@ use Illuminate\Support\Carbon;
  */
 class CustomerReceipt extends Model
 {
+    use BelongsToBranch;
     use HasPublicUlid, HasUserStamps;
 
     public const SOURCE_TYPE = 'customer_receipt';

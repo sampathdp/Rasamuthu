@@ -12,6 +12,7 @@ use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Collections\Services\CashSaleSettlementService;
 use App\Modules\Collections\Services\CustomerLedgerService;
 use App\Modules\Core\Exceptions\BusinessRuleException;
+use App\Modules\Core\Services\BranchGuard;
 use App\Modules\Core\Services\DocumentNumberService;
 use App\Modules\Core\Support\Decimal;
 use App\Modules\Customers\Models\Customer;
@@ -104,6 +105,13 @@ class SalesInvoiceService
             if (! $warehouse->is_sellable_stock) {
                 throw new BusinessRuleException('WAREHOUSE_NOT_SELLABLE', "Warehouse {$warehouse->code} does not hold sellable stock.");
             }
+
+            app(BranchGuard::class)->assertSameBranch((int) $data['branch_id'], [
+                'customers' => [$customer->id],
+                'warehouses' => [$warehouse->id],
+                'products' => array_column($data['items'], 'product_id'),
+                'sales_representatives' => [$data['sales_representative_id'] ?? null],
+            ]);
 
             $lines = [];
             $pricesIncludeTax = null;

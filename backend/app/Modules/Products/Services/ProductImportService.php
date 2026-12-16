@@ -19,6 +19,7 @@ class ProductImportService
 {
     /** Spreadsheet column => [table, product column]. */
     private const REFERENCES = [
+        'branch_code' => ['branches', 'branch_id'],
         'category_code' => ['product_categories', 'product_category_id'],
         'base_unit_code' => ['units_of_measure', 'base_unit_id'],
         'sales_unit_code' => ['units_of_measure', 'sales_unit_id'],
@@ -74,6 +75,7 @@ class ProductImportService
             'barcode' => ['nullable', 'string', 'max:60', Rule::unique('products', 'barcode')->ignore($existing?->id)],
             'short_name' => ['nullable', 'string', 'max:60'],
             'description' => ['nullable', 'string', 'max:2000'],
+            'branch_code' => ['nullable', $this->importer->codeRule('branches', 'is_active')],
             'category_code' => [$required, $this->importer->codeRule('product_categories', 'is_active')],
             'product_type' => [$required, Rule::enum(ProductType::class)],
             'base_unit_code' => [$required, $this->importer->codeRule('units_of_measure', 'is_active')],

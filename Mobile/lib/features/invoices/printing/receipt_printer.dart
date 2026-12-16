@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/providers.dart';
 import '../../../core/utils/json.dart';
+import '../data/invoice_models.dart';
 import 'receipt_layout.dart';
 
 class PrinterException implements Exception {
@@ -50,14 +51,16 @@ class ReceiptPrinter {
     await prefs.remove(_nameKey);
   }
 
-  /// Asks for the Android 12+ Bluetooth permission and checks Bluetooth is on.
+  /// Asks for the Android 12+ Bluetooth permissions and checks Bluetooth is on.
   Future<void> ensureReady() async {
     if (Platform.isAndroid) {
-      final status = await ph.Permission.bluetoothConnect.request();
-      if (status.isPermanentlyDenied) {
+      // Scan is needed too: the print plugin calls cancelDiscovery() before connecting, which
+      // throws without it, so every connection fails although paired printers are still listed.
+      final statuses = (await [ph.Permission.bluetoothConnect, ph.Permission.bluetoothScan].request()).values;
+      if (statuses.any((s) => s.isPermanentlyDenied)) {
         throw const PrinterException('Bluetooth permission is blocked. Allow "Nearby devices" for this app in Settings.');
       }
-      if (!status.isGranted && !status.isLimited) {
+      if (statuses.any((s) => !s.isGranted && !s.isLimited)) {
         throw const PrinterException('Bluetooth permission is needed to print.');
       }
     }
@@ -115,10 +118,26 @@ class ReceiptPrinter {
 
 final receiptPrinterProvider = Provider<ReceiptPrinter>((ref) => ReceiptPrinter());
 
+/// A branch with its own registered name prints as that business; otherwise [company] is used.
+ReceiptIssuer issuerFor(SalesInvoice invoice, ReceiptIssuer company) {
+  final branch = invoice.branch;
+  String? s(String k) {
+    final v = asString(branch?[k])?.trim();
+    return v == null || v.isEmpty ? null : v;
+  }
+
+  final name = s('legal_name');
+  if (name == null) return company;
+  final address = [s('address_line1'), s('address_line2'), s('city')].whereType<String>().join(', ');
+  return ReceiptIssuer(name: name, address: address.isEmpty ? null : address, phone: s('phone'), vatNumber: s('vat_registration_number'));
+}
+
 /// Company name and contact details for the receipt header; falls back to the brand name offline.
-final receiptIssuerProvider = FutureProvider<ReceiptIssuer>((ref) async {
+final receiptIssuerProvider = FutureProvider.autoDispose<ReceiptIssuer>((ref) async {
   try {
-    final c = asMap(await ref.watch(apiClientProvider).getData('master-data/company'));
+    // The daily download names this representative's own business, and works without a connection.
+    final saved = await ref.watch(snapshotStoreProvider).map('issuer');
+    final c = saved.isNotEmpty ? saved : asMap(await ref.watch(apiClientProvider).getData('master-data/company'));
     if (c == null) return ReceiptIssuer.fallback;
     String? s(String k) {
       final v = asString(c[k])?.trim();
@@ -131,6 +150,7 @@ final receiptIssuerProvider = FutureProvider<ReceiptIssuer>((ref) async {
       address: address.isEmpty ? null : address,
       phone: s('phone'),
       email: s('email'),
+      vatNumber: s('vat_registration_number'),
     );
   } catch (_) {
     return ReceiptIssuer.fallback;

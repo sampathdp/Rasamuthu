@@ -3,6 +3,7 @@
 namespace App\Modules\Representatives\Models;
 
 use App\Modules\Core\Models\Branch;
+use App\Modules\Core\Models\Concerns\BelongsToBranch;
 use App\Modules\Core\Models\Concerns\HasPublicUlid;
 use App\Modules\Core\Models\Concerns\HasUserStamps;
 use App\Modules\Identity\Models\User;
@@ -25,6 +26,8 @@ use Illuminate\Support\Carbon;
 #[UseFactory(SalesRepresentativeFactory::class)]
 class SalesRepresentative extends Model
 {
+    use BelongsToBranch;
+
     /** @use HasFactory<SalesRepresentativeFactory> */
     use HasFactory, HasPublicUlid, HasUserStamps, SoftDeletes;
 

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\Core\Http\ApiResponse;
 use App\Modules\Core\Http\ListQuery;
 use App\Modules\Core\Http\PublicIdInput;
+use App\Modules\Core\Support\BranchAccess;
 use App\Modules\MasterData\Models\CashBankAccount;
 use App\Modules\MasterData\Services\CashBankAccountService;
 use Illuminate\Http\JsonResponse;
@@ -59,11 +60,11 @@ class CashBankAccountController extends Controller
         $floats = DB::table('cash_bank_accounts')->where('is_active', true)->whereNotNull('sales_representative_id')->pluck('code', 'sales_representative_id');
 
         return ApiResponse::success([
-            'branches' => DB::table('branches')->where('is_active', true)->orderBy('code')->get(['ulid', 'code', 'name'])
+            'branches' => DB::table('branches')->where('is_active', true)->when(BranchAccess::lockedBranchId(), fn ($q, int $id) => $q->where('id', $id))->orderBy('code')->get(['ulid', 'code', 'name'])
                 ->map(fn (object $b): array => ['id' => $b->ulid, 'code' => $b->code, 'name' => $b->name])->values(),
             'banks' => DB::table('banks')->where('is_active', true)->orderBy('name')->get(['id', 'code', 'name'])
                 ->map(fn (object $b): array => ['id' => (int) $b->id, 'code' => $b->code, 'name' => $b->name])->values(),
-            'sales_representatives' => DB::table('sales_representatives')->where('status', 'active')->orderBy('code')->get(['id', 'ulid', 'code', 'name'])
+            'sales_representatives' => DB::table('sales_representatives')->where('status', 'active')->when(BranchAccess::lockedBranchId(), fn ($q, int $id) => $q->where('branch_id', $id))->orderBy('code')->get(['id', 'ulid', 'code', 'name'])
                 ->map(fn (object $r): array => ['id' => $r->ulid, 'code' => $r->code, 'name' => $r->name, 'float_code' => $floats[$r->id] ?? null])->values(),
             'gl_accounts' => DB::table('accounts as a')
                 ->join('account_categories as c', 'c.id', '=', 'a.account_category_id')

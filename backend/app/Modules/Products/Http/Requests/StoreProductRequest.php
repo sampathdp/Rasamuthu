@@ -29,6 +29,7 @@ class StoreProductRequest extends FormRequest
             'code' => [$required, 'string', 'max:40', 'regex:/^[A-Za-z0-9][A-Za-z0-9._\/-]*$/', Rule::unique('products', 'code')->ignore($productId)],
             'barcode' => ['sometimes', 'nullable', 'string', 'max:60', Rule::unique('products', 'barcode')->ignore($productId)],
             'name' => [$required, 'string', 'max:200'],
+            'branch_id' => ['sometimes', ...$this->publicIdRule('branches', 'is_active')],
             'short_name' => ['sometimes', 'nullable', 'string', 'max:60'],
             'description' => ['sometimes', 'nullable', 'string', 'max:2000'],
             'category_id' => [$required, ...$this->publicIdRule('product_categories', 'is_active')],
@@ -65,6 +66,7 @@ class StoreProductRequest extends FormRequest
     public function payload(): array
     {
         $map = [
+            'branch_id' => ['branches', 'branch_id'],
             'category_id' => ['product_categories', 'product_category_id'],
             'base_unit_id' => ['units_of_measure', 'base_unit_id'],
             'sales_unit_id' => ['units_of_measure', 'sales_unit_id'],

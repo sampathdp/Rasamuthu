@@ -25,6 +25,7 @@ class UserResource extends JsonResource
             'status' => $this->status->value,
             'must_change_password' => $this->must_change_password,
             'last_login_at' => $this->last_login_at?->toIso8601ZuluString(),
+            'branch_locked' => $this->resource->isBranchLocked(),
             'default_branch' => $this->whenLoaded('defaultBranch', fn () => $this->defaultBranch ? ['id' => $this->defaultBranch->ulid, 'code' => $this->defaultBranch->code, 'name' => $this->defaultBranch->name] : null),
             'roles' => $this->whenLoaded('roles', fn () => $this->roles->pluck('code')->values()),
             'created_at' => $this->created_at?->toIso8601ZuluString(),

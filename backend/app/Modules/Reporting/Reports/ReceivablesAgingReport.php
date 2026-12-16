@@ -2,6 +2,7 @@
 
 namespace App\Modules\Reporting\Reports;
 
+use App\Modules\Core\Support\BranchAccess;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -18,9 +19,12 @@ class ReceivablesAgingReport
      */
     public function generate(string $asOf, ?int $salesRepresentativeId = null): array
     {
+        $branchId = BranchAccess::lockedBranchId();
+
         $invoiceRows = DB::table('sales_invoices as i')
             ->join('customers as c', 'c.id', '=', 'i.customer_id')
             ->where('i.status', 'posted')
+            ->when($branchId !== null, fn ($q) => $q->where('i.branch_id', $branchId))
             ->where('i.balance_due', '>', 0)
             ->where('i.invoice_date', '<=', $asOf)
             ->when($salesRepresentativeId, fn ($q, $id) => $q->where('i.sales_representative_id', $id))
@@ -38,6 +42,7 @@ class ReceivablesAgingReport
         $openingRows = DB::table('customer_ledger_entries as l')
             ->join('customers as c', 'c.id', '=', 'l.customer_id')
             ->where('l.document_type', 'customer_opening_balance')
+            ->when($branchId !== null, fn ($q) => $q->where('c.branch_id', $branchId))
             ->where('l.entry_date', '<=', $asOf)
             ->when($salesRepresentativeId, fn ($q, $id) => $q->where('l.sales_representative_id', $id))
             ->groupBy('c.ulid', 'c.code', 'c.name', 'c.credit_limit')
@@ -69,6 +74,7 @@ class ReceivablesAgingReport
 
         $advances = DB::table('customer_receipts')
             ->where('status', 'posted')
+            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
             ->where('unallocated_amount', '>', 0)
             ->where('receipt_date', '<=', $asOf)
             // A representative must not learn about advances of customers outside their report.

@@ -32,6 +32,18 @@ class SalesInvoiceResource extends JsonResource
                 ? ['id' => $this->salesRepresentative->ulid, 'code' => $this->salesRepresentative->code, 'name' => $this->salesRepresentative->name]
                 : null),
             'warehouse' => $this->whenLoaded('warehouse', fn () => ['id' => $this->warehouse->ulid, 'code' => $this->warehouse->code, 'name' => $this->warehouse->name]),
+            'branch' => $this->whenLoaded('branch', fn () => [
+                'id' => $this->branch->ulid,
+                'code' => $this->branch->code,
+                'name' => $this->branch->name,
+                'legal_name' => $this->branch->legal_name,
+                'taxpayer_identification_number' => $this->branch->taxpayer_identification_number,
+                'vat_registration_number' => $this->branch->vat_registration_number,
+                'address_line1' => $this->branch->address_line1,
+                'address_line2' => $this->branch->address_line2,
+                'city' => $this->branch->city,
+                'phone' => $this->branch->phone,
+            ]),
             'notes' => $this->notes,
             'prices_include_tax' => $this->prices_include_tax,
             'gross_total' => (string) $this->gross_total,

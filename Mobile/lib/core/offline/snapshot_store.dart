@@ -27,7 +27,7 @@ class SnapshotStore {
     'stock',
     'price_lists',
     'prices',
-    'category_price_lists',
+    'category_price_lists', 'issuer',
     'pricing',
     'discount_limits',
   ];
@@ -56,7 +56,7 @@ class SnapshotStore {
     final db = await _db.db;
     await db.transaction((txn) async {
       for (final section in sections) {
-        await txn.insert('snapshot', {'section': section, 'json': jsonEncode(data[section] ?? (section == 'customer_balances' || section == 'pricing' || section == 'category_price_lists' ? <String, dynamic>{} : <dynamic>[]))},
+        await txn.insert('snapshot', {'section': section, 'json': jsonEncode(data[section] ?? (section == 'customer_balances' || section == 'pricing' || section == 'category_price_lists' || section == 'issuer' ? <String, dynamic>{} : <dynamic>[]))},
             conflictAlgorithm: ConflictAlgorithm.replace);
       }
       await _putKv(txn, _generatedAtKey, asString(data['generated_at']) ?? DateTime.now().toUtc().toIso8601String());

@@ -4,6 +4,7 @@ namespace App\Modules\Representatives\Models;
 
 use App\Modules\Core\Models\Concerns\HasPublicUlid;
 use App\Modules\Core\Models\Concerns\HasUserStamps;
+use App\Modules\Core\Models\Concerns\VisibleThroughBranch;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -25,6 +26,13 @@ use Illuminate\Support\Carbon;
  */
 class SalesRouteSchedule extends Model
 {
+    use VisibleThroughBranch;
+
+    public function branchParent(): string
+    {
+        return 'salesRoute';
+    }
+
     use HasPublicUlid, HasUserStamps;
 
     public const DAY_NAMES = [1 => 'monday', 2 => 'tuesday', 3 => 'wednesday', 4 => 'thursday', 5 => 'friday', 6 => 'saturday', 7 => 'sunday'];

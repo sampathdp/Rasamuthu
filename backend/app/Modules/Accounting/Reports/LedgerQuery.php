@@ -3,6 +3,7 @@
 namespace App\Modules\Accounting\Reports;
 
 use App\Modules\Accounting\Enums\JournalStatus;
+use App\Modules\Core\Support\BranchAccess;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
@@ -15,6 +16,8 @@ final class LedgerQuery
 {
     public static function lines(?int $branchId = null): Builder
     {
+        $branchId = BranchAccess::lockedBranchId() ?? $branchId;
+
         return DB::table('journal_entry_lines as l')
             ->join('journal_entries as e', 'e.id', '=', 'l.journal_entry_id')
             ->join('accounts as a', 'a.id', '=', 'l.account_id')

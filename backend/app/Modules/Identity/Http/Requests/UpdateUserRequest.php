@@ -30,6 +30,7 @@ class UpdateUserRequest extends FormRequest
             'phone' => ['sometimes', 'nullable', 'string', 'max:30'],
             'status' => ['sometimes', Rule::enum(UserStatus::class)],
             'default_branch_id' => ['sometimes', 'nullable', 'integer', 'exists:branches,id'],
+            'branch_locked' => ['sometimes', 'boolean'],
         ];
     }
 }

@@ -13,6 +13,7 @@ use App\Modules\Accounting\Models\AccountingPeriod;
 use App\Modules\Accounting\Models\JournalEntry;
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Core\Exceptions\BusinessRuleException;
+use App\Modules\Core\Services\BranchGuard;
 use App\Modules\Core\Services\DocumentNumberService;
 use App\Modules\Core\Support\BusinessClock;
 use App\Modules\Core\Support\Decimal;
@@ -201,6 +202,10 @@ class JournalPostingService
         }
 
         [$totalDebit, $totalCredit] = $this->validateLines($data->lines, $isManual);
+        // A reversal mirrors an entry that already exists, so it is never blocked.
+        if ($reversalOfId === null) {
+            $this->assertLinesBelongToBranch($data);
+        }
         $period = $this->periods->lockOpenPeriodFor($data->entryDate);
 
         try {
@@ -270,6 +275,18 @@ class JournalPostingService
         JournalEntryPosted::dispatch($entry);
 
         return $entry;
+    }
+
+    private function assertLinesBelongToBranch(JournalEntryData $data): void
+    {
+        $dimensions = array_map(fn (JournalLineData $line): array => $line->dimensions, $data->lines);
+
+        app(BranchGuard::class)->assertSameBranch($data->branchId, [
+            'customers' => array_column($dimensions, 'customer_id'),
+            'cash_bank_accounts' => array_column($dimensions, 'cash_bank_account_id'),
+            'warehouses' => array_column($dimensions, 'warehouse_id'),
+            'sales_representatives' => array_column($dimensions, 'sales_representative_id'),
+        ]);
     }
 
     /**

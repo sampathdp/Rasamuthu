@@ -22,7 +22,19 @@ import { ReturnDialog } from "../returns/return-dialog";
 export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; onBack: () => void }) {
   const toast = useToast();
   const { can } = useSession();
-  const issuer = useIssuer();
+  const defaultIssuer = useIssuer();
+  const own = invoice.branch?.legal_name ? invoice.branch : undefined;
+  const issuer = own
+    ? {
+        name: own.legal_name as string,
+        lines: [
+          [own.address_line1, own.address_line2, own.city].filter(Boolean).join(", "),
+          own.phone ? `Tel ${own.phone}` : "",
+          own.taxpayer_identification_number ? `TIN ${own.taxpayer_identification_number}` : "",
+          own.vat_registration_number ? `VAT ${own.vat_registration_number}` : "",
+        ].filter(Boolean),
+      }
+    : defaultIssuer;
   const customers = useCustomers();
   const warehouses = useWarehouses();
   const company = useCompany();

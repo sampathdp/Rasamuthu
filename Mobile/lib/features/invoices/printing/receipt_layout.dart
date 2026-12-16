@@ -6,7 +6,7 @@ import '../data/invoice_models.dart';
 
 /// Issuer details printed at the top of the receipt.
 class ReceiptIssuer {
-  const ReceiptIssuer({required this.name, this.address, this.phone, this.email});
+  const ReceiptIssuer({required this.name, this.address, this.phone, this.email, this.vatNumber});
 
   static const fallback = ReceiptIssuer(name: 'Rasamuthu Food');
 
@@ -14,6 +14,7 @@ class ReceiptIssuer {
   final String? address;
   final String? phone;
   final String? email;
+  final String? vatNumber;
 }
 
 enum ReceiptStyle { normal, bold, title, banner, big }
@@ -47,7 +48,7 @@ class ReceiptLayout {
     for (final l in wrap(issuer.name.toUpperCase(), wideWidth)) {
       out.add(ReceiptLine(center(l, wideWidth), ReceiptStyle.title));
     }
-    for (final detail in [issuer.address, if (issuer.phone != null) 'Tel: ${issuer.phone}', issuer.email]) {
+    for (final detail in [issuer.address, if (issuer.phone != null) 'Tel: ${issuer.phone}', if (issuer.vatNumber != null) 'VAT No: ${issuer.vatNumber}', issuer.email]) {
       if (detail == null || detail.trim().isEmpty) continue;
       for (final l in wrap(detail.trim(), width)) {
         out.add(ReceiptLine(center(l, width)));

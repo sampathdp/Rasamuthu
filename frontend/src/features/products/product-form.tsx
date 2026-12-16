@@ -9,7 +9,7 @@ import { Notice } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, api, errorMessage } from "@/lib/api/client";
 import { invalidate } from "@/lib/api/query";
-import { PATHS, useCategories, usePriceLists, useTaxCategories, useUnits } from "@/lib/api/resources";
+import { PATHS, useBranches, useCategories, usePriceLists, useTaxCategories, useUnits } from "@/lib/api/resources";
 import type { Product, ProductType } from "@/lib/api/types";
 import { useSession } from "@/lib/session";
 import { useToday } from "@/lib/use-today";
@@ -42,6 +42,7 @@ interface FormValues {
   code: string;
   name: string;
   barcode: string;
+  branch_id: string;
   category_id: string;
   product_type: ProductType;
   base_unit_id: string;
@@ -64,6 +65,7 @@ function toValues(p: Product | null): FormValues {
     code: p?.code ?? "",
     name: p?.name ?? "",
     barcode: p?.barcode ?? "",
+    branch_id: p?.branch?.id ?? "",
     category_id: p?.category?.id ?? "",
     product_type: type,
     base_unit_id: p?.base_unit?.id ?? "",
@@ -108,6 +110,7 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
   const toast = useToast();
   const { can } = useSession();
   const today = useToday();
+  const branches = useBranches();
   const categories = useCategories();
   const units = useUnits();
   const taxCategories = useTaxCategories();
@@ -118,6 +121,7 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
   const [saving, setSaving] = useState(false);
 
   const defaultList = priceLists.data?.find((l) => l.is_default && l.is_active);
+  const chooseBranch = (branches.data?.filter((b) => b.is_active).length ?? 0) > 1;
   const canPrice = !product && can("pricing.manage") && Boolean(defaultList);
 
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) => {
@@ -130,6 +134,7 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
     if (!v.code.trim()) e.code = "Enter a product code.";
     else if (!/^[A-Za-z0-9][A-Za-z0-9._/-]*$/.test(v.code.trim())) e.code = "Use letters, numbers and . _ / - only.";
     if (!v.name.trim()) e.name = "Enter the product name.";
+    if (chooseBranch && !product && !v.branch_id) e.branch_id = "Select the branch.";
     if (!v.category_id) e.category_id = "Select a category.";
     if (!v.base_unit_id) e.base_unit_id = "Select the base unit.";
     for (const key of ["standard_cost", "reorder_level", "reorder_quantity"] as const) {
@@ -151,6 +156,7 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
       code: v.code.trim(),
       name: v.name.trim(),
       barcode: v.barcode.trim() || null,
+      ...(v.branch_id ? { branch_id: v.branch_id } : {}),
       category_id: v.category_id,
       product_type: v.product_type,
       base_unit_id: v.base_unit_id,
@@ -224,6 +230,20 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
         <Field label="Product name" required error={errors.name} span={2}>
           {(p) => <Input {...p} value={v.name} onChange={(e) => set("name", e.target.value)} maxLength={200} />}
         </Field>
+        {chooseBranch && (
+          <Field label="Branch" required={!product} error={errors.branch_id} hint={product ? "Cannot change once stock exists." : undefined}>
+            {(p) => (
+              <Select {...p} value={v.branch_id} onChange={(e) => set("branch_id", e.target.value)}>
+                <option value="">{product ? "Shared by all branches" : "Select branch…"}</option>
+                {branches.data?.filter((b) => b.is_active || b.id === v.branch_id).map((b) => (
+                  <option key={b.id} value={b.id}>
+                    {b.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+        )}
         <Field label="Category" required error={errors.category_id}>
           {(p) => (
             <Select {...p} value={v.category_id} onChange={(e) => set("category_id", e.target.value)}>

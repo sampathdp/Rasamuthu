@@ -4,6 +4,7 @@ namespace App\Modules\Warehouses\Models;
 
 use App\Modules\Accounting\Models\Account;
 use App\Modules\Core\Models\Branch;
+use App\Modules\Core\Models\Concerns\BelongsToBranch;
 use App\Modules\Core\Models\Concerns\HasPublicUlid;
 use App\Modules\Core\Models\Concerns\HasUserStamps;
 use App\Modules\Representatives\Models\SalesRepresentative;
@@ -27,6 +28,8 @@ use Illuminate\Support\Carbon;
 #[UseFactory(WarehouseFactory::class)]
 class Warehouse extends Model
 {
+    use BelongsToBranch;
+
     /** @use HasFactory<WarehouseFactory> */
     use HasFactory, HasPublicUlid, HasUserStamps, SoftDeletes;
 

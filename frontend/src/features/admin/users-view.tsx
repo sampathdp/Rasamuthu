@@ -6,7 +6,7 @@ import { Badge, StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DataTable, type Column } from "@/components/ui/data-table";
-import { Field, FormSection, Input, SearchInput, Select } from "@/components/ui/form";
+import { Field, FormSection, Input, SearchInput, Select, Toggle } from "@/components/ui/form";
 import { ConfirmDialog, Dialog, Drawer } from "@/components/ui/overlay";
 import { DetailList, PageHeader, StatCard, Toolbar } from "@/components/ui/page";
 import { QueryGate } from "@/components/ui/query-gate";
@@ -274,6 +274,7 @@ function UserFormDialog({ user, roles, onClose, onCreated }: { user: User | null
     email: user?.email ?? "",
     phone: user?.phone ?? "",
     default_branch_id: user?.default_branch?.id ?? "",
+    branch_locked: user?.branch_locked ?? false,
   });
   const [password] = useState(() => (isNew ? temporaryPassword() : ""));
   const [roleCodes, setRoleCodes] = useState<string[]>([]);
@@ -293,6 +294,7 @@ function UserFormDialog({ user, roles, onClose, onCreated }: { user: User | null
       email: v.email.trim() || null,
       phone: v.phone.trim() || null,
       default_branch_id: v.default_branch_id || null,
+      branch_locked: v.branch_locked,
     };
     try {
       if (isNew) {
@@ -355,6 +357,14 @@ function UserFormDialog({ user, roles, onClose, onCreated }: { user: User | null
               </Select>
             )}
           </Field>
+          <div className="col-span-full">
+            <Toggle
+              checked={v.branch_locked}
+              onChange={(c) => setV((prev) => ({ ...prev, branch_locked: c }))}
+              label="Limit to this branch"
+              description="The user sees and records only the default branch, and cannot manage users or settings."
+            />
+          </div>
           {isNew && (
             <Field label="Temporary password" error={errors.password} hint="Generated for you. Copy it now: it is not shown again.">
               {(p) => (

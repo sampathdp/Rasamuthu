@@ -13,12 +13,16 @@ const esc = (value: string | null | undefined): string =>
 
 const row = (left: string, right: string, cls = "") => `<div class="row ${cls}"><span>${left}</span><span>${right}</span></div>`;
 
-export function receiptHtml(invoice: SalesInvoice, company: Company | null | undefined, branch: Branch | undefined): string {
-  const name = company?.trading_name || company?.legal_name || COMPANY_NAME;
+export function receiptHtml(invoice: SalesInvoice, company: Company | null | undefined, headOffice: Branch | undefined): string {
+  // A branch with its own registered name prints as that business.
+  const own = invoice.branch?.legal_name ? invoice.branch : undefined;
+  const branch: Record<string, unknown> | undefined = own ? { ...own } : headOffice;
+  const name = own?.legal_name || company?.trading_name || company?.legal_name || COMPANY_NAME;
   const text = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : "");
   const source: Record<string, unknown> | undefined = branch ?? (company as Record<string, unknown> | null | undefined) ?? undefined;
   const address = [source?.address_line1, source?.address_line2, source?.city].map(text).filter(Boolean).join(", ");
-  const phone = text(branch?.phone) || text(company?.phone);
+  const phone = text(branch?.phone) || (own ? "" : text(company?.phone));
+  const vat = text(own?.vat_registration_number);
   const credit = invoice.sale_type === "credit";
   const items = invoice.items ?? [];
   const discount = num(invoice.discount_total);
@@ -85,7 +89,8 @@ export function receiptHtml(invoice: SalesInvoice, company: Company | null | und
     <div class="brand">${esc(name)}</div>
     ${address ? `<div class="sub">${esc(address)}</div>` : ""}
     ${phone ? `<div class="sub">Tel: ${esc(phone)}</div>` : ""}
-    ${company?.email ? `<div class="sub">${esc(company.email)}</div>` : ""}
+    ${vat ? `<div class="sub">VAT No: ${esc(vat)}</div>` : ""}
+    ${!own && company?.email ? `<div class="sub">${esc(company.email)}</div>` : ""}
   </div>
 
   <div class="title">${credit ? "CREDIT INVOICE" : "CASH INVOICE"}</div>

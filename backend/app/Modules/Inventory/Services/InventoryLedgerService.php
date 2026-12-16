@@ -148,6 +148,9 @@ class InventoryLedgerService
             if ($warehouse === null || ! $warehouse->is_active) {
                 throw new BusinessRuleException('WAREHOUSE_INACTIVE', "Warehouse #{$movement->warehouseId} does not exist or is inactive.");
             }
+            if ($product->branch_id !== null && (int) $product->branch_id !== (int) $warehouse->branch_id) {
+                throw new BusinessRuleException('BRANCH_MISMATCH', "Product {$product->code} belongs to another branch than warehouse {$warehouse->code}.");
+            }
             if ($location === null || (int) $location->warehouse_id !== $warehouse->id) {
                 throw new BusinessRuleException('LOCATION_MISMATCH', "Location #{$movement->locationId} does not belong to warehouse {$warehouse->code}.");
             }

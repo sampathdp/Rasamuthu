@@ -2,6 +2,7 @@
 
 namespace App\Modules\Production\Models;
 
+use App\Modules\Core\Models\Concerns\BelongsToBranch;
 use App\Modules\Core\Models\Concerns\HasPublicUlid;
 use App\Modules\Core\Models\Concerns\HasUserStamps;
 use App\Modules\Inventory\Enums\StockDocumentStatus;
@@ -23,6 +24,7 @@ use Illuminate\Support\Carbon;
  */
 class ProductionEntry extends Model
 {
+    use BelongsToBranch;
     use HasPublicUlid, HasUserStamps;
 
     public const SOURCE_TYPE = 'production_entry';

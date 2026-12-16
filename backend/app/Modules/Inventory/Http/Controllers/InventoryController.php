@@ -5,6 +5,7 @@ namespace App\Modules\Inventory\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\Core\Http\ApiResponse;
 use App\Modules\Core\Http\PublicIdInput;
+use App\Modules\Core\Support\BranchAccess;
 use App\Modules\Core\Support\BusinessClock;
 use App\Modules\Core\Support\CostVisibility;
 use App\Modules\Identity\Models\User;
@@ -45,6 +46,7 @@ class InventoryController extends Controller
             ->join('warehouses as w', 'w.id', '=', 'v.warehouse_id')
             ->join('units_of_measure as u', 'u.id', '=', 'p.base_unit_id')
             ->when($allowed !== null, fn ($q) => $q->whereIn('v.warehouse_id', $allowed ?: [0]))
+            ->when(BranchAccess::lockedBranchId(), fn ($q, int $id) => $q->where('w.branch_id', $id))
             ->when($validated['warehouse_id'] ?? null, fn ($q, $id) => $q->where('v.warehouse_id', $id))
             ->when($validated['product_id'] ?? null, fn ($q, $id) => $q->where('v.product_id', $id))
             ->when((bool) ($validated['only_in_stock'] ?? false), fn ($q) => $q->where('v.quantity', '<>', 0))
@@ -82,6 +84,7 @@ class InventoryController extends Controller
             ->leftJoin('warehouses as cw', 'cw.id', '=', 'm.counterpart_warehouse_id')
             ->when($validated['product_id'] ?? null, fn ($q, $id) => $q->where('m.product_id', $id))
             ->when($allowed !== null, fn ($q) => $q->whereIn('m.warehouse_id', $allowed ?: [0]))
+            ->when(BranchAccess::lockedBranchId(), fn ($q, int $id) => $q->where('w.branch_id', $id))
             ->when($validated['warehouse_id'] ?? null, fn ($q, $id) => $q->where('m.warehouse_id', $id))
             ->when($validated['date_from'] ?? null, fn ($q, $d) => $q->where('m.movement_date', '>=', $d))
             ->when($validated['date_to'] ?? null, fn ($q, $d) => $q->where('m.movement_date', '<=', $d))

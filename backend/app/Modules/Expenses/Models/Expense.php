@@ -2,6 +2,7 @@
 
 namespace App\Modules\Expenses\Models;
 
+use App\Modules\Core\Models\Concerns\BelongsToBranch;
 use App\Modules\Core\Models\Concerns\HasPublicUlid;
 use App\Modules\Core\Models\Concerns\HasUserStamps;
 use App\Modules\Sales\Enums\DocumentStatus;
@@ -25,6 +26,7 @@ use Illuminate\Support\Carbon;
  */
 class Expense extends Model
 {
+    use BelongsToBranch;
     use HasPublicUlid, HasUserStamps;
 
     public const SOURCE_TYPE = 'expense';

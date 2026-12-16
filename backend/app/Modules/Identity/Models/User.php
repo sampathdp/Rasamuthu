@@ -25,6 +25,7 @@ use Laravel\Sanctum\HasApiTokens;
  * @property string $password
  * @property UserStatus $status
  * @property bool $must_change_password
+ * @property bool $branch_locked
  * @property Carbon|null $password_changed_at
  * @property Carbon|null $locked_until
  * @property Carbon|null $last_login_at
@@ -46,6 +47,7 @@ class User extends Authenticatable
             'password' => 'hashed',
             'status' => UserStatus::class,
             'must_change_password' => 'boolean',
+            'branch_locked' => 'boolean',
             'password_changed_at' => 'datetime',
             'locked_until' => 'datetime',
             'last_login_at' => 'datetime',
@@ -73,6 +75,12 @@ class User extends Authenticatable
     public function isSuperAdministrator(): bool
     {
         return app(PermissionResolver::class)->isSuperAdministrator($this);
+    }
+
+    /** A just-created model has not loaded the column default yet, hence the null check. */
+    public function isBranchLocked(): bool
+    {
+        return (bool) ($this->getAttributes()['branch_locked'] ?? false);
     }
 
     public function isActive(): bool

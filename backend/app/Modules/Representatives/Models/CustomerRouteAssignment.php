@@ -2,6 +2,7 @@
 
 namespace App\Modules\Representatives\Models;
 
+use App\Modules\Core\Models\Concerns\VisibleThroughBranch;
 use App\Modules\Customers\Models\Customer;
 use App\Modules\Identity\Models\User;
 use Illuminate\Database\Eloquent\Model;
@@ -25,6 +26,13 @@ use Illuminate\Support\Carbon;
  */
 class CustomerRouteAssignment extends Model
 {
+    use VisibleThroughBranch;
+
+    public function branchParent(): string
+    {
+        return 'customer';
+    }
+
     protected $guarded = ['id'];
 
     protected function casts(): array

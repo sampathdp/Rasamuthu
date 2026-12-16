@@ -38,6 +38,9 @@ class GpsController extends Controller
             'date' => ['required', 'date_format:Y-m-d'],
         ]);
 
+        // Not found for a branch-locked user when the representative is of another branch.
+        SalesRepresentative::query()->findOrFail($validated['sales_representative_id']);
+
         $start = CarbonImmutable::parse($validated['date'], BusinessClock::timezone())->startOfDay()->utc();
         $end = $start->addDay();
 
@@ -109,6 +112,7 @@ class GpsController extends Controller
         $date = (string) $validated['date'];
         $schedule = SalesRouteSchedule::query()->with('salesRepresentative')
             ->effectiveOn($date)
+            ->whereHas('salesRepresentative')
             ->where('day_of_week', CarbonImmutable::parse($date)->dayOfWeekIso)
             ->when($validated['sales_route_id'] ?? null, fn ($q, string $ulid) => $q->whereHas('salesRoute', fn ($r) => $r->where('ulid', $ulid)))
             ->first();

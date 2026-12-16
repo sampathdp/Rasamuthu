@@ -5,6 +5,7 @@ namespace App\Modules\Accounting\Models;
 use App\Modules\Accounting\Enums\JournalSource;
 use App\Modules\Accounting\Enums\JournalStatus;
 use App\Modules\Core\Models\Branch;
+use App\Modules\Core\Models\Concerns\BelongsToBranch;
 use App\Modules\Core\Models\Concerns\HasPublicUlid;
 use App\Modules\Core\Models\Concerns\HasUserStamps;
 use App\Modules\Identity\Models\User;
@@ -30,6 +31,7 @@ use LogicException;
  */
 class JournalEntry extends Model
 {
+    use BelongsToBranch;
     use HasPublicUlid, HasUserStamps;
 
     protected $guarded = ['id'];

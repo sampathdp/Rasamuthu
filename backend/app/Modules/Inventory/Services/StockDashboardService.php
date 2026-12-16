@@ -2,6 +2,7 @@
 
 namespace App\Modules\Inventory\Services;
 
+use App\Modules\Core\Support\BranchAccess;
 use App\Modules\Inventory\Services\LoadingSheetService as Sheets;
 use App\Modules\Warehouses\Enums\WarehouseType;
 use Illuminate\Support\Facades\DB;
@@ -27,6 +28,7 @@ class StockDashboardService
         $warehouses = DB::table('warehouses as w')
             ->leftJoin('sales_representatives as r', 'r.id', '=', 'w.sales_representative_id')
             ->whereNull('w.deleted_at')
+            ->when(BranchAccess::lockedBranchId(), fn ($q, int $id) => $q->where('w.branch_id', $id))
             ->orderBy('w.code')
             ->get(['w.id', 'w.ulid', 'w.code', 'w.name', 'w.warehouse_type', 'w.sales_representative_id', 'r.ulid as representative_ulid', 'r.code as representative_code', 'r.name as representative_name']);
 
@@ -125,6 +127,7 @@ class StockDashboardService
         $labels = array_map(fn (array $t): string => $t['transfer_type'], Sheets::TYPES);
         $counts = DB::table('stock_transfers')
             ->where('status', 'posted')
+            ->when(BranchAccess::lockedBranchId(), fn ($q, int $id) => $q->where('branch_id', $id))
             ->whereNotNull('loading_sheet_number')
             ->whereBetween('transfer_date', [$dateFrom, $dateTo])
             ->groupBy('transfer_type')

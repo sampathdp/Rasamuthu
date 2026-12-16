@@ -16,7 +16,7 @@ Future<void> printInvoiceReceipt(BuildContext context, WidgetRef ref, SalesInvoi
   ref,
   noun: 'Receipt',
   choosePrinter: choosePrinter,
-  layout: (issuer) async => ReceiptLayout().build(invoice, issuer),
+  layout: (issuer) async => ReceiptLayout().build(invoice, issuerFor(invoice, issuer)),
   retry: () => printInvoiceReceipt(context, ref, invoice, choosePrinter: true),
 );
 

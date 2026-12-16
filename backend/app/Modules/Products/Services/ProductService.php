@@ -5,10 +5,12 @@ namespace App\Modules\Products\Services;
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Core\Database\ReferenceGuard;
 use App\Modules\Core\Exceptions\BusinessRuleException;
+use App\Modules\Core\Models\Branch;
 use App\Modules\Core\Support\Decimal;
 use App\Modules\MasterData\Enums\MasterDataStatus;
 use App\Modules\Products\Models\Product;
 use App\Modules\Products\Models\ProductUnit;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -42,6 +44,8 @@ class ProductService
             $units = $data['units'] ?? null;
             unset($data['units']);
 
+            $data['branch_id'] ??= $this->defaultBranchId();
+
             $product = Product::query()->create($data + ['status' => MasterDataStatus::Active->value])->refresh();
             if ($units !== null) {
                 $this->replaceUnits($product, $units);
@@ -65,6 +69,9 @@ class ProductService
             unset($data['units']);
 
             $product->fill($data);
+            if ($product->isDirty('branch_id') && DB::table('stock_movements')->where('product_id', $product->id)->exists()) {
+                throw new BusinessRuleException('PRODUCT_HAS_STOCK_HISTORY', "Product {$product->code} has stock movements; its branch can no longer change.", ['fields' => ['branch_id']], 409);
+            }
             $locked = array_values(array_filter(self::LEDGER_LOCKED_FIELDS, fn (string $field): bool => $product->isDirty($field)));
             if ($locked !== [] && DB::table('stock_movements')->where('product_id', $product->id)->exists()) {
                 throw new BusinessRuleException('PRODUCT_HAS_STOCK_HISTORY', "Product {$product->code} has stock movements; the base unit and tracking settings can no longer change.", ['fields' => $locked], 409);
@@ -118,6 +125,25 @@ class ProductService
             $this->auditLogger->record('product_archived', 'master_data', $product, $product->only(['code', 'name', 'status']));
             $product->delete();
         });
+    }
+
+    /**
+     * The branch of a product created without one: the only active branch, otherwise the
+     * creator's default branch. With several branches and neither, the caller must choose.
+     */
+    private function defaultBranchId(): ?int
+    {
+        $active = Branch::query()->where('is_active', true)->limit(2)->pluck('id');
+        if ($active->count() < 2) {
+            return $active->first();
+        }
+
+        $own = Auth::user()?->default_branch_id;
+        if ($own === null) {
+            throw new BusinessRuleException('BRANCH_REQUIRED', 'Choose the branch of the product.');
+        }
+
+        return (int) $own;
     }
 
     /**

@@ -31,6 +31,7 @@ export interface User {
   /** Role codes, e.g. "super_administrator". */
   roles?: string[];
   default_branch?: { id: Ulid; code: string; name: string } | null;
+  branch_locked?: boolean;
   created_at?: Timestamp | null;
 }
 
@@ -144,6 +145,7 @@ export interface Product {
   short_name: string | null;
   description: string | null;
   product_type: ProductType;
+  branch?: Ref | null;
   category?: Ref | null;
   base_unit?: Ref | null;
   sales_unit?: Ref | null;
@@ -314,8 +316,23 @@ export interface ProductionEntry {
   }[];
 }
 
+/** The branch a document belongs to, with the identity printed on it. */
+export interface InvoiceBranch {
+  id: Ulid;
+  code: string;
+  name: string;
+  legal_name: string | null;
+  taxpayer_identification_number: string | null;
+  vat_registration_number: string | null;
+  address_line1: string | null;
+  address_line2: string | null;
+  city: string | null;
+  phone: string | null;
+}
+
 export interface SalesInvoice {
   id: Ulid;
+  branch?: InvoiceBranch;
   invoice_number: string;
   sale_type: "cash" | "credit";
   status: DocumentStatus;

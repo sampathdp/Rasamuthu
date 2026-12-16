@@ -4,6 +4,7 @@ namespace App\Modules\Reporting\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Core\Http\ApiResponse;
+use App\Modules\Core\Support\BranchAccess;
 use App\Modules\Reporting\Reports\ReceivablesAgingReport;
 use App\Modules\Reporting\Reports\SalesSummaryReport;
 use App\Modules\Sales\Services\InvoiceVisibility;
@@ -27,6 +28,8 @@ class ReportController extends Controller
             'customer_id' => ['nullable', 'integer'],
             'branch_id' => ['nullable', 'integer'],
         ]);
+
+        $validated['branch_id'] = BranchAccess::lockedBranchId() ?? $validated['branch_id'] ?? null;
 
         $ownId = $this->ownRepresentativeId($request);
         if ($ownId !== null) {

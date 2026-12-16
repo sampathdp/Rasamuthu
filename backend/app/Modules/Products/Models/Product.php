@@ -2,12 +2,15 @@
 
 namespace App\Modules\Products\Models;
 
+use App\Modules\Core\Models\Branch;
+use App\Modules\Core\Models\Concerns\BelongsToBranch;
 use App\Modules\Core\Models\Concerns\HasPublicUlid;
 use App\Modules\Core\Models\Concerns\HasUserStamps;
 use App\Modules\Products\Enums\ProductType;
 use App\Modules\Tax\Models\TaxCategory;
 use Database\Factories\ProductFactory;
 use Illuminate\Database\Eloquent\Attributes\UseFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -32,6 +35,13 @@ use Illuminate\Support\Carbon;
 #[UseFactory(ProductFactory::class)]
 class Product extends Model
 {
+    use BelongsToBranch;
+
+    public function sharedAcrossBranches(): bool
+    {
+        return true;
+    }
+
     /** @use HasFactory<ProductFactory> */
     use HasFactory, HasPublicUlid, HasUserStamps, SoftDeletes;
 
@@ -51,6 +61,22 @@ class Product extends Model
             'standard_cost' => 'decimal:6',
             'net_weight_grams' => 'decimal:4',
         ];
+    }
+
+    /** @return BelongsTo<Branch, $this> */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class);
+    }
+
+    /**
+     * Products of one branch plus the shared ones.
+     *
+     * @param  Builder<Product>  $query
+     */
+    public function scopeForBranch(Builder $query, int $branchId): void
+    {
+        $query->where(fn (Builder $inner) => $inner->whereNull('branch_id')->orWhere('branch_id', $branchId));
     }
 
     /** @return BelongsTo<ProductCategory, $this> */
