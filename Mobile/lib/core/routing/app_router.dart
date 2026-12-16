@@ -16,6 +16,7 @@ import '../../features/invoices/presentation/invoice_create_screen.dart';
 import '../../features/invoices/presentation/invoice_detail_screen.dart';
 import '../../features/invoices/presentation/invoice_list_screen.dart';
 import '../../features/invoices/presentation/return_create_screen.dart';
+import '../../features/invoices/presentation/unlinked_return_screen.dart';
 import '../../features/invoices/presentation/invoice_submission_screen.dart';
 import '../../features/location/presentation/location_screen.dart';
 import '../../features/products/presentation/product_detail_screen.dart';
@@ -87,6 +88,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         path: '/invoices/outbox/:id',
         builder: (_, s) => InvoiceSubmissionScreen(clientTransactionId: s.pathParameters['id']!),
       ),
+      GoRoute(path: '/returns/new', builder: (_, s) => UnlinkedReturnScreen(initialCustomer: s.extra is Customer ? s.extra as Customer : null)),
       GoRoute(path: '/invoices/:id/return', builder: (_, s) => ReturnCreateScreen(invoiceId: s.pathParameters['id']!)),
       GoRoute(path: '/invoices/:id', builder: (_, s) => InvoiceDetailScreen(invoiceId: s.pathParameters['id']!)),
       GoRoute(path: '/collections', builder: (_, _) => const CollectionsScreen()),

@@ -46,7 +46,14 @@ class _InvoiceListScreenState extends ConsumerState<InvoiceListScreen> {
     final repo = ref.watch(invoiceRepositoryProvider);
     final session = ref.watch(sessionProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Invoices')),
+      appBar: AppBar(title: const Text('Invoices'), actions: [
+        if (session.can(Perm.returnsCreate))
+          IconButton(
+            tooltip: 'Return without invoice',
+            onPressed: () => context.push('/returns/new'),
+            icon: const Icon(Icons.assignment_return_rounded),
+          ),
+      ]),
       floatingActionButton: session.can(Perm.invoicesCreate)
           ? FloatingActionButton.extended(
               onPressed: () async {

@@ -10,6 +10,7 @@ use App\Modules\Sales\Services\SalesReturnService;
 use Tests\Concerns\BuildsErpFixtures;
 use Tests\Concerns\BuildsSalesFixtures;
 use Tests\Concerns\UsesSeededDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class SalesReturnPostingTest extends TestCase
@@ -69,6 +70,31 @@ class SalesReturnPostingTest extends TestCase
         $this->assertSame('45.0000', app(InventoryLedgerService::class)->availableQuantity($product->id, $warehouse->id));
         $this->assertSame('300.00', $this->ledgerBalance('5010'));
         $this->assertAllJournalsBalanced();
+    }
+
+    public function test_return_without_invoice_credits_the_customer_and_restocks(): void
+    {
+        $product = $this->product('100.0000');
+        $warehouse = $this->warehouse();
+        $customer = $this->customer();
+        $this->receiveStock($product, $warehouse, '10', '60.00');
+        $user = $this->superAdministrator();
+        $this->actingAs($user);
+
+        $return = app(SalesReturnService::class)->createWithoutInvoice($user, [
+            'customer' => $customer->ulid,
+            'warehouse_id' => $warehouse->ulid,
+            'return_date' => '2026-12-10',
+            'items' => [['product_id' => $product->ulid, 'unit_code' => DB::table('units_of_measure')->where('id', $product->base_unit_id)->value('code'), 'quantity' => '2', 'stock_condition' => 'sellable']],
+        ]);
+
+        $this->assertSame(DocumentStatus::Posted, $return->status);
+        $this->assertNull($return->sales_invoice_id);
+        $this->assertSame('200.00', (string) $return->grand_total);
+        $this->assertSame('12.0000', app(InventoryLedgerService::class)->availableQuantity($product->id, $warehouse->id));
+        $this->assertSame('-200.00', $this->ledgerBalance('1200'));
+        $this->assertAllJournalsBalanced();
+        $this->assertReceivablesSubledgerMatchesControlAccount();
     }
 
     public function test_cannot_return_more_than_was_invoiced(): void

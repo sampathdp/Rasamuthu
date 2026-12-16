@@ -63,6 +63,15 @@ class SalesReturnController extends Controller
         $user = $this->user($request);
         $validated = $request->validated();
 
+        if (empty($validated['sales_invoice_id'])) {
+            $return = $this->returns->createWithoutInvoice($user, [
+                'customer' => $validated['customer_id'],
+                'origin' => 'web',
+            ] + $validated);
+
+            return ApiResponse::success(new SalesReturnResource($return->load(['customer', 'salesRepresentative', 'salesInvoice', 'items.product'])), 201);
+        }
+
         $invoice = SalesInvoice::query()->where('ulid', $validated['sales_invoice_id'])->firstOrFail();
         if (! $this->visibility->canSee($user, $invoice)) {
             throw new BusinessRuleException('NOT_FOUND', 'The requested resource was not found.', status: 404);

@@ -1,9 +1,10 @@
 "use client";
 
-import { RotateCcw } from "lucide-react";
+import { Plus, RotateCcw } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { StatusBadge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { DateInput, SearchInput } from "@/components/ui/form";
@@ -15,12 +16,14 @@ import { useQuery } from "@/lib/api/query";
 import { PATHS } from "@/lib/api/resources";
 import type { SalesReturn } from "@/lib/api/types";
 import { amount, date, moneyShort, num } from "@/lib/format";
+import { UnlinkedReturnDialog } from "./unlinked-return-dialog";
 
-/** Posted customer returns from the web ERP and the mobile app. New returns start from a posted invoice. */
+/** Posted customer returns from the web ERP and the mobile app. Returns start from a posted invoice, or without one for older sales. */
 export function ReturnsView() {
   const [q, setQ] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [creating, setCreating] = useState(false);
   const filters = { date_from: from || undefined, date_to: to || undefined };
   const returns = useQuery<SalesReturn[]>(`${PATHS.salesReturns}:list:${JSON.stringify(filters)}`, () => fetchAll<SalesReturn>(PATHS.salesReturns, filters, 100, 10));
 
@@ -58,7 +61,12 @@ export function ReturnsView() {
       <PageHeader
         crumbs={[{ label: "Sales" }, { label: "Sales Returns" }]}
         title="Sales Returns"
-        description="Goods customers gave back. To record one, open a posted invoice and choose Return goods."
+        description="Goods customers gave back. To record one, open a posted invoice and choose Return goods. For sales made before this system, use Return without invoice."
+        actions={
+          <Button variant="primary" icon={Plus} onClick={() => setCreating(true)}>
+            Return without invoice
+          </Button>
+        }
       />
       <Card>
         <Toolbar right={<span className="tnum">{rows.length} returns · {moneyShort(total)}</span>}>
@@ -80,6 +88,7 @@ export function ReturnsView() {
           />
         </QueryGate>
       </Card>
+      {creating && <UnlinkedReturnDialog onClose={() => setCreating(false)} />}
     </>
   );
 }

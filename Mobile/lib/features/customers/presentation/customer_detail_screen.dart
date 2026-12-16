@@ -56,6 +56,14 @@ class CustomerDetailScreen extends ConsumerWidget {
                   label: const Text('Record collection'),
                 ),
               ],
+              if (session.can(Perm.returnsCreate)) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: () => context.push('/returns/new', extra: c),
+                  icon: const Icon(Icons.assignment_return_rounded),
+                  label: const Text('Return without invoice'),
+                ),
+              ],
               const SizedBox(height: 12),
               _CreditCard(customer: c),
               const SizedBox(height: 12),

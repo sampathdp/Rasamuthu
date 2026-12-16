@@ -35,11 +35,17 @@ class SalesReturnSyncHandler implements SyncHandler
     public function rules(): array
     {
         return [
-            'invoice' => ['required', 'string', 'size:26'],
+            // Without an invoice (goods sold before the system), give customer and warehouse_id.
+            'invoice' => ['required_without:customer', 'string', 'size:26'],
+            'customer' => ['required_without:invoice', 'prohibits:invoice', 'string', 'size:26'],
+            'warehouse_id' => ['required_with:customer', 'string', 'size:26'],
             'return_date' => ['required', 'date_format:Y-m-d'],
             'reason' => ['nullable', 'string', 'max:500'],
             'items' => ['required', 'array', 'min:1', 'max:200'],
-            'items.*.line_number' => ['required', 'integer', 'min:1'],
+            'items.*.line_number' => ['required_with:invoice', 'integer', 'min:1'],
+            'items.*.product_id' => ['required_with:customer', 'string', 'size:26'],
+            'items.*.unit_code' => ['required_with:customer', 'string', 'max:20'],
+            'items.*.unit_price' => ['nullable', 'decimal:0,4', 'gt:0'],
             'items.*.quantity' => ['required', 'decimal:0,4', 'gt:0'],
             'items.*.stock_condition' => ['required', 'in:sellable,damaged,expired'],
         ];
@@ -47,6 +53,16 @@ class SalesReturnSyncHandler implements SyncHandler
 
     public function handle(array $payload, string $clientTransactionId, SyncContext $context): SyncResult
     {
+        if (! isset($payload['invoice'])) {
+            $return = $this->returns->createWithoutInvoice($context->user, [
+                'origin' => 'mobile',
+                'client_reference' => $clientTransactionId,
+                'mobile_device_id' => $context->device->id,
+            ] + $payload);
+
+            return new SyncResult('sales_return', (int) $return->id, $return->return_number, $return->ulid);
+        }
+
         $invoice = SalesInvoice::query()
             ->where(fn ($query) => $query->where('ulid', $payload['invoice'])->orWhere('client_reference', $payload['invoice']))
             ->first();

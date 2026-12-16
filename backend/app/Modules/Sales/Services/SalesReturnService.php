@@ -13,26 +13,41 @@ use App\Modules\Collections\Services\CustomerLedgerService;
 use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Services\DocumentNumberService;
 use App\Modules\Core\Support\Decimal;
+use App\Modules\Customers\Models\Customer;
+use App\Modules\Customers\Services\CustomerVisibility;
+use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Data\StockMovementData;
 use App\Modules\Inventory\Enums\MovementType;
+use App\Modules\Inventory\Models\InventoryValuation;
 use App\Modules\Inventory\Services\InventoryAccountResolver;
 use App\Modules\Inventory\Services\InventoryLedgerService;
+use App\Modules\Inventory\Services\InventoryVisibility;
+use App\Modules\Products\Models\Product;
+use App\Modules\Products\Models\UnitOfMeasure;
+use App\Modules\Products\Services\PriceResolver;
+use App\Modules\Products\Services\UnitConversionService;
 use App\Modules\Sales\Enums\DocumentStatus;
 use App\Modules\Sales\Enums\PaymentStatus;
 use App\Modules\Sales\Models\SalesInvoice;
 use App\Modules\Sales\Models\SalesReturn;
 use App\Modules\Tax\Data\TaxComponent;
+use App\Modules\Tax\Services\TaxCalculator;
 use App\Modules\Tax\Services\TaxRecorder;
+use App\Modules\Warehouses\Models\Warehouse;
 use Brick\Math\BigDecimal;
 use Brick\Math\RoundingMode;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Customer returns against a posted invoice. A return is created and posted in one step:
- * sellable goods go back into the invoice warehouse at their original cost, damaged or expired
- * goods only credit the customer. The credit is applied to what the invoice still owes; the rest
- * stays as credit on the customer account.
+ * Customer returns. A return is created and posted in one step: sellable goods go back into
+ * stock, damaged or expired goods only credit the customer.
+ *
+ * Against a posted invoice: restocked into the invoice warehouse at the original cost, and the
+ * credit is applied to what the invoice still owes; the rest stays on the customer account.
+ *
+ * Without an invoice (goods sold before the system went live): the credit goes to the customer
+ * account only, restocked at the current average cost into the chosen warehouse.
  */
 class SalesReturnService
 {
@@ -47,6 +62,12 @@ class SalesReturnService
         private readonly CustomerLedgerService $customerLedger,
         private readonly TaxRecorder $taxRecorder,
         private readonly AuditLogger $auditLogger,
+        private readonly PriceResolver $prices,
+        private readonly UnitConversionService $units,
+        private readonly TaxCalculator $taxes,
+        private readonly CustomerVisibility $customers,
+        private readonly InventoryVisibility $stock,
+        private readonly InvoiceVisibility $visibility,
     ) {}
 
     /**
@@ -189,7 +210,23 @@ class SalesReturnService
 
             $this->inventory->post(SalesReturn::SOURCE_TYPE, (int) $return->id, $return->return_number, $date, $stockMovements);
 
-            $journal = $this->journals->post($this->buildJournal($invoice, $return, $lines, $totals, $taxByType, $grandTotal));
+            $cogs = BigDecimal::zero();
+            $freeIssueCost = BigDecimal::zero();
+            foreach ($lines as $line) {
+                if ($line['input']['stock_condition'] !== 'sellable' || ! $line['item']->product->is_stock_tracked) {
+                    continue;
+                }
+                $cost = Decimal::money(Decimal::cost($line['item']->unit_cost)->multipliedBy($line['baseQuantity']));
+                if ($line['item']->is_free_issue) {
+                    $freeIssueCost = $freeIssueCost->plus($cost);
+                } else {
+                    $cogs = $cogs->plus($cost);
+                }
+            }
+
+            $journal = $this->journals->post($this->buildJournal(
+                $return, $invoice->warehouse, "against {$invoice->invoice_number}", $totals['net'], $taxByType, $grandTotal, $cogs, $freeIssueCost,
+            ));
 
             $this->customerLedger->record(
                 (int) $invoice->customer_id, $date, SalesReturn::SOURCE_TYPE, (int) $return->id, $return->return_number,
@@ -225,6 +262,193 @@ class SalesReturnService
         });
     }
 
+    /**
+     * A return for goods that have no invoice in the system.
+     *
+     * The unit price defaults to the customer's current list price. Without "sales.prices.override"
+     * the user cannot credit more than that price.
+     *
+     * @param  array{customer: string, warehouse_id: string, return_date: string, reason?: ?string, origin?: string, client_reference?: ?string, mobile_device_id?: ?int, items: list<array{product_id: string, unit_code: string, quantity: string, unit_price?: ?string, stock_condition: string}>}  $data
+     */
+    public function createWithoutInvoice(User $user, array $data): SalesReturn
+    {
+        if (! empty($data['client_reference'])) {
+            $existing = SalesReturn::query()->where('client_reference', $data['client_reference'])->first();
+            if ($existing !== null) {
+                return $existing;
+            }
+        }
+
+        $customer = Customer::query()->where('ulid', $data['customer'])->first();
+        if ($customer === null || ! $this->customers->canSee($user, $customer)) {
+            throw new BusinessRuleException('CUSTOMER_NOT_FOUND', 'The customer was not found.', status: 404);
+        }
+        $warehouse = Warehouse::query()->where('ulid', $data['warehouse_id'])->first()
+            ?? throw new BusinessRuleException('WAREHOUSE_NOT_FOUND', 'The warehouse was not found.', status: 404);
+        $this->stock->assertMaySellFrom($user, (int) $warehouse->id);
+        if (! $warehouse->is_sellable_stock) {
+            throw new BusinessRuleException('WAREHOUSE_NOT_SELLABLE', "Warehouse {$warehouse->code} does not hold sellable stock.");
+        }
+
+        $repId = $this->visibility->restrictedRepresentativeId($user)
+            ?: $customer->default_sales_representative_id
+            ?: $warehouse->sales_representative_id;
+        $mayOverride = $user->hasPermission('sales.prices.override');
+
+        return DB::transaction(function () use ($data, $customer, $warehouse, $repId, $mayOverride): SalesReturn {
+            $date = $data['return_date'];
+            $return = SalesReturn::query()->create([
+                'return_number' => $this->numbers->next('sales_return', $date, (int) $warehouse->branch_id),
+                'branch_id' => $warehouse->branch_id,
+                'customer_id' => $customer->id,
+                'sales_invoice_id' => null,
+                'sales_representative_id' => $repId,
+                'return_date' => $date,
+                'reason' => $data['reason'] ?? null,
+                'status' => DocumentStatus::Draft,
+                'net_total' => '0', 'tax_total' => '0', 'grand_total' => '0', 'cost_total' => '0',
+                'origin' => $data['origin'] ?? 'web',
+                'client_reference' => $data['client_reference'] ?? null,
+                'mobile_device_id' => $data['mobile_device_id'] ?? null,
+            ]);
+
+            $totals = ['net' => BigDecimal::zero(), 'tax' => BigDecimal::zero(), 'cost' => BigDecimal::zero()];
+            $taxByType = [];
+            $taxComponents = [];
+            $stockMovements = [];
+            $locationId = $warehouse->defaultLocationId();
+
+            foreach (array_values($data['items']) as $index => $input) {
+                $product = Product::query()->where('ulid', $input['product_id'])->first()
+                    ?? throw new BusinessRuleException('PRODUCT_NOT_FOUND', 'A returned product was not found.');
+                $unitId = (int) (UnitOfMeasure::query()->where('code', $input['unit_code'])->value('id')
+                    ?? throw new BusinessRuleException('UNIT_NOT_FOUND', "Unit {$input['unit_code']} was not found."));
+                if (! in_array($input['stock_condition'], self::CONDITIONS, true)) {
+                    throw new BusinessRuleException('INVALID_STOCK_CONDITION', 'Stock condition must be sellable, damaged or expired.');
+                }
+                $quantity = Decimal::quantity($input['quantity']);
+                if (! $quantity->isPositive()) {
+                    throw new BusinessRuleException('INVALID_RETURN_QUANTITY', 'Return quantity must be greater than zero.');
+                }
+
+                $resolved = $this->prices->resolve($product->id, $unitId, null, $date, $customer);
+                $requested = isset($input['unit_price']) ? Decimal::of($input['unit_price']) : null;
+                if (! $mayOverride && $resolved === null) {
+                    throw new BusinessRuleException('PRICE_NOT_FOUND', "No selling price is configured for {$product->code}; ask the office to record this return.");
+                }
+                if (! $mayOverride && $requested !== null && $requested->isGreaterThan($resolved['price'])) {
+                    throw new BusinessRuleException('PRICE_OVERRIDE_NOT_ALLOWED', "The credit price of {$product->code} cannot be above {$resolved['price']}.", status: 403);
+                }
+                $unitPrice = ($requested ?? ($resolved !== null ? Decimal::of($resolved['price']) : null))?->toScale(4, RoundingMode::HalfUp)
+                    ?? throw new BusinessRuleException('PRICE_NOT_FOUND', "Enter the price to credit for {$product->code}.");
+
+                $calculation = $this->taxes->calculate(
+                    (string) Decimal::money($quantity->multipliedBy($unitPrice)),
+                    $product->tax_category_id !== null ? (int) $product->tax_category_id : null,
+                    $date,
+                    $resolved['includes_tax'] ?? false,
+                );
+
+                $factor = $this->units->factorToBase($product, $unitId);
+                $baseQuantity = Decimal::quantity($quantity->multipliedBy($factor));
+                $restock = $input['stock_condition'] === 'sellable' && $product->is_stock_tracked;
+                $unitCost = $this->currentCost($product, (int) $warehouse->id);
+                $cost = $restock ? Decimal::money($unitCost->multipliedBy($baseQuantity)) : BigDecimal::zero();
+
+                $row = $return->items()->create([
+                    'line_number' => $index + 1,
+                    'sales_invoice_item_id' => null,
+                    'product_id' => $product->id,
+                    'unit_id' => $unitId,
+                    'stock_condition' => $input['stock_condition'],
+                    'return_warehouse_id' => $warehouse->id,
+                    'return_location_id' => $locationId,
+                    'batch_id' => null,
+                    'quantity' => (string) $quantity,
+                    'conversion_factor' => $factor,
+                    'base_quantity' => (string) $baseQuantity,
+                    'unit_price' => (string) $unitPrice,
+                    'net_amount' => $calculation->netAmount,
+                    'tax_amount' => $calculation->taxAmount,
+                    'line_total' => $calculation->grossAmount,
+                    'unit_cost' => (string) $unitCost,
+                ]);
+
+                foreach ($calculation->components as $component) {
+                    $taxByType[$component->taxTypeId] = ($taxByType[$component->taxTypeId] ?? BigDecimal::zero())->plus($component->taxAmount);
+                    $taxComponents[] = $component;
+                }
+
+                $totals['net'] = $totals['net']->plus($calculation->netAmount);
+                $totals['tax'] = $totals['tax']->plus($calculation->taxAmount);
+                $totals['cost'] = $totals['cost']->plus($cost);
+
+                if ($restock) {
+                    $stockMovements[] = new StockMovementData(
+                        productId: (int) $product->id,
+                        warehouseId: (int) $warehouse->id,
+                        locationId: $locationId,
+                        quantity: (string) $baseQuantity,
+                        movementType: MovementType::SalesReturn,
+                        enteredUnitId: $unitId,
+                        enteredQuantity: (string) $quantity,
+                        conversionFactor: $factor,
+                        unitCost: (string) $unitCost,
+                        sourceLineId: (int) $row->id,
+                    );
+                }
+            }
+
+            $grandTotal = Decimal::money($totals['net']->plus($totals['tax']));
+
+            $this->inventory->post(SalesReturn::SOURCE_TYPE, (int) $return->id, $return->return_number, $date, $stockMovements);
+
+            $journal = $this->journals->post($this->buildJournal(
+                $return, $warehouse, 'without invoice', $totals['net'], $taxByType, $grandTotal, Decimal::money($totals['cost']), BigDecimal::zero(),
+            ));
+
+            $this->customerLedger->record(
+                (int) $customer->id, $date, SalesReturn::SOURCE_TYPE, (int) $return->id, $return->return_number,
+                BigDecimal::zero(), $grandTotal, (int) $journal->id,
+                $repId !== null ? (int) $repId : null,
+                "Return {$return->return_number} without invoice",
+            );
+            $this->taxRecorder->record(
+                $taxComponents, TaxRecorder::OUTPUT, SalesReturn::SOURCE_TYPE, (int) $return->id, $return->return_number,
+                $date, (int) $journal->id, customerId: (int) $customer->id, negate: true,
+            );
+
+            $return->forceFill([
+                'status' => DocumentStatus::Posted,
+                'net_total' => (string) Decimal::money($totals['net']),
+                'tax_total' => (string) Decimal::money($totals['tax']),
+                'grand_total' => (string) $grandTotal,
+                'cost_total' => (string) Decimal::money($totals['cost']),
+                'posted_at' => now(),
+                'posted_by' => Auth::id(),
+            ])->save();
+
+            $this->auditLogger->record('sales_return_posted', 'sales', $return, newValues: [
+                'return_number' => $return->return_number,
+                'invoice_number' => null,
+                'journal_entry' => $journal->entry_number,
+                'grand_total' => (string) $grandTotal,
+            ]);
+
+            return $return;
+        });
+    }
+
+    /**
+     * Average cost held in the warehouse; the product's standard cost when it has never held stock.
+     */
+    private function currentCost(Product $product, int $warehouseId): BigDecimal
+    {
+        $average = Decimal::cost(InventoryValuation::query()->where('product_id', $product->id)->where('warehouse_id', $warehouseId)->value('average_unit_cost') ?? 0);
+
+        return $average->isPositive() ? $average : Decimal::cost($product->standard_cost ?? 0);
+    }
+
     private function portion(string $amount, BigDecimal $part, BigDecimal $whole): BigDecimal
     {
         if ($whole->isZero()) {
@@ -240,22 +464,20 @@ class SalesReturnService
     }
 
     /**
-     * @param  list<array<string, mixed>>  $lines
-     * @param  array{net: BigDecimal, tax: BigDecimal, cost: BigDecimal}  $totals
      * @param  array<int, BigDecimal>  $taxByType
      */
-    private function buildJournal(SalesInvoice $invoice, SalesReturn $return, array $lines, array $totals, array $taxByType, BigDecimal $grandTotal): JournalEntryData
+    private function buildJournal(SalesReturn $return, Warehouse $warehouse, string $against, BigDecimal $net, array $taxByType, BigDecimal $grandTotal, BigDecimal $cogs, BigDecimal $freeIssueCost): JournalEntryData
     {
         $dims = [
-            'customer_id' => (int) $invoice->customer_id,
-            'sales_representative_id' => $invoice->sales_representative_id !== null ? (int) $invoice->sales_representative_id : null,
+            'customer_id' => (int) $return->customer_id,
+            'sales_representative_id' => $return->sales_representative_id !== null ? (int) $return->sales_representative_id : null,
         ];
-        $warehouseDims = ['warehouse_id' => (int) $invoice->warehouse_id] + $dims;
-        $narration = "Sales return {$return->return_number} against {$invoice->invoice_number}";
+        $warehouseDims = ['warehouse_id' => (int) $warehouse->id] + $dims;
+        $narration = "Sales return {$return->return_number} {$against}";
 
         $journalLines = [];
-        if (Decimal::money($totals['net'])->isPositive()) {
-            $journalLines[] = JournalLineData::debit($this->accounts->idFor(AccountMappingKey::SalesReturns), $totals['net'], $narration, $dims);
+        if (Decimal::money($net)->isPositive()) {
+            $journalLines[] = JournalLineData::debit($this->accounts->idFor(AccountMappingKey::SalesReturns), $net, $narration, $dims);
         }
         foreach ($taxByType as $taxTypeId => $amount) {
             if (Decimal::money($amount)->isZero()) {
@@ -269,22 +491,9 @@ class SalesReturnService
             $journalLines[] = JournalLineData::credit($this->accounts->idFor(AccountMappingKey::AccountsReceivable), $grandTotal, $narration, $dims);
         }
 
-        $cogs = BigDecimal::zero();
-        $freeIssueCost = BigDecimal::zero();
-        foreach ($lines as $line) {
-            if ($line['input']['stock_condition'] !== 'sellable' || ! $line['item']->product->is_stock_tracked) {
-                continue;
-            }
-            $cost = Decimal::money(Decimal::cost($line['item']->unit_cost)->multipliedBy($line['baseQuantity']));
-            if ($line['item']->is_free_issue) {
-                $freeIssueCost = $freeIssueCost->plus($cost);
-            } else {
-                $cogs = $cogs->plus($cost);
-            }
-        }
         $totalCost = Decimal::money($cogs->plus($freeIssueCost));
         if ($totalCost->isPositive()) {
-            $journalLines[] = JournalLineData::debit($this->inventoryAccounts->forWarehouse($invoice->warehouse), $totalCost, $narration, $warehouseDims);
+            $journalLines[] = JournalLineData::debit($this->inventoryAccounts->forWarehouse($warehouse), $totalCost, $narration, $warehouseDims);
             if (Decimal::money($cogs)->isPositive()) {
                 $journalLines[] = JournalLineData::credit($this->accounts->idFor(AccountMappingKey::CostOfGoodsSold), $cogs, $narration, $warehouseDims);
             }
