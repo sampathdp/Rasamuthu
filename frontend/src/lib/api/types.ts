@@ -411,6 +411,8 @@ export interface SalesSummaryRow {
   cost: string;
   gross_margin: string;
   outstanding: string;
+  /** Value of posted returns, already deducted from the amounts above. */
+  returns_total: string;
 }
 
 export interface AgingRow {

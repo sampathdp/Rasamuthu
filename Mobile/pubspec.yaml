@@ -52,6 +52,8 @@ dependencies:
   print_bluetooth_thermal: ^1.2.1
   esc_pos_utils_plus: ^2.0.4
   connectivity_plus: ^7.3.1
+  pdf: ^3.12.0
+  printing: ^5.14.3
 
 dev_dependencies:
   flutter_test:
@@ -107,3 +109,7 @@ flutter:
   #
   # For details regarding fonts from package dependencies,
   # see https://flutter.dev/to/font-from-package
+
+# pdf 3.12 caps archive below 4.1, which drags image back to a version that no longer compiles.
+dependency_overrides:
+  archive: ^4.7.1

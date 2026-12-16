@@ -175,6 +175,15 @@ class MoreScreen extends ConsumerWidget {
               trailing: const Icon(Icons.chevron_right_rounded),
               onTap: () => context.push('/collections'),
             ),
+            if (session.can(Perm.salesReportsView)) ...[
+              const Divider(),
+              ListTile(
+                leading: const Icon(Icons.bar_chart_rounded),
+                title: const Text('Sales summary'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => context.push('/reports/sales-summary'),
+              ),
+            ],
           ]),
         ),
         const SizedBox(height: 12),

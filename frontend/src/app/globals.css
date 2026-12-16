@@ -198,4 +198,8 @@
   .no-print { display: none !important; }
   .print-area { box-shadow: none !important; border: 0 !important; padding: 0 !important; max-width: none !important; }
   .print-shell-main { padding: 0 !important; margin: 0 !important; }
+  /* Wide report tables: landscape, black text whatever the theme. */
+  @page report { size: A4 landscape; margin: 10mm; }
+  .print-report { page: report; }
+  .print-report * { color: #000 !important; background: transparent !important; }
 }

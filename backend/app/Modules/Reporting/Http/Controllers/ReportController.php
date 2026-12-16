@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\Core\Http\ApiResponse;
 use App\Modules\Reporting\Reports\ReceivablesAgingReport;
 use App\Modules\Reporting\Reports\SalesSummaryReport;
+use App\Modules\Sales\Services\InvoiceVisibility;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
@@ -14,6 +15,8 @@ use Illuminate\Http\Request;
  */
 class ReportController extends Controller
 {
+    public function __construct(private readonly InvoiceVisibility $visibility) {}
+
     public function salesSummary(Request $request, SalesSummaryReport $report): JsonResponse
     {
         $validated = $request->validate([
@@ -25,6 +28,11 @@ class ReportController extends Controller
             'branch_id' => ['nullable', 'integer'],
         ]);
 
+        $ownId = $this->ownRepresentativeId($request);
+        if ($ownId !== null) {
+            $validated['sales_representative_id'] = $ownId;
+        }
+
         return ApiResponse::success($report->generate($validated));
     }
 
@@ -35,6 +43,17 @@ class ReportController extends Controller
             'sales_representative_id' => ['nullable', 'integer'],
         ]);
 
-        return ApiResponse::success($report->generate($validated['as_of'], $validated['sales_representative_id'] ?? null));
+        $repId = $this->ownRepresentativeId($request) ?? $validated['sales_representative_id'] ?? null;
+
+        return ApiResponse::success($report->generate($validated['as_of'], $repId === null ? null : (int) $repId));
+    }
+
+    /**
+     * A sales representative without "sales.invoices.view_all" only reports on their own sales,
+     * whatever filter they send. Null when no such limit applies.
+     */
+    private function ownRepresentativeId(Request $request): ?int
+    {
+        return $this->visibility->restrictedRepresentativeId($request->user()) ?: null;
     }
 }

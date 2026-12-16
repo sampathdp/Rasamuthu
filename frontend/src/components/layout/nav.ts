@@ -108,6 +108,10 @@ export const NAV: NavSection[] = [
     ],
   },
   {
+    title: "Reports",
+    items: [{ href: "/reports/sales-summary", label: "Sales Summary", icon: ChartColumn, permission: "reports.sales.view" }],
+  },
+  {
     title: "Settings",
     items: [
       { href: "/settings/business", label: "Business & Branches", icon: Settings, permission: "master_data.lookups.view" },

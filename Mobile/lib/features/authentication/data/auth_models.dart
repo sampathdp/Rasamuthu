@@ -85,4 +85,5 @@ class Perm {
   static const mobileSync = 'mobile.sync';
   static const taxView = 'tax.view';
   static const gpsView = 'gps.view';
+  static const salesReportsView = 'reports.sales.view';
 }

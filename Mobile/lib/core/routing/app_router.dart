@@ -23,6 +23,7 @@ import '../../features/products/presentation/product_detail_screen.dart';
 import '../../features/products/presentation/product_list_screen.dart';
 import '../../features/stock/presentation/loading_sheet_screen.dart';
 import '../../features/stock/presentation/my_stock_screen.dart';
+import '../../features/reports/presentation/sales_summary_screen.dart';
 import '../../features/profile/presentation/more_screen.dart';
 import '../../features/authentication/presentation/splash_screen.dart';
 import '../sync/sync_coordinator.dart';
@@ -79,6 +80,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         ],
       ),
       GoRoute(path: '/customers/:id', builder: (_, s) => CustomerDetailScreen(customerId: s.pathParameters['id']!)),
+      GoRoute(path: '/reports/sales-summary', builder: (_, _) => const SalesSummaryScreen()),
       GoRoute(path: '/stock', builder: (_, _) => const MyStockScreen()),
       GoRoute(path: '/stock/sheets/:id', builder: (_, s) => LoadingSheetScreen(sheetId: s.pathParameters['id']!)),
       GoRoute(path: '/products', builder: (_, _) => const ProductListScreen()),

@@ -71,6 +71,8 @@ class ReceivablesAgingReport
             ->where('status', 'posted')
             ->where('unallocated_amount', '>', 0)
             ->where('receipt_date', '<=', $asOf)
+            // A representative must not learn about advances of customers outside their report.
+            ->when($salesRepresentativeId, fn ($q) => $q->whereIn('customer_id', DB::table('customers')->whereIn('ulid', $rows->pluck('customer_id'))->select('id')))
             ->groupBy('customer_id')
             ->selectRaw('customer_id, SUM(unallocated_amount) AS unallocated')
             ->pluck('unallocated', 'customer_id');
