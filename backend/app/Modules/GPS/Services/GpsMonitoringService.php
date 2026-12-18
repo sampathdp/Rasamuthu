@@ -3,6 +3,7 @@
 namespace App\Modules\GPS\Services;
 
 use App\Modules\Core\Support\BusinessClock;
+use App\Modules\GPS\Models\GpsRouteMatch;
 use App\Modules\Representatives\Http\Resources\RouteCustomerResource;
 use App\Modules\Representatives\Models\CustomerRouteAssignment;
 use App\Modules\Representatives\Models\SalesRepresentative;
@@ -99,7 +100,41 @@ class GpsMonitoringService
             'sales_representative' => ['id' => $representative->ulid, 'code' => $representative->code, 'name' => $representative->name],
             'summary' => $this->summarise($points, $gapMinutes) + ['truncated' => $truncated],
             'points' => $presented,
+            'matched_route' => $this->matchedRoute($representative->id, $start, $end),
             'planned' => $this->planned($representative, $start, $end),
+        ];
+    }
+
+    /**
+     * Road-matched geometry overlapping the business day. Segments with status "unmatched" carry
+     * no geometry: draw the raw points there. Derived data only; points are the record.
+     *
+     * @return array<string, mixed>
+     */
+    public function matchedRoute(int $representativeId, CarbonImmutable $start, CarbonImmutable $end): array
+    {
+        $rows = GpsRouteMatch::query()->where('sales_representative_id', $representativeId)
+            ->where('started_at', '<', $end->utc())->where('ended_at', '>=', $start->utc())
+            ->orderBy('started_at')->get();
+
+        $totalPoints = DB::table('gps_locations')->where('sales_representative_id', $representativeId)
+            ->where('recorded_at', '>=', $start->utc())->where('recorded_at', '<', $end->utc())->count();
+        $covered = (int) $rows->sum('point_count');
+
+        return [
+            'provider' => $rows->first()?->provider,
+            'matched_segments' => $rows->where('status', 'matched')->count(),
+            'unmatched_segments' => $rows->where('status', 'unmatched')->count(),
+            'points_not_yet_processed' => max(0, $totalPoints - $covered),
+            'segments' => $rows->map(fn (GpsRouteMatch $m): array => [
+                'started_at' => $m->started_at->toIso8601ZuluString(),
+                'ended_at' => $m->ended_at->toIso8601ZuluString(),
+                'status' => $m->status,
+                'reason' => $m->reason,
+                'confidence' => $m->confidence === null ? null : (float) $m->confidence,
+                'point_count' => $m->point_count,
+                'parts' => $m->geometry ?? [],
+            ])->values()->all(),
         ];
     }
 

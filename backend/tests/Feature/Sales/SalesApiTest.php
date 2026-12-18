@@ -105,6 +105,8 @@ class SalesApiTest extends TestCase
 
         $id = $expense->json('data.id');
         $this->postJson("/api/v1/expenses/{$id}/post")->assertStatus(409)->assertJsonPath('error.code', 'EXPENSE_NOT_APPROVED');
+        $this->postJson("/api/v1/expenses/{$id}/approve")->assertForbidden()->assertJsonPath('error.code', 'EXPENSE_SELF_APPROVAL');
+        $this->actingWithPermissions(['expenses.view', 'expenses.view_all', 'expenses.approve', 'expenses.post']);
         $this->postJson("/api/v1/expenses/{$id}/approve")->assertOk();
         $this->postJson("/api/v1/expenses/{$id}/post")->assertOk();
 

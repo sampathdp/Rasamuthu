@@ -530,6 +530,25 @@ export interface GpsGap {
   minutes: number;
 }
 
+export interface GpsMatchedSegment {
+  started_at: Timestamp;
+  ended_at: Timestamp;
+  status: "matched" | "unmatched";
+  reason: string | null;
+  confidence: number | null;
+  point_count: number;
+  /** Road-following polylines as [latitude, longitude]; empty when unmatched (use the raw points). */
+  parts: [number, number][][];
+}
+
+export interface GpsMatchedRoute {
+  provider: string | null;
+  matched_segments: number;
+  unmatched_segments: number;
+  points_not_yet_processed: number;
+  segments: GpsMatchedSegment[];
+}
+
 export interface GpsHistory {
   date: DateString;
   timezone: string;
@@ -545,6 +564,7 @@ export interface GpsHistory {
     truncated: boolean;
   };
   points: GpsPoint[];
+  matched_route: GpsMatchedRoute;
   planned: {
     sales_route: Ref & { area: string | null };
     customers: (RouteCustomerSummary & { visit_sequence: number })[];
@@ -638,4 +658,298 @@ export interface StockDashboard {
   representatives: StockDashboardRepresentative[];
   damaged_stock: { total_quantity: string; product_lines: number };
   transfers: { sheet_count: number; by_type: Record<LoadingSheetType, number> };
+}
+
+/* Supplier invoices, payments and payables (purchasing/*). */
+export type PaymentStatus = "unpaid" | "partial" | "paid";
+
+export interface PurchaseInvoice {
+  id: Ulid;
+  invoice_number: string;
+  supplier_invoice_number: string;
+  supplier: Ref | null;
+  invoice_date: DateString;
+  due_date: DateString;
+  status: DocumentStatus;
+  payment_status: PaymentStatus;
+  grand_total: string;
+  amount_paid: string;
+  amount_credited: string;
+  balance_due: string;
+  notes: string | null;
+  posted_at: Timestamp | null;
+  reversal_reason: string | null;
+  /** Present on a single invoice, not on list rows. */
+  items?: {
+    line_number: number;
+    grn_number: string | null;
+    grn_line_number: number | null;
+    product: Ref;
+    unit: Ref;
+    quantity: string;
+    unit_price: string;
+    line_total: string;
+  }[];
+}
+
+/** A posted GRN line that still waits for a supplier invoice. */
+export interface UninvoicedLine {
+  grn_id: Ulid;
+  grn_number: string;
+  received_date: DateString;
+  line_number: number;
+  product: Ref;
+  unit: Ref;
+  quantity: string;
+  remaining_quantity: string;
+  unit_cost: string;
+}
+
+export interface SupplierPayment {
+  id: Ulid;
+  payment_number: string;
+  supplier: Ref | null;
+  payment_date: DateString;
+  payment_method: { code: string; name: string } | null;
+  cash_bank_account: Ref | null;
+  amount: string;
+  allocated_amount: string;
+  unallocated_amount: string;
+  reference: string | null;
+  status: DocumentStatus;
+  notes: string | null;
+  posted_at: Timestamp | null;
+  reversal_reason: string | null;
+  allocations?: { purchase_invoice_id: Ulid; invoice_number: string; supplier_invoice_number: string; amount: string }[];
+}
+
+export interface PaymentOptions {
+  payment_methods: { id: string; code: string; name: string; method_type: string; requires_reference: boolean }[];
+  cash_bank_accounts: { id: Ulid; code: string; name: string; account_kind: string }[];
+}
+
+export interface SupplierPayable {
+  supplier: Ref;
+  balance: string;
+  open_invoices: number;
+  open_total: string;
+  overdue_total: string;
+}
+
+export interface SupplierStatement {
+  supplier: Ref;
+  date_from: DateString;
+  date_to: DateString;
+  opening_balance: string;
+  total_debits: string;
+  total_credits: string;
+  closing_balance: string;
+  entries: { date: DateString; document_type: string; document_number: string; description: string | null; debit: string; credit: string; balance: string }[];
+}
+
+/* Cheque register (accounting/cheques). */
+export type ChequeStatus = "in_hand" | "deposited" | "cleared" | "returned" | "issued" | "cancelled";
+
+export interface Cheque {
+  id: Ulid;
+  direction: "received" | "issued";
+  cheque_number: string;
+  bank: { id: number; code: string; name: string } | null;
+  cheque_date: DateString;
+  received_on: DateString | null;
+  amount: string;
+  drawer_name: string | null;
+  customer: Ref | null;
+  supplier: Ref | null;
+  status: ChequeStatus;
+  held_in: Ref | null;
+  issued_from: Ref | null;
+  deposited_to: Ref | null;
+  deposited_on: DateString | null;
+  deposit_number: string | null;
+  slip_number: string | null;
+  cleared_on: DateString | null;
+  returned_on: DateString | null;
+  return_reason: string | null;
+  source: { type: "customer_receipt" | "supplier_payment"; id: Ulid; number: string } | null;
+}
+
+/* Bank deposits (accounting/deposits). */
+export interface BankDeposit {
+  id: Ulid;
+  deposit_number: string;
+  deposit_type: "cash" | "cheque";
+  deposit_date: DateString;
+  amount: string;
+  slip_number: string | null;
+  notes: string | null;
+  status: "posted" | "reversed";
+  from_account: Ref | null;
+  bank_account: Ref | null;
+  cheque_count: number;
+  slips: { id: Ulid; name: string; mime_type: string; size_bytes: number }[];
+  reversed_at: string | null;
+  reversal_reason: string | null;
+}
+
+export interface DepositOptions {
+  cash_accounts: { id: Ulid; code: string; name: string; branch_id: number; balance: string }[];
+  bank_accounts: { id: Ulid; code: string; name: string; branch_id: number }[];
+}
+
+/* Bank reconciliation (accounting/reconciliations). */
+export interface ReconciliationLine {
+  id: number;
+  entry_date: DateString;
+  entry_number: string;
+  source: string;
+  reference: string | null;
+  description: string | null;
+  debit: string;
+  credit: string;
+  ticked: boolean;
+  /** The reversal (or reversed entry) of this line; the two are ticked together. */
+  pair_line_id: number | null;
+  statement_line_id: number | null;
+}
+
+export interface BankReconciliation {
+  id: Ulid;
+  bank_account: Ref | null;
+  statement_date: DateString;
+  statement_opening_balance: string;
+  statement_closing_balance: string;
+  book_balance: string;
+  difference: string;
+  status: "draft" | "completed";
+  notes: string | null;
+  ticked_count: number;
+  completed_at: string | null;
+  /** Present on the detail response only. */
+  lines?: ReconciliationLine[];
+  statement_lines?: BankStatementLine[];
+  unmatched_statement_count?: number;
+  import?: { imported: number; matched: number };
+}
+
+export interface ReconciliationOptions {
+  bank_accounts: { id: Ulid; code: string; name: string; last_statement_date: DateString | null; last_statement_balance: string | null; draft_id: Ulid | null }[];
+  counter_accounts: { id: Ulid; code: string; name: string }[];
+}
+
+export interface BankStatementLine {
+  id: number;
+  date: DateString;
+  description: string | null;
+  reference: string | null;
+  /** Money in is positive, money out is negative. */
+  amount: string;
+  matched_line_id: number | null;
+  match_method: "auto" | "manual" | null;
+}
+
+export interface BankTransaction {
+  id: Ulid;
+  transaction_number: string;
+  transaction_type: "charge" | "interest";
+  transaction_date: DateString;
+  amount: string;
+  status: "posted" | "reversed";
+  reference: string | null;
+  description: string | null;
+  bank_account: Ref | null;
+}
+
+/* Cash book, bank book and daily cash summary (accounting/reports). */
+export interface CashBankBook {
+  book: "cash" | "bank";
+  cash_bank_account: { id: Ulid; code: string; name: string; account_kind: string };
+  date_from: DateString;
+  date_to: DateString;
+  opening_balance: string;
+  lines: { entry_date: DateString; entry_number: string; source: string; reference: string | null; description: string | null; receipt: string; payment: string; running_balance: string }[];
+  total_receipts: string;
+  total_payments: string;
+  closing_balance: string;
+  pagination: { page: number; per_page: number; total: number };
+}
+
+export interface DailyCashSummary {
+  date: DateString;
+  accounts: {
+    cash_bank_account: { id: Ulid; code: string; name: string; account_kind: string };
+    opening_balance: string;
+    receipts: string;
+    payments: string;
+    closing_balance: string;
+    by_source: { source: string; receipts: string; payments: string; lines: number }[];
+  }[];
+  totals: { opening_balance: string; receipts: string; payments: string; closing_balance: string };
+}
+
+/* Expenses (expenses). */
+export interface Expense {
+  id: Ulid;
+  expense_number: string;
+  expense_date: DateString;
+  status: "submitted" | "approved" | "rejected" | "posted" | "reversed" | "draft" | "cancelled";
+  origin: string;
+  payee_name: string | null;
+  net_amount: string;
+  tax_amount: string;
+  total_amount: string;
+  description: string | null;
+  reference: string | null;
+  rejection_reason: string | null;
+  reversal_reason: string | null;
+  category: { id: number; code: string; name: string } | null;
+  branch: Ref | null;
+  paid_from_account: Ref | null;
+  supplier: Ref | null;
+  created_by_me: boolean;
+  approved_at: string | null;
+  posted_at: string | null;
+}
+
+export interface ExpenseOptions {
+  branches: { id: Ulid; code: string; name: string }[];
+  categories: { id: number; code: string; name: string; requires_approval: boolean }[];
+  paid_from_accounts: { id: Ulid; code: string; name: string; account_kind: string; branch_id: number }[];
+  suppliers: { id: Ulid; code: string; name: string }[];
+  payment_methods: { id: number; code: string; name: string }[];
+  locked_branch_id: number | null;
+}
+
+/* Financial years (accounting/financial-years). */
+export interface AccountingPeriod {
+  id: number;
+  period_number: number;
+  name: string;
+  start_date: DateString;
+  end_date: DateString;
+  status: "open" | "closed";
+}
+
+export interface FinancialYear {
+  id: number;
+  code: string;
+  start_date: DateString;
+  end_date: DateString;
+  status: "open" | "closed";
+  periods: AccountingPeriod[];
+}
+
+export interface YearClosingPreview {
+  profit: string;
+  branches: { branch_id: number; profit: string; accounts: number }[];
+  blockers: string[];
+}
+
+export interface OpeningBalanceResult {
+  journal_entry: string | null;
+  total_debit: string;
+  total_credit: string;
+  /** Positive: credited to Opening Balance Equity. Negative: debited. */
+  balancing_to_equity: string;
+  lines: number;
 }

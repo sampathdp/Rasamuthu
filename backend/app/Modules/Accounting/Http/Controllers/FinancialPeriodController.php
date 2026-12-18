@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\Accounting\Models\AccountingPeriod;
 use App\Modules\Accounting\Models\FinancialYear;
 use App\Modules\Accounting\Services\AccountingPeriodService;
+use App\Modules\Accounting\Services\YearEndClosingService;
 use App\Modules\Core\Http\ApiResponse;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -15,7 +16,10 @@ use Illuminate\Http\Request;
  */
 class FinancialPeriodController extends Controller
 {
-    public function __construct(private readonly AccountingPeriodService $periods) {}
+    public function __construct(
+        private readonly AccountingPeriodService $periods,
+        private readonly YearEndClosingService $yearEnd,
+    ) {}
 
     public function index(): JsonResponse
     {
@@ -45,5 +49,24 @@ class FinancialPeriodController extends Controller
         $validated = $request->validate(['reason' => ['required', 'string', 'max:500']]);
 
         return ApiResponse::success($this->periods->reopenPeriod($period, $validated['reason']));
+    }
+
+    /** What closing the year would transfer to retained earnings, and what blocks it. */
+    public function closingPreview(FinancialYear $year): JsonResponse
+    {
+        return ApiResponse::success($this->yearEnd->preview($year));
+    }
+
+    /** Move the year's profit to retained earnings and close the year and its periods. */
+    public function closeYear(FinancialYear $year): JsonResponse
+    {
+        return ApiResponse::success($this->yearEnd->close($year));
+    }
+
+    public function reopenYear(Request $request, FinancialYear $year): JsonResponse
+    {
+        $validated = $request->validate(['reason' => ['required', 'string', 'max:500']]);
+
+        return ApiResponse::success($this->yearEnd->reopen($year, $validated['reason']));
     }
 }

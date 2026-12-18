@@ -35,7 +35,7 @@ async function forward(request: Request, ctx: RouteContext<"/api/v1/[...path]">)
     upstream = await fetch(backendUrl(path.map(encodeURIComponent).join("/")) + url.search, {
       method: request.method,
       headers,
-      body: hasBody ? await request.text() : undefined,
+      body: hasBody ? await request.arrayBuffer() : undefined,
       cache: "no-store",
       redirect: "manual",
     });

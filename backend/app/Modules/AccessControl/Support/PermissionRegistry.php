@@ -108,6 +108,12 @@ final class PermissionRegistry
             'accounting.journals.reverse' => 'Reverse posted journal entries',
             'accounting.periods.manage' => 'Create financial years, close and reopen periods',
             'accounting.reports.view' => 'View financial reports',
+            'accounting.cheques.view' => 'View the cheque register',
+            'accounting.cheques.manage' => 'Deposit, clear, return and cancel cheques',
+            'accounting.deposits.view' => 'View bank deposits',
+            'accounting.deposits.manage' => 'Record and reverse cash bank deposits',
+            'accounting.reconciliation.view' => 'View bank reconciliations',
+            'accounting.reconciliation.manage' => 'Reconcile bank accounts and record bank charges and interest',
 
             // Tax
             'tax.view' => 'View tax configuration and tax reports',

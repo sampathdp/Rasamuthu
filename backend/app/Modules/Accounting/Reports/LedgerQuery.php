@@ -14,6 +14,16 @@ use Illuminate\Support\Facades\DB;
  */
 final class LedgerQuery
 {
+    /**
+     * Leaves out year-end closing entries and their reversals, so profit and loss shows what the
+     * business earned rather than the transfer to retained earnings.
+     */
+    public static function excludingClosing(Builder $query): Builder
+    {
+        return $query->where('e.journal_source', '!=', 'period_closing')
+            ->where(fn (Builder $q) => $q->whereNull('e.reversal_of_id')->orWhereNotIn('e.reversal_of_id', DB::table('journal_entries')->where('journal_source', 'period_closing')->select('id')));
+    }
+
     public static function lines(?int $branchId = null): Builder
     {
         $branchId = BranchAccess::lockedBranchId() ?? $branchId;

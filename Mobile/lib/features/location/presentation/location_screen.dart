@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_map/flutter_map.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:latlong2/latlong.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
@@ -10,6 +8,9 @@ import '../../../core/widgets/state_views.dart';
 import '../../authentication/application/session_controller.dart';
 import '../application/tracking_controller.dart';
 import '../data/gps_store.dart';
+import '../data/matched_route_repository.dart';
+import '../domain/route_geometry.dart';
+import 'route_map.dart';
 import '../data/location_platform.dart';
 
 /// Points recorded on this device today (Asia/Colombo day), from the local store.
@@ -362,7 +363,7 @@ class _StatTile extends StatelessWidget {
       );
 }
 
-/// Upload queue: waiting count, last upload and the manual upload action.
+/// Upload queue. "All points uploaded" appears only when nothing is waiting or rejected.
 class _SyncCard extends StatelessWidget {
   const _SyncCard({required this.state, required this.onUpload});
 
@@ -373,22 +374,28 @@ class _SyncCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = state;
     final waiting = t.pendingCount;
-    final color = waiting == 0 ? AppColors.success : AppColors.warning;
+    final rejected = t.rejectedCount;
+    final failed = waiting > 0 && t.uploadFailed;
+    final (title, icon, color) = switch ((rejected, failed, waiting)) {
+      (> 0, _, _) => ('$rejected point${rejected == 1 ? '' : 's'} rejected by the server', Icons.error_outline_rounded, AppColors.danger),
+      (_, true, _) => ('Upload failed · $waiting waiting', Icons.cloud_off_outlined, AppColors.danger),
+      (_, _, > 0) => ('$waiting point${waiting == 1 ? '' : 's'} waiting to upload', Icons.cloud_upload_outlined, AppColors.warning),
+      _ => ('All points uploaded', Icons.cloud_done_outlined, AppColors.success),
+    };
     return SectionCard(
       child: Row(children: [
         Container(
           width: 44,
           height: 44,
           decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(12)),
-          child: Icon(waiting == 0 ? Icons.cloud_done_outlined : Icons.cloud_upload_outlined, color: color),
+          child: Icon(icon, color: color),
         ),
         const SizedBox(width: 12),
         Expanded(
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(waiting == 0 ? 'All points uploaded' : '$waiting point${waiting == 1 ? '' : 's'} waiting',
-                style: Theme.of(context).textTheme.titleSmall),
+            Text(title, style: Theme.of(context).textTheme.titleSmall),
             const SizedBox(height: 2),
-            Text('Last upload: ${t.lastUploadAt == null ? 'not yet' : timeOfDay(t.lastUploadAt)}',
+            Text('Last successful upload: ${t.lastUploadAt == null ? 'not yet' : timeOfDay(t.lastUploadAt)}',
                 style: const TextStyle(color: AppColors.fgMuted, fontSize: 12.5)),
           ]),
         ),
@@ -488,12 +495,25 @@ class _IntervalCard extends StatelessWidget {
   }
 }
 
+String _colomboToday() {
+  final d = DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30));
+  return '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+}
+
+String _distanceLabel(double? meters) {
+  if (meters == null) return '—';
+  return meters < 1000 ? '${meters.round()} m' : '${(meters / 1000).toStringAsFixed(1)} km';
+}
+
 class _LocalRouteCard extends ConsumerWidget {
   const _LocalRouteCard();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final points = ref.watch(todayLocalPointsProvider);
+    final t = ref.watch(trackingProvider);
+    // Road-matched geometry comes from the server when available; the raw route always works offline.
+    final matched = ref.watch(matchedRouteProvider(_colomboToday())).valueOrNull;
     return SectionCard(
       title: "Today's route on this phone",
       child: points.when(
@@ -514,56 +534,55 @@ class _LocalRouteCard extends ConsumerWidget {
               ]),
             );
           }
-          final latLngs = list.map((p) => LatLng(p.latitude, p.longitude)).toList();
-          final uploaded = list.where((p) => p.uploaded == 1).length;
+          final route = [for (final p in list) RoutePoint(p.latitude, p.longitude, p.recordedAt)];
+          final confirmed = list.where((p) => p.uploaded == 1).length;
+          final waiting = list.where((p) => p.uploaded == 0).length;
+          final hasMatch = matched != null && matched.matchedSegments.isNotEmpty;
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: SizedBox(
-                height: 240,
-                child: FlutterMap(
-                  options: MapOptions(
-                    initialCameraFit: latLngs.length > 1
-                        ? CameraFit.coordinates(coordinates: latLngs, padding: const EdgeInsets.all(28), maxZoom: 17)
-                        : null,
-                    initialCenter: latLngs.last,
-                    initialZoom: 15,
-                  ),
-                  children: [
-                    TileLayer(
-                      urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
-                      userAgentPackageName: 'lk.codeplay.rasamuthu_erp_mobile',
-                    ),
-                    if (latLngs.length > 1)
-                      PolylineLayer(polylines: [Polyline(points: latLngs, strokeWidth: 4, color: AppColors.accent)]),
-                    MarkerLayer(markers: [
-                      Marker(
-                        point: latLngs.last,
-                        width: 22,
-                        height: 22,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: AppColors.accent,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: Colors.white, width: 3),
-                          ),
-                        ),
-                      ),
-                    ]),
-                    SimpleAttributionLayer.singleLink(text: '© OpenStreetMap contributors'),
-                  ],
-                ),
-              ),
-            ),
+            RouteMap(points: route, headingDegrees: t.headingDegrees, stationary: t.stationary, matched: matched),
             const SizedBox(height: 8),
-            Text('${list.length} points · $uploaded confirmed by server · first ${timeOfDay(list.first.recordedAt)}, last ${timeOfDay(list.last.recordedAt)}',
-                style: const TextStyle(color: AppColors.fgMuted, fontSize: 12.5)),
-            const Text('Server route history is not available to representatives yet (see the API audit).',
-                style: TextStyle(color: AppColors.fgSubtle, fontSize: 12)),
+            _Legend(roadMatched: hasMatch),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: _StatTile(icon: Icons.pin_drop_outlined, label: 'Route points', value: '${list.length}')),
+              const SizedBox(width: 10),
+              Expanded(child: _StatTile(icon: Icons.route_outlined, label: 'Distance', value: _distanceLabel(travelledMeters(route)))),
+            ]),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: _StatTile(icon: Icons.cloud_done_outlined, label: 'Server confirmed', value: '$confirmed')),
+              const SizedBox(width: 10),
+              Expanded(child: _StatTile(icon: Icons.cloud_upload_outlined, label: 'Pending upload', value: '$waiting')),
+            ]),
+            const SizedBox(height: 10),
+            Row(children: [
+              Expanded(child: _StatTile(icon: Icons.flag_outlined, label: 'First recorded', value: timeOfDay(list.first.recordedAt))),
+              const SizedBox(width: 10),
+              Expanded(child: _StatTile(icon: Icons.schedule_rounded, label: 'Last recorded', value: timeOfDay(list.last.recordedAt))),
+            ]),
           ]);
         },
       ),
     );
+  }
+}
+
+class _Legend extends StatelessWidget {
+  const _Legend({required this.roadMatched});
+
+  final bool roadMatched;
+
+  @override
+  Widget build(BuildContext context) {
+    Widget item(Color c, String text, {bool dashed = false}) => Row(mainAxisSize: MainAxisSize.min, children: [
+          Container(width: 18, height: dashed ? 2 : 4, color: c),
+          const SizedBox(width: 6),
+          Text(text, style: const TextStyle(color: AppColors.fgMuted, fontSize: 12)),
+        ]);
+    return Wrap(spacing: 14, runSpacing: 4, children: [
+      if (roadMatched) item(AppColors.accent, 'Road-matched'),
+      item(roadMatched ? AppColors.fgSubtle : AppColors.accent, roadMatched ? 'Recorded points' : 'Recorded points (straight lines)', dashed: roadMatched),
+    ]);
   }
 }
 

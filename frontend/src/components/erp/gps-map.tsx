@@ -18,6 +18,9 @@ const TILE_URL = (z: number, x: number, y: number) => `https://tile.openstreetma
 export interface MapPath {
   points: [number, number][];
   color?: string;
+  dashed?: boolean;
+  width?: number;
+  opacity?: number;
 }
 
 export interface MapMarker {
@@ -151,10 +154,11 @@ export function GpsMap({
               points={p.points.map(([la, ln]) => toScreen(la, ln).join(",")).join(" ")}
               fill="none"
               stroke={p.color ?? "#2563eb"}
-              strokeWidth={3.5}
+              strokeWidth={p.width ?? 3.5}
+              strokeDasharray={p.dashed ? "6 5" : undefined}
               strokeLinejoin="round"
               strokeLinecap="round"
-              opacity={0.85}
+              opacity={p.opacity ?? 0.85}
             />
           ) : null,
         )}

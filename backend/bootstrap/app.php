@@ -39,6 +39,7 @@ return Application::configure(basePath: dirname(__DIR__))
         Schedule::command('sanctum:prune-expired --hours=24')->daily()->onOneServer();
         Schedule::call(fn () => IdempotencyKey::query()->where('expires_at', '<', now())->delete())
             ->name('erp:prune-idempotency-keys')->hourly()->onOneServer();
+        Schedule::command('erp:gps-match-routes')->everyFiveMinutes()->onOneServer()->withoutOverlapping(10);
         Schedule::call(fn () => app(GpsIngestionService::class)->purgeExpired())
             ->name('erp:purge-expired-gps')->dailyAt('02:00')->timezone('Asia/Colombo')->onOneServer();
     })

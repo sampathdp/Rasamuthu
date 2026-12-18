@@ -15,6 +15,10 @@ use App\Modules\MobileSync\Handlers\SalesInvoiceSyncHandler;
 use App\Modules\MobileSync\Handlers\SalesReturnSyncHandler;
 use App\Modules\MobileSync\Services\SyncHandlerRegistry;
 use App\Modules\Tax\Services\TaxCalculator;
+use App\Modules\GPS\Console\MatchGpsRoutesCommand;
+use App\Modules\GPS\MapMatching\MapMatcher;
+use App\Modules\GPS\MapMatching\NullMapMatcher;
+use App\Modules\GPS\MapMatching\OsrmMapMatcher;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
 
@@ -36,6 +40,15 @@ class ModulesServiceProvider extends ServiceProvider
 
         $this->app->singleton(SyncHandlerRegistry::class, fn (Application $app) => new SyncHandlerRegistry($app->tagged('mobile-sync-handlers')));
 
+        $this->app->singleton(MapMatcher::class, function (): MapMatcher {
+            $cfg = (array) config('erp.gps.matching');
+            if (($cfg['provider'] ?? 'none') === 'osrm' && ! empty($cfg['base_url'])) {
+                return new OsrmMapMatcher((string) $cfg['base_url'], (string) $cfg['profile'], (int) $cfg['timeout_seconds']);
+            }
+
+            return new NullMapMatcher;
+        });
+
         $this->app->scoped(AccountResolver::class);
         $this->app->scoped(TaxCalculator::class);
     }
@@ -49,6 +62,7 @@ class ModulesServiceProvider extends ServiceProvider
                 ReconcileInventoryCommand::class,
                 GenerateSchemaDocsCommand::class,
                 ImportCustomerOpeningBalancesCommand::class,
+                MatchGpsRoutesCommand::class,
             ]);
         }
     }

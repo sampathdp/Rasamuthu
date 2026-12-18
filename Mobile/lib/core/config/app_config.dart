@@ -18,6 +18,11 @@ class AppConfig {
   static const int gpsDistanceFilterMeters =
       int.fromEnvironment('GPS_DISTANCE_FILTER_METERS', defaultValue: 25);
 
+  /// Map tile URL template. The default is OpenStreetMap's public server, which is for light use
+  /// only; production builds should point this at a tile provider under contract.
+  static const String mapTileUrl =
+      String.fromEnvironment('MAP_TILE_URL', defaultValue: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+
   /// GPS points per sync item. The server accepts up to ERP_SYNC_MAX_GPS_POINTS (500 by default).
   static const int gpsPointsPerUpload = 200;
 

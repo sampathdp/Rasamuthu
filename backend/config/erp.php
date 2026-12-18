@@ -103,6 +103,19 @@ return [
 
     'gps' => [
         'retention_days' => (int) env('ERP_GPS_RETENTION_DAYS', 365),
+
+        // Road matching of recorded points. Provider: none | osrm (self-hosted OSRM, ERP_GPS_MATCH_URL).
+        'matching' => [
+            'provider' => env('ERP_GPS_MATCH_PROVIDER', 'none'),
+            'base_url' => env('ERP_GPS_MATCH_URL'),
+            'profile' => env('ERP_GPS_MATCH_PROFILE', 'driving'),
+            'timeout_seconds' => (int) env('ERP_GPS_MATCH_TIMEOUT', 10),
+            'max_points_per_request' => (int) env('ERP_GPS_MATCH_MAX_POINTS', 100),
+            'gap_seconds' => (int) env('ERP_GPS_MATCH_GAP_SECONDS', 600),
+            'settle_seconds' => (int) env('ERP_GPS_MATCH_SETTLE_SECONDS', 600),
+            'min_confidence' => (float) env('ERP_GPS_MATCH_MIN_CONFIDENCE', 0.5),
+            'min_coverage' => (float) env('ERP_GPS_MATCH_MIN_COVERAGE', 0.7),
+        ],
     ],
 
     'security' => [

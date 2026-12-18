@@ -5,7 +5,11 @@ use App\Modules\Accounting\Http\Controllers\AccountController;
 use App\Modules\Accounting\Http\Controllers\FinancialPeriodController;
 use App\Modules\Accounting\Http\Controllers\FinancialReportController;
 use App\Modules\Accounting\Http\Controllers\JournalEntryController;
+use App\Modules\Accounting\Http\Controllers\OpeningBalanceController;
 use App\Modules\Audit\Http\Controllers\AuditLogController;
+use App\Modules\Banking\Http\Controllers\BankDepositController;
+use App\Modules\Banking\Http\Controllers\BankReconciliationController;
+use App\Modules\Banking\Http\Controllers\ChequeController;
 use App\Modules\Collections\Http\Controllers\CustomerReceiptController;
 use App\Modules\Core\Http\Controllers\BranchController;
 use App\Modules\Core\Http\Controllers\CompanyController;
@@ -30,6 +34,9 @@ use App\Modules\Products\Http\Controllers\ProductCategoryController;
 use App\Modules\Products\Http\Controllers\ProductController;
 use App\Modules\Products\Http\Controllers\UnitOfMeasureController;
 use App\Modules\Purchasing\Http\Controllers\GoodsReceivedNoteController;
+use App\Modules\Purchasing\Http\Controllers\PurchaseInvoiceController;
+use App\Modules\Purchasing\Http\Controllers\SupplierPaymentController;
+use App\Modules\Purchasing\Http\Controllers\SupplierStatementController;
 use App\Modules\Reporting\Http\Controllers\ReportController;
 use App\Modules\Representatives\Http\Controllers\SalesRepresentativeController;
 use App\Modules\Representatives\Http\Controllers\SalesRouteController;
@@ -104,12 +111,51 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                 Route::post('financial-years', [FinancialPeriodController::class, 'store'])->middleware('can:accounting.periods.manage')->name('financial-years.store');
                 Route::post('periods/{period}/close', [FinancialPeriodController::class, 'close'])->middleware('can:accounting.periods.manage')->name('periods.close');
                 Route::post('periods/{period}/reopen', [FinancialPeriodController::class, 'reopen'])->middleware('can:accounting.periods.manage')->name('periods.reopen');
+                Route::get('financial-years/{year}/closing-preview', [FinancialPeriodController::class, 'closingPreview'])->middleware('can:accounting.periods.manage')->name('financial-years.closing-preview');
+                Route::post('financial-years/{year}/close', [FinancialPeriodController::class, 'closeYear'])->middleware(['can:accounting.periods.manage', 'idempotent'])->name('financial-years.close');
+                Route::post('financial-years/{year}/reopen', [FinancialPeriodController::class, 'reopenYear'])->middleware(['can:accounting.periods.manage', 'idempotent'])->name('financial-years.reopen');
+                Route::post('opening-balances', [OpeningBalanceController::class, 'store'])->middleware(['can:accounting.journals.post', 'idempotent'])->name('opening-balances.store');
+
+                Route::get('banks', [ChequeController::class, 'banks'])->middleware('can:accounting.cheques.view')->name('banks');
+                Route::get('cheques', [ChequeController::class, 'index'])->middleware('can:accounting.cheques.view')->name('cheques.index');
+                Route::get('cheques/deposit-accounts', [ChequeController::class, 'depositAccounts'])->middleware('can:accounting.cheques.view')->name('cheques.deposit-accounts');
+                Route::post('cheques/deposit', [ChequeController::class, 'deposit'])->middleware(['can:accounting.cheques.manage', 'idempotent'])->name('cheques.deposit');
+                Route::get('cheques/{cheque}', [ChequeController::class, 'show'])->middleware('can:accounting.cheques.view')->name('cheques.show');
+                Route::post('cheques/{cheque}/clear', [ChequeController::class, 'clear'])->middleware(['can:accounting.cheques.manage', 'idempotent'])->name('cheques.clear');
+                Route::post('cheques/{cheque}/return', [ChequeController::class, 'returnCheque'])->middleware(['can:accounting.cheques.manage', 'idempotent'])->name('cheques.return');
+                Route::post('cheques/{cheque}/cancel', [ChequeController::class, 'cancel'])->middleware(['can:accounting.cheques.manage', 'idempotent'])->name('cheques.cancel');
+
+                Route::get('deposits', [BankDepositController::class, 'index'])->middleware('can:accounting.deposits.view')->name('deposits.index');
+                Route::get('deposits/options', [BankDepositController::class, 'options'])->middleware('can:accounting.deposits.view')->name('deposits.options');
+                Route::post('deposits', [BankDepositController::class, 'store'])->middleware(['can:accounting.deposits.manage', 'idempotent'])->name('deposits.store');
+                Route::get('deposits/{deposit}', [BankDepositController::class, 'show'])->middleware('can:accounting.deposits.view')->name('deposits.show');
+                Route::post('deposits/{deposit}/slip', [BankDepositController::class, 'attachSlip'])->middleware('can:accounting.deposits.manage')->name('deposits.slip.store');
+                Route::get('deposits/{deposit}/slip/{attachment}', [BankDepositController::class, 'slip'])->middleware('can:accounting.deposits.view')->name('deposits.slip.show');
+                Route::post('deposits/{deposit}/reverse', [BankDepositController::class, 'reverse'])->middleware(['can:accounting.deposits.manage', 'idempotent'])->name('deposits.reverse');
+
+                Route::get('reconciliations', [BankReconciliationController::class, 'index'])->middleware('can:accounting.reconciliation.view')->name('reconciliations.index');
+                Route::get('reconciliations/options', [BankReconciliationController::class, 'options'])->middleware('can:accounting.reconciliation.view')->name('reconciliations.options');
+                Route::post('reconciliations', [BankReconciliationController::class, 'store'])->middleware(['can:accounting.reconciliation.manage', 'idempotent'])->name('reconciliations.store');
+                Route::get('reconciliations/{reconciliation}', [BankReconciliationController::class, 'show'])->middleware('can:accounting.reconciliation.view')->name('reconciliations.show');
+                Route::patch('reconciliations/{reconciliation}', [BankReconciliationController::class, 'update'])->middleware('can:accounting.reconciliation.manage')->name('reconciliations.update');
+                Route::put('reconciliations/{reconciliation}/lines', [BankReconciliationController::class, 'tick'])->middleware('can:accounting.reconciliation.manage')->name('reconciliations.tick');
+                Route::post('reconciliations/{reconciliation}/complete', [BankReconciliationController::class, 'complete'])->middleware(['can:accounting.reconciliation.manage', 'idempotent'])->name('reconciliations.complete');
+                Route::post('reconciliations/{reconciliation}/reopen', [BankReconciliationController::class, 'reopen'])->middleware(['can:accounting.reconciliation.manage', 'idempotent'])->name('reconciliations.reopen');
+                Route::delete('reconciliations/{reconciliation}', [BankReconciliationController::class, 'destroy'])->middleware('can:accounting.reconciliation.manage')->name('reconciliations.destroy');
+                Route::post('bank-transactions', [BankReconciliationController::class, 'storeTransaction'])->middleware(['can:accounting.reconciliation.manage', 'idempotent'])->name('bank-transactions.store');
+                Route::post('reconciliations/{reconciliation}/statement', [BankReconciliationController::class, 'importStatement'])->middleware('can:accounting.reconciliation.manage')->name('reconciliations.statement');
+                Route::post('reconciliations/{reconciliation}/auto-match', [BankReconciliationController::class, 'autoMatch'])->middleware('can:accounting.reconciliation.manage')->name('reconciliations.auto-match');
+                Route::put('reconciliations/{reconciliation}/statement-lines/{statementLine}', [BankReconciliationController::class, 'matchLine'])->whereNumber('statementLine')->middleware('can:accounting.reconciliation.manage')->name('reconciliations.match');
+                Route::get('bank-transactions', [BankReconciliationController::class, 'transactions'])->middleware('can:accounting.reconciliation.view')->name('bank-transactions.index');
+                Route::post('bank-transactions/{bankTransaction}/reverse', [BankReconciliationController::class, 'reverseTransaction'])->middleware(['can:accounting.reconciliation.manage', 'idempotent'])->name('bank-transactions.reverse');
 
                 Route::middleware('can:accounting.reports.view')->prefix('reports')->name('reports.')->group(function (): void {
                     Route::get('trial-balance', [FinancialReportController::class, 'trialBalance'])->name('trial-balance');
                     Route::get('general-ledger', [FinancialReportController::class, 'generalLedger'])->name('general-ledger');
                     Route::get('profit-and-loss', [FinancialReportController::class, 'profitAndLoss'])->name('profit-and-loss');
                     Route::get('balance-sheet', [FinancialReportController::class, 'balanceSheet'])->name('balance-sheet');
+                    Route::get('cash-book', [FinancialReportController::class, 'cashBook'])->name('cash-book');
+                    Route::get('daily-cash-summary', [FinancialReportController::class, 'dailyCashSummary'])->name('daily-cash-summary');
                 });
             });
 
@@ -296,6 +342,24 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                 Route::put('grns/{goodsReceivedNote}', [GoodsReceivedNoteController::class, 'update'])->middleware('can:purchasing.create')->name('grns.update');
                 Route::post('grns/{goodsReceivedNote}/post', [GoodsReceivedNoteController::class, 'post'])->middleware(['can:purchasing.post', 'idempotent'])->name('grns.post');
                 Route::post('grns/{goodsReceivedNote}/cancel', [GoodsReceivedNoteController::class, 'cancel'])->middleware('can:purchasing.create')->name('grns.cancel');
+
+                Route::get('suppliers/{supplier}/uninvoiced-lines', [PurchaseInvoiceController::class, 'uninvoiced'])->middleware('can:purchasing.view')->name('suppliers.uninvoiced-lines');
+                Route::get('invoices', [PurchaseInvoiceController::class, 'index'])->middleware('can:purchasing.view')->name('invoices.index');
+                Route::post('invoices', [PurchaseInvoiceController::class, 'store'])->middleware(['can:purchasing.create', 'idempotent'])->name('invoices.store');
+                Route::get('invoices/{purchaseInvoice}', [PurchaseInvoiceController::class, 'show'])->middleware('can:purchasing.view')->name('invoices.show');
+                Route::post('invoices/{purchaseInvoice}/post', [PurchaseInvoiceController::class, 'post'])->middleware(['can:purchasing.post', 'idempotent'])->name('invoices.post');
+                Route::post('invoices/{purchaseInvoice}/cancel', [PurchaseInvoiceController::class, 'cancel'])->middleware('can:purchasing.create')->name('invoices.cancel');
+                Route::post('invoices/{purchaseInvoice}/reverse', [PurchaseInvoiceController::class, 'reverse'])->middleware(['can:purchasing.post', 'idempotent'])->name('invoices.reverse');
+
+                Route::get('payment-options', [SupplierPaymentController::class, 'options'])->middleware('can:purchasing.view')->name('payment-options');
+                Route::get('payments', [SupplierPaymentController::class, 'index'])->middleware('can:purchasing.view')->name('payments.index');
+                Route::post('payments', [SupplierPaymentController::class, 'store'])->middleware(['can:purchasing.payments.create', 'idempotent'])->name('payments.store');
+                Route::get('payments/{supplierPayment}', [SupplierPaymentController::class, 'show'])->middleware('can:purchasing.view')->name('payments.show');
+                Route::post('payments/{supplierPayment}/allocate', [SupplierPaymentController::class, 'allocate'])->middleware(['can:purchasing.payments.create', 'idempotent'])->name('payments.allocate');
+                Route::post('payments/{supplierPayment}/reverse', [SupplierPaymentController::class, 'reverse'])->middleware(['can:purchasing.payments.create', 'idempotent'])->name('payments.reverse');
+
+                Route::get('payables', [SupplierStatementController::class, 'payables'])->middleware('can:purchasing.view')->name('payables');
+                Route::get('suppliers/{supplier}/statement', [SupplierStatementController::class, 'statement'])->middleware('can:purchasing.view')->name('suppliers.statement');
             });
             // Production: entries record finished goods made. References in request bodies are public ULIDs.
             Route::prefix('production')->name('production.')->group(function (): void {
@@ -327,11 +391,14 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             Route::post('collections/receipts/{customerReceipt}/reverse', [CustomerReceiptController::class, 'reverse'])->middleware(['can:collections.receipts.reverse', 'idempotent'])->name('collections.receipts.reverse');
 
             // Expenses
+            Route::get('expenses', [ExpenseController::class, 'index'])->middleware('can:expenses.view')->name('expenses.index');
+            Route::get('expenses/options', [ExpenseController::class, 'options'])->middleware('can:expenses.view')->name('expenses.options');
             Route::post('expenses', [ExpenseController::class, 'store'])->middleware(['can:expenses.create', 'idempotent'])->name('expenses.store');
             Route::get('expenses/{expense}', [ExpenseController::class, 'show'])->middleware('can:expenses.view')->name('expenses.show');
             Route::post('expenses/{expense}/approve', [ExpenseController::class, 'approve'])->middleware('can:expenses.approve')->name('expenses.approve');
             Route::post('expenses/{expense}/reject', [ExpenseController::class, 'reject'])->middleware('can:expenses.approve')->name('expenses.reject');
             Route::post('expenses/{expense}/post', [ExpenseController::class, 'post'])->middleware(['can:expenses.post', 'idempotent'])->name('expenses.post');
+            Route::post('expenses/{expense}/reverse', [ExpenseController::class, 'reverse'])->middleware(['can:expenses.post', 'idempotent'])->name('expenses.reverse');
 
             // Mobile & GPS
             Route::get('mobile/devices', [MobileSyncController::class, 'index'])->middleware('can:mobile.devices.manage')->name('mobile.devices.index');
@@ -344,6 +411,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             Route::get('mobile/sync/{batch}', [MobileSyncController::class, 'batch'])->middleware('can:mobile.sync')->name('mobile.sync.show');
             Route::get('gps/route-history', [GpsController::class, 'routeHistory'])->middleware('can:gps.view')->name('gps.route-history');
             Route::get('gps/latest', [GpsController::class, 'latest'])->middleware('can:gps.view')->name('gps.latest');
+            Route::get('gps/my-route', [GpsController::class, 'myRoute'])->middleware('can:mobile.sync')->name('gps.my-route');
             Route::get('gps/history', [GpsController::class, 'history'])->middleware('can:gps.view')->name('gps.history');
 
             // Distribution: route management (no customer coordinates). References are public ULIDs.

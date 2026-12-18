@@ -51,12 +51,13 @@ function newIdempotencyKey(): string {
 
 async function request<T>(method: string, url: string, body?: unknown, idempotencyKey?: string): Promise<T> {
   const headers: Record<string, string> = { Accept: "application/json" };
-  if (body !== undefined) headers["Content-Type"] = "application/json";
+  const isForm = typeof FormData !== "undefined" && body instanceof FormData;
+  if (body !== undefined && !isForm) headers["Content-Type"] = "application/json";
   if (method !== "GET") headers["Idempotency-Key"] = idempotencyKey ?? newIdempotencyKey();
 
   let res: Response;
   try {
-    res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), credentials: "same-origin" });
+    res = await fetch(url, { method, headers, body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body), credentials: "same-origin" });
   } catch {
     throw new ApiError(0, "NETWORK_ERROR", "Could not reach the server. Check your connection and try again.");
   }
@@ -86,6 +87,8 @@ export const api = {
   /** Raw response body (envelope included). */
   get: <T>(path: string, query?: Query) => request<T>("GET", buildPath(path, query)),
   post: <T>(path: string, body?: unknown, idempotencyKey?: string) => request<T>("POST", buildPath(path), body ?? {}, idempotencyKey),
+  /** Multipart upload (files). The browser sets the content type and boundary. */
+  postForm: <T>(path: string, body: FormData, idempotencyKey?: string) => request<T>("POST", buildPath(path), body, idempotencyKey),
   put: <T>(path: string, body: unknown) => request<T>("PUT", buildPath(path), body),
   patch: <T>(path: string, body: unknown) => request<T>("PATCH", buildPath(path), body),
   del: <T>(path: string) => request<T>("DELETE", buildPath(path)),

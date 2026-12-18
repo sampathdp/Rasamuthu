@@ -367,9 +367,12 @@ interface PaymentLine {
   account: string;
   amount: string;
   reference: string;
+  /** Cheque tenders only. */
+  chequeDate: string;
+  bankId: string;
 }
 
-const blankLine = (key: number): PaymentLine => ({ key, method: "", account: "", amount: "", reference: "" });
+const blankLine = (key: number): PaymentLine => ({ key, method: "", account: "", amount: "", reference: "", chequeDate: "", bankId: "" });
 
 function ReceiptFormDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
   const toast = useToast();
@@ -378,6 +381,7 @@ function ReceiptFormDialog({ onClose, onCreated }: { onClose: () => void; onCrea
   const customers = useCustomers();
   const branches = useBranches();
   const reps = useReps();
+  const banks = useQuery<{ id: number; code: string; name: string }[]>(can("accounting.cheques.view") ? "accounting/banks" : null, async () => (await api.get<{ data: { id: number; code: string; name: string }[] }>("accounting/banks")).data);
   const methods = usePaymentMethods();
   const accounts = useCashBankAccounts();
   const officeUser = can("collections.receipts.view_all");
@@ -481,6 +485,9 @@ function ReceiptFormDialog({ onClose, onCreated }: { onClose: () => void; onCrea
           cash_bank_account_id: l.account,
           amount: num(l.amount).toFixed(2),
           reference: l.reference.trim() || null,
+          ...(methods.data?.find((m) => m.id === l.method)?.method_type === "cheque"
+            ? { cheque_date: l.chequeDate || undefined, bank_id: l.bankId ? Number(l.bankId) : undefined }
+            : {}),
         })),
         allocations: Object.entries(allocations)
           .filter(([, a]) => num(a) > 0)
@@ -608,9 +615,9 @@ function ReceiptFormDialog({ onClose, onCreated }: { onClose: () => void; onCrea
                       label="Reference"
                       required={method?.requires_reference}
                       error={errors[`payments.${i}.reference`]}
-                      hint={method?.method_type === "cheque" ? "Cheque number and bank" : undefined}
+                      hint={method?.method_type === "cheque" ? "Cheque number only (max 30 characters)" : undefined}
                     >
-                      {(p) => <Input {...p} value={l.reference} maxLength={100} onChange={(e) => setLine(l.key, { reference: e.target.value })} />}
+                      {(p) => <Input {...p} value={l.reference} maxLength={method?.method_type === "cheque" ? 30 : 100} onChange={(e) => setLine(l.key, { reference: e.target.value })} />}
                     </Field>
                     <div className="flex items-end">
                       <Button
@@ -621,6 +628,27 @@ function ReceiptFormDialog({ onClose, onCreated }: { onClose: () => void; onCrea
                         onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}
                       />
                     </div>
+                    {method?.method_type === "cheque" && (
+                      <div className="grid grid-cols-1 gap-3 sm:col-span-full sm:grid-cols-2">
+                        <Field label="Cheque date" hint="Leave empty if dated today. A later date makes it post-dated.">
+                          {(p) => <DateInput {...p} value={l.chequeDate} onChange={(e) => setLine(l.key, { chequeDate: e.target.value })} />}
+                        </Field>
+                        {banks.data && banks.data.length > 0 && (
+                          <Field label="Drawer's bank">
+                            {(p) => (
+                              <Select {...p} value={l.bankId} onChange={(e) => setLine(l.key, { bankId: e.target.value })}>
+                                <option value="">Not recorded</option>
+                                {banks.data?.map((b) => (
+                                  <option key={b.id} value={b.id}>
+                                    {b.name}
+                                  </option>
+                                ))}
+                              </Select>
+                            )}
+                          </Field>
+                        )}
+                      </div>
+                    )}
                   </div>
                 );
               })}

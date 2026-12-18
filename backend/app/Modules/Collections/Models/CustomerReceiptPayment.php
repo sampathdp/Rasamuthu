@@ -21,6 +21,12 @@ class CustomerReceiptPayment extends Model
         return ['amount' => 'decimal:2'];
     }
 
+    /** @return BelongsTo<CustomerReceipt, $this> */
+    public function receipt(): BelongsTo
+    {
+        return $this->belongsTo(CustomerReceipt::class, 'customer_receipt_id');
+    }
+
     /** @return BelongsTo<PaymentMethod, $this> */
     public function paymentMethod(): BelongsTo
     {

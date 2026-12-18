@@ -67,7 +67,7 @@ On Stop, collection ends at once and one final upload of already-recorded points
 
 Location tab: tracking status, connection status, latitude, longitude, accuracy, last fix time, last upload time, waiting count, Start / Stop, Upload waiting points, interval chips, and a map of **today's points recorded on this phone** (shown only when points exist; OpenStreetMap tiles need a connection).
 
-Server route history (`GET gps/route-history`) is not used: it needs `gps.view` and an integer representative id, neither available to representatives (audit G12).
+Server route history (`GET gps/route-history`, `gps.view`) is not used by the phone; only the caller's own matched geometry (`gps/my-route`) is fetched.
 
 Invoices submitted while tracking carry the latest fix if it is less than 5 minutes old.
 
@@ -78,3 +78,35 @@ Invoices submitted while tracking carry the latest fix if it is less than 5 minu
 - Retention period: the backend purges after `ERP_GPS_RETENTION_DAYS` (default 365). The business should confirm this value.
 - Who may view route history (`gps.view`).
 - OpenStreetMap's public tile server is for light use; production should use a tile provider under contract.
+
+## Route quality: filtering, direction, road matching
+
+### On-phone filtering (`domain/gps_filter.dart`)
+Every fix passes `GpsFilter` before it is queued. The last accepted point is the reference.
+
+| Rule | Default |
+|---|---|
+| Invalid coordinates, `0,0`, negative accuracy | rejected |
+| Accuracy worse than | 100 m rejected |
+| Timestamp not after the reference | rejected |
+| Implied speed above 60 m/s (and > 60 m away) | rejected as a jump |
+| Within `max(35 m, accuracy)` capped at 60 m | stationary: not saved, not uploaded |
+| Outside that radius | needs 2 consecutive agreeing fixes; a fix with accuracy <= 25 m and speed >= 2 m/s counts at once |
+
+Tracking never pauses while stationary. Stationary and rejected fixes only update the on-screen "last fix"; the in-memory counters (`GpsFilter.counters`) are not persisted. After an app restart the first fix is always accepted. No stationary heartbeat is sent: it would need a server field to avoid looking like movement.
+
+### Direction (`domain/heading_estimator.dart`)
+Course over ground from the device when speed >= 1 m/s, otherwise bearing between positions at least `max(15 m, accuracy)` apart. Fixes worse than 50 m never change it. Smoothing takes the shortest way round 0/360. Compass heading is not used. No heading means no arrow; a stationary phone keeps its last heading and the marker is dimmed.
+
+### Road matching (backend, separate from sync)
+`php artisan erp:gps-match-routes` (scheduled every 5 minutes) builds derived geometry in `gps_route_matches`; `gps_locations` is never changed.
+
+- Provider is configured by `ERP_GPS_MATCH_PROVIDER` (`none` default, or `osrm`) and `ERP_GPS_MATCH_URL`. **Use a self-hosted OSRM** with a Sri Lanka OpenStreetMap extract; do not point production at the public demo server.
+- Data sent to the provider: coordinates, timestamps and accuracy of one stretch (<= 100 points). Nothing identifies the representative. A self-hosted server stores nothing.
+- Stretches split at gaps > 10 min or 100 points. Open stretches wait 10 min after the last point. A stretch is matched once and cached; late-uploaded points inside it cause that stretch only to be rematched.
+- Confidence below 0.5 or fewer than 70% of points placed on a road: stored as `unmatched` with a reason and no geometry. Viewers draw raw points there.
+- If the provider is down, nothing is written and the next run retries. Sync, invoices and tracking are unaffected.
+- `GET gps/history` (ERP, `gps.view`) now returns `matched_route`; `GET gps/my-route?date=` (`mobile.sync`) returns the caller's own only. The phone shows the raw route when it cannot fetch it.
+
+### Map tiles
+`--dart-define=MAP_TILE_URL=...` replaces the default public OpenStreetMap tile server, which is for light use only. Use a contracted tile provider in production and keep the attribution.

@@ -105,6 +105,22 @@ class GpsController extends Controller
     }
 
     /**
+     * The signed-in representative's own road-matched route for one business day (mobile app).
+     * Only the caller's own data is returned; other representatives cannot be requested.
+     */
+    public function myRoute(Request $request): JsonResponse
+    {
+        $validated = $request->validate(['date' => ['required', 'date_format:Y-m-d']]);
+        $representative = SalesRepresentative::query()->withoutGlobalScopes()->where('user_id', $request->user()->id)->first();
+        if ($representative === null) {
+            throw new BusinessRuleException('NOT_A_REPRESENTATIVE', 'Your account is not linked to a sales representative.', status: 404);
+        }
+        $start = CarbonImmutable::parse($validated['date'], BusinessClock::timezone())->startOfDay();
+
+        return ApiResponse::success(['date' => $validated['date'], 'matched_route' => $this->monitoring->matchedRoute($representative->id, $start, $start->addDay())]);
+    }
+
+    /**
      * @param  array<string, mixed>  $validated
      */
     private function scheduledRepresentative(array $validated): SalesRepresentative

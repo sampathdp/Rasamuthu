@@ -1,6 +1,8 @@
 import {
+  ListChecks,
   ArrowLeftRight,
   Banknote,
+  BookOpen,
   Smartphone,
   CalendarDays,
   MapPinned,
@@ -16,6 +18,7 @@ import {
   ClipboardCheck,
   ClipboardList,
   FileText,
+  HandCoins,
   History,
   Landmark,
   LayoutDashboard,
@@ -78,6 +81,9 @@ export const NAV: NavSection[] = [
     items: [
       { href: "/purchasing/grn", label: "Goods Received Notes", icon: ClipboardList, permission: "purchasing.view" },
       { href: "/purchasing/history", label: "Purchase History", icon: History, permission: "purchasing.view" },
+      { href: "/purchasing/invoices", label: "Supplier Invoices", icon: FileText, permission: "purchasing.view" },
+      { href: "/purchasing/payments", label: "Supplier Payments", icon: HandCoins, permission: "purchasing.view" },
+      { href: "/purchasing/payables", label: "Supplier Payables", icon: Wallet, permission: "purchasing.view" },
     ],
   },
   {
@@ -102,6 +108,15 @@ export const NAV: NavSection[] = [
     title: "Finance",
     items: [
       { href: "/finance/receipts", label: "Customer Receipts", icon: Banknote, permission: "collections.receipts.view" },
+      { href: "/finance/expenses", label: "Expenses", icon: Receipt, permission: "expenses.view" },
+      { href: "/finance/cheques", label: "Cheque Register", icon: Landmark, permission: "accounting.cheques.view" },
+      { href: "/finance/deposits", label: "Bank Deposits", icon: Landmark, permission: "accounting.deposits.view" },
+      { href: "/accounting/financial-years", label: "Financial Years", icon: CalendarDays, permission: "accounting.reports.view" },
+      { href: "/accounting/opening-balances", label: "Opening Balances", icon: ScrollText, permission: "accounting.journals.post" },
+      { href: "/finance/cash-book", label: "Cash Book", icon: BookOpen, permission: "accounting.reports.view" },
+      { href: "/finance/bank-book", label: "Bank Book", icon: BookOpen, permission: "accounting.reports.view" },
+      { href: "/finance/daily-cash", label: "Daily Cash Summary", icon: Wallet, permission: "accounting.reports.view" },
+      { href: "/finance/reconciliation", label: "Bank Reconciliation", icon: ListChecks, permission: "accounting.reconciliation.view" },
       { href: "/finance/cash-bank-accounts", label: "Cash & Bank Accounts", icon: Landmark, permission: "accounting.accounts.view" },
       { href: "/finance/outstanding", label: "Customer Outstanding", icon: Wallet, permission: "reports.receivables.view" },
       { href: "/finance/overview", label: "Financial Overview", icon: ChartColumn, permission: "reports.sales.view" },

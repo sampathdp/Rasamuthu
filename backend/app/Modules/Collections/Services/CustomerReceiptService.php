@@ -9,12 +9,15 @@ use App\Modules\Accounting\Enums\JournalSource;
 use App\Modules\Accounting\Services\AccountResolver;
 use App\Modules\Accounting\Services\JournalPostingService;
 use App\Modules\Audit\Services\AuditLogger;
+use App\Modules\Banking\Models\Cheque;
+use App\Modules\Banking\Services\ChequeRegistrar;
 use App\Modules\Collections\Models\CustomerReceipt;
 use App\Modules\Collections\Models\CustomerReceiptAllocation;
 use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Services\DocumentNumberService;
 use App\Modules\Core\Support\Decimal;
 use App\Modules\MasterData\Models\CashBankAccount;
+use App\Modules\MasterData\Models\PaymentMethod;
 use App\Modules\Sales\Enums\DocumentStatus;
 use App\Modules\Sales\Enums\PaymentStatus;
 use App\Modules\Sales\Models\SalesInvoice;
@@ -39,6 +42,7 @@ class CustomerReceiptService
         private readonly AccountResolver $accounts,
         private readonly JournalPostingService $journals,
         private readonly CustomerLedgerService $customerLedger,
+        private readonly ChequeRegistrar $cheques,
         private readonly AuditLogger $auditLogger,
     ) {}
 
@@ -79,12 +83,24 @@ class CustomerReceiptService
                 'notes' => $data['notes'] ?? null,
             ]);
 
+            $methods = PaymentMethod::query()->whereIn('id', array_column($data['payments'], 'payment_method_id'))->get()->keyBy('id');
             foreach (array_values($data['payments']) as $index => $payment) {
+                $chequeId = $payment['cheque_id'] ?? null;
+                if ($chequeId === null && $methods->get($payment['payment_method_id'])?->method_type === 'cheque') {
+                    $chequeId = $this->cheques->received(
+                        (int) $data['customer_id'],
+                        (string) ($payment['reference'] ?? ''),
+                        (string) Decimal::money($payment['amount']),
+                        $data['receipt_date'],
+                        CashBankAccount::query()->findOrFail($payment['cash_bank_account_id']),
+                        ['cheque_date' => $payment['cheque_date'] ?? null, 'bank_id' => $payment['bank_id'] ?? null, 'drawer_name' => $payment['drawer_name'] ?? null],
+                    )->id;
+                }
                 $receipt->payments()->create([
                     'line_number' => $index + 1,
                     'payment_method_id' => $payment['payment_method_id'],
                     'cash_bank_account_id' => $payment['cash_bank_account_id'],
-                    'cheque_id' => $payment['cheque_id'] ?? null,
+                    'cheque_id' => $chequeId,
                     'amount' => (string) Decimal::money($payment['amount']),
                     'reference' => $payment['reference'] ?? null,
                 ]);
@@ -259,6 +275,11 @@ class CustomerReceiptService
                 throw new BusinessRuleException('DOCUMENT_NOT_POSTED', 'Only posted receipts can be reversed.', status: 409);
             }
 
+            $moved = Cheque::query()->whereIn('id', $locked->payments()->whereNotNull('cheque_id')->pluck('cheque_id'))->where('status', '<>', Cheque::IN_HAND)->first();
+            if ($moved !== null) {
+                throw new BusinessRuleException('RECEIPT_CHEQUE_PROCESSED', "Cheque {$moved->cheque_number} of this receipt is already {$moved->status}, so the receipt cannot be reversed. Return the cheque from the cheque register instead.", status: 409);
+            }
+
             $original = $this->journals->findBySource(CustomerReceipt::SOURCE_TYPE, (int) $locked->id, 'posting')
                 ?? throw new BusinessRuleException('JOURNAL_NOT_FOUND', 'The posting journal of this receipt was not found.');
             $reversal = $this->journals->reverse($original, "Receipt {$locked->receipt_number} reversed: {$reason}");
@@ -294,6 +315,46 @@ class CustomerReceiptService
 
             return $locked;
         });
+    }
+
+    /**
+     * A tender of this receipt did not clear (a returned cheque). The money it brought in is
+     * taken back from the unallocated part first, then from the newest invoice allocations,
+     * so the invoices it paid become payable again. The journal and customer ledger entries
+     * are written by the caller.
+     */
+    public function absorbReturnedTender(CustomerReceipt $receipt, BigDecimal $amount): void
+    {
+        /** @var CustomerReceipt $locked */
+        $locked = CustomerReceipt::query()->lockForUpdate()->findOrFail($receipt->id);
+        $remaining = $amount;
+
+        $fromUnallocated = $remaining->isLessThan($locked->unallocated_amount) ? $remaining : Decimal::of($locked->unallocated_amount);
+        $remaining = $remaining->minus($fromUnallocated);
+
+        $active = CustomerReceiptAllocation::query()->where('customer_receipt_id', $locked->id)->where('status', 'active')->orderByDesc('id')->get();
+        $invoices = SalesInvoice::query()->whereIn('id', $active->pluck('sales_invoice_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $fromAllocations = BigDecimal::zero();
+
+        foreach ($active as $allocation) {
+            if (! $remaining->isPositive()) {
+                break;
+            }
+            $take = $remaining->isLessThan($allocation->amount) ? $remaining : Decimal::of($allocation->amount);
+            $this->applyToInvoice($invoices->get($allocation->sales_invoice_id), $take->negated());
+            if ($take->isEqualTo($allocation->amount)) {
+                $allocation->forceFill(['status' => 'reversed', 'reversed_at' => now()])->save();
+            } else {
+                $allocation->forceFill(['amount' => (string) Decimal::money(Decimal::of($allocation->amount)->minus($take))])->save();
+            }
+            $remaining = $remaining->minus($take);
+            $fromAllocations = $fromAllocations->plus($take);
+        }
+
+        $locked->forceFill([
+            'unallocated_amount' => (string) Decimal::money(Decimal::of($locked->unallocated_amount)->minus($fromUnallocated)),
+            'allocated_amount' => (string) Decimal::money(Decimal::of($locked->allocated_amount)->minus($fromAllocations)),
+        ])->save();
     }
 
     private function applyToInvoice(SalesInvoice $invoice, BigDecimal $amount): void

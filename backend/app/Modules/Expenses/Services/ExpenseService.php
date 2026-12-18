@@ -92,6 +92,11 @@ class ExpenseService
 
     public function approve(Expense $expense): Expense
     {
+        // Maker-checker (BD-26): whoever recorded an expense cannot approve it.
+        if ($expense->created_by !== null && (int) $expense->created_by === (int) Auth::id()) {
+            throw new BusinessRuleException('EXPENSE_SELF_APPROVAL', 'An expense must be approved by someone other than the person who recorded it.', status: 403);
+        }
+
         return $this->transition($expense, DocumentStatus::Submitted, DocumentStatus::Approved, 'expense_approved', [
             'approved_at' => now(), 'approved_by' => Auth::id(),
         ]);
@@ -146,6 +151,25 @@ class ExpenseService
 
             $locked->forceFill(['status' => DocumentStatus::Posted, 'posted_at' => now(), 'posted_by' => Auth::id()])->save();
             $this->auditLogger->record('expense_posted', 'expenses', $locked, newValues: ['journal_entry' => $journal->entry_number]);
+
+            return $locked;
+        });
+    }
+
+    /** Reverses a posted expense: the ledger gets the mirror entry and the expense becomes reversed. */
+    public function reverse(Expense $expense, string $reason): Expense
+    {
+        return DB::transaction(function () use ($expense, $reason): Expense {
+            /** @var Expense $locked */
+            $locked = Expense::query()->lockForUpdate()->findOrFail($expense->id);
+            if ($locked->status !== DocumentStatus::Posted) {
+                throw new BusinessRuleException('INVALID_EXPENSE_STATUS', "Expense {$locked->expense_number} is {$locked->status->value}; only a posted expense can be reversed.", status: 409);
+            }
+            $original = $this->journals->findBySource(Expense::SOURCE_TYPE, (int) $locked->id, 'posting')
+                ?? throw new BusinessRuleException('JOURNAL_NOT_FOUND', 'The posting journal of this expense was not found.');
+            $this->journals->reverse($original, "Expense {$locked->expense_number} reversed: {$reason}");
+            $locked->forceFill(['status' => DocumentStatus::Reversed, 'reversed_at' => now(), 'reversed_by' => Auth::id(), 'reversal_reason' => mb_substr($reason, 0, 500)])->save();
+            $this->auditLogger->record('expense_reversed', 'expenses', $locked, newValues: ['reason' => $reason]);
 
             return $locked;
         });

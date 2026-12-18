@@ -20,7 +20,7 @@ class ProfitAndLossReport
      */
     public function generate(string $dateFrom, string $dateTo, ?int $branchId = null): array
     {
-        $rows = LedgerQuery::lines($branchId)
+        $rows = LedgerQuery::excludingClosing(LedgerQuery::lines($branchId))
             ->whereBetween('l.entry_date', [$dateFrom, $dateTo])
             ->whereIn('c.account_type', [AccountType::Income->value, AccountType::CostOfSales->value, AccountType::Expense->value])
             ->join('account_groups as g', 'g.id', '=', 'a.account_group_id')

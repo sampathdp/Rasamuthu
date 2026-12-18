@@ -2,10 +2,13 @@
 
 namespace App\Modules\Expenses\Models;
 
+use App\Modules\Core\Models\Branch;
 use App\Modules\Core\Models\Concerns\BelongsToBranch;
 use App\Modules\Core\Models\Concerns\HasPublicUlid;
 use App\Modules\Core\Models\Concerns\HasUserStamps;
+use App\Modules\MasterData\Models\CashBankAccount;
 use App\Modules\Sales\Enums\DocumentStatus;
+use App\Modules\Suppliers\Models\Supplier;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Carbon;
@@ -46,6 +49,24 @@ class Expense extends Model
             'posted_at' => 'datetime',
             'reversed_at' => 'datetime',
         ];
+    }
+
+    /** @return BelongsTo<Branch, $this> */
+    public function branch(): BelongsTo
+    {
+        return $this->belongsTo(Branch::class);
+    }
+
+    /** @return BelongsTo<CashBankAccount, $this> */
+    public function paidFrom(): BelongsTo
+    {
+        return $this->belongsTo(CashBankAccount::class, 'paid_from_account_id');
+    }
+
+    /** @return BelongsTo<Supplier, $this> */
+    public function supplier(): BelongsTo
+    {
+        return $this->belongsTo(Supplier::class);
     }
 
     /** @return BelongsTo<ExpenseCategory, $this> */

@@ -3,7 +3,7 @@
 import { Activity, Clock, Crosshair, History, MapPinned, Pause, Play, RefreshCw, Route as RouteIcon, SignalZero, TriangleAlert, Users } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { GpsMap, type MapMarker } from "@/components/erp/gps-map";
+import { GpsMap, type MapMarker, type MapPath } from "@/components/erp/gps-map";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
@@ -280,6 +280,15 @@ export function GpsHistoryView() {
   const shown = cursor === null ? points : points.slice(0, cursor + 1);
   const current: GpsPoint | undefined = cursor === null ? undefined : points[cursor];
   const coords = shown.map((p) => [Number(p.latitude), Number(p.longitude)] as [number, number]);
+  const matched = h?.matched_route?.segments ?? [];
+  const shownUntil = current ? new Date(current.recorded_at).getTime() : Infinity;
+  // Raw recorded points are always drawn (dashed grey); road-matched geometry is drawn on top where confident.
+  const paths: MapPath[] = [
+    { points: coords, color: "#6b7280", dashed: true, width: 2.5, opacity: 0.7 },
+    ...matched
+      .filter((m) => m.status === "matched" && new Date(m.ended_at).getTime() <= shownUntil)
+      .flatMap((m) => m.parts.map((part) => ({ points: part, color: "#2563eb", width: 4 }))),
+  ];
   const markers: MapMarker[] = [];
   if (points.length > 0) {
     markers.push({ lat: Number(points[0].latitude), lng: Number(points[0].longitude), label: "Start", color: "#16a34a", title: dateTime(points[0].recorded_at) });
@@ -408,7 +417,14 @@ export function GpsHistoryView() {
                     }
                   />
                   <CardBody>
-                    <GpsMap paths={[{ points: coords, color: "#2563eb" }]} markers={markers} height={480} emptyLabel="No GPS data was uploaded for this representative on this date." />
+                    <GpsMap paths={paths} markers={markers} height={480} emptyLabel="No GPS data was uploaded for this representative on this date." />
+                    {points.length > 0 && (
+                      <p className="mt-2 text-[12px] text-fg-muted">
+                        <span className="font-medium text-[#2563eb]">Blue</span>: road-matched ({h?.matched_route?.matched_segments ?? 0} segments).{" "}
+                        <span className="font-medium">Grey dashed</span>: raw GPS points, shown wherever the road could not be matched confidently
+                        {h?.matched_route && h.matched_route.points_not_yet_processed > 0 ? ` (${h.matched_route.points_not_yet_processed} points not processed yet)` : ""}.
+                      </p>
+                    )}
                     {points.length > 1 && (
                       <div className="mt-3 flex items-center gap-3">
                         <input

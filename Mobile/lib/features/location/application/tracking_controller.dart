@@ -10,6 +10,8 @@ import '../../authentication/application/session_controller.dart';
 import '../../authentication/data/auth_models.dart';
 import '../data/gps_store.dart';
 import '../data/location_platform.dart';
+import '../domain/gps_filter.dart';
+import '../domain/heading_estimator.dart';
 
 enum TrackingStatus { stopped, starting, tracking }
 
@@ -26,6 +28,10 @@ class TrackingState {
     this.message,
     this.intervalSeconds = AppConfig.defaultGpsIntervalSeconds,
     this.uploading = false,
+    this.headingDegrees,
+    this.stationary = false,
+    this.rejectedCount = 0,
+    this.uploadFailed = false,
   });
 
   final TrackingStatus status;
@@ -37,6 +43,16 @@ class TrackingState {
   final String? message;
   final int intervalSeconds;
   final bool uploading;
+
+  /// Smoothed travel direction; null when no trustworthy direction exists.
+  final double? headingDegrees;
+
+  /// True while within the stationary radius (fixes are not saved).
+  final bool stationary;
+
+  /// Points the server rejected, and whether the latest upload attempt failed.
+  final int rejectedCount;
+  final bool uploadFailed;
 
   bool get isTracking => status == TrackingStatus.tracking;
 
@@ -58,6 +74,10 @@ class TrackingState {
     bool clearMessage = false,
     int? intervalSeconds,
     bool? uploading,
+    double? headingDegrees,
+    bool? stationary,
+    int? rejectedCount,
+    bool? uploadFailed,
   }) =>
       TrackingState(
         status: status ?? this.status,
@@ -69,6 +89,10 @@ class TrackingState {
         message: clearMessage ? null : (message ?? this.message),
         intervalSeconds: intervalSeconds ?? this.intervalSeconds,
         uploading: uploading ?? this.uploading,
+        headingDegrees: headingDegrees ?? this.headingDegrees,
+        stationary: stationary ?? this.stationary,
+        rejectedCount: rejectedCount ?? this.rejectedCount,
+        uploadFailed: uploadFailed ?? this.uploadFailed,
       );
 }
 
@@ -88,6 +112,8 @@ class TrackingController extends Notifier<TrackingState> {
   Timer? _restartTimer;
   DateTime? _lastRecorded;
   bool _streamError = false;
+  final GpsFilter _filter = GpsFilter();
+  final HeadingEstimator _heading = HeadingEstimator();
 
   /// Wait before re-subscribing after the platform location stream failed or ended.
   static Duration streamRestartDelay = const Duration(seconds: 15);
@@ -225,7 +251,26 @@ class TrackingController extends Notifier<TrackingState> {
       state = state.copyWith(lastFix: fix);
       return;
     }
+    final decision = _filter.evaluate(FilterFix(
+      latitude: fix.latitude,
+      longitude: fix.longitude,
+      timestamp: fix.timestamp,
+      accuracy: fix.accuracy,
+      speed: fix.speed,
+    ));
+    if (decision != FixDecision.accept) {
+      // Not a route point: shown as the latest fix but never queued or uploaded.
+      state = state.copyWith(lastFix: fix, stationary: decision == FixDecision.stationary);
+      return;
+    }
     _lastRecorded = fix.timestamp;
+    final heading = _heading.update(
+      latitude: fix.latitude,
+      longitude: fix.longitude,
+      accuracy: fix.accuracy,
+      speed: fix.speed,
+      deviceHeading: fix.heading,
+    );
     await _store.insert(GpsPoint(
       clientPointId: Ulid().toString(),
       latitude: fix.latitude,
@@ -238,7 +283,7 @@ class TrackingController extends Notifier<TrackingState> {
     final pending = await _store.pendingCount();
     final recovered = _streamError;
     _streamError = false;
-    state = state.copyWith(lastFix: fix, pendingCount: pending, clearMessage: recovered);
+    state = state.copyWith(lastFix: fix, pendingCount: pending, clearMessage: recovered, headingDegrees: heading, stationary: false);
   }
 
   Future<void> uploadNow() async {
@@ -247,10 +292,14 @@ class TrackingController extends Notifier<TrackingState> {
     try {
       final result = await _store.upload();
       final err = result.error;
+      // Await before reading `state`, so a change made meanwhile (e.g. Stop) is not overwritten.
+      final rejected = await _store.rejectedCount();
       state = state.copyWith(
         uploading: false,
         pendingCount: result.remaining,
         lastUploadAt: result.uploaded > 0 ? DateTime.now() : null,
+        rejectedCount: rejected,
+        uploadFailed: err != null,
         connection: err == null
             ? NetState.online
             : (err.kind == ApiFailureKind.network ? NetState.offline : NetState.online),
@@ -259,7 +308,7 @@ class TrackingController extends Notifier<TrackingState> {
       );
       await _store.purgeUploaded();
     } catch (e) {
-      state = state.copyWith(uploading: false, message: 'Upload failed: $e');
+      state = state.copyWith(uploading: false, uploadFailed: true, message: 'Upload failed: $e');
     }
   }
 
@@ -268,7 +317,9 @@ class TrackingController extends Notifier<TrackingState> {
     _uploadTimer?.cancel();
     _uploadTimer = null;
     _lastRecorded = null;
-    state = state.copyWith(status: TrackingStatus.stopped);
+    _filter.reset();
+    _heading.reset();
+    state = state.copyWith(status: TrackingStatus.stopped, stationary: false);
     // Points already recorded are sent once more; nothing new is collected.
     if (ref.read(sessionProvider).status == SessionStatus.authenticated) {
       await uploadNow();
