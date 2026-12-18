@@ -173,7 +173,7 @@ class GpsRouteMatchingService
 
         GpsRouteMatch::query()->create($base + [
             'status' => 'matched', 'confidence' => $path->confidence, 'matched_point_count' => $path->matchedPoints,
-            'geometry' => json_encode($path->parts, JSON_THROW_ON_ERROR),
+            'geometry' => $path->parts,
         ]);
 
         return 'matched';
