@@ -49,7 +49,7 @@ class GpsRouteMatchingTest extends TestCase
         }
     }
 
-    private function run(?CarbonImmutable $from = null): array
+    private function matchRoutes(?CarbonImmutable $from = null): array
     {
         return app(GpsRouteMatchingService::class)->run($from ?? CarbonImmutable::parse('2026-12-01', 'UTC'));
     }
@@ -77,7 +77,7 @@ class GpsRouteMatchingTest extends TestCase
         $rep = $this->representative();
         $this->points($rep, $this->trace());
 
-        $result = $this->run();
+        $result = $this->matchRoutes();
 
         $this->assertSame(1, $result['matched']);
         $row = DB::table('gps_route_matches')->first();
@@ -94,7 +94,7 @@ class GpsRouteMatchingTest extends TestCase
         $this->points($rep, $this->trace());
         $this->points($rep, $this->trace('2026-12-07 06:00:00'));
 
-        $result = $this->run();
+        $result = $this->matchRoutes();
 
         $this->assertSame(0, $result['matched']);
         $this->assertSame(2, $result['unmatched']);
@@ -107,7 +107,7 @@ class GpsRouteMatchingTest extends TestCase
         Http::fake(['osrm.test/*' => Http::response(['code' => 'NoMatch'], 400)]);
         $this->points($this->representative(), $this->trace());
 
-        $this->assertSame(1, $this->run()['unmatched']);
+        $this->assertSame(1, $this->matchRoutes()['unmatched']);
         $this->assertSame('no_match', DB::table('gps_route_matches')->value('reason'));
     }
 
@@ -116,12 +116,12 @@ class GpsRouteMatchingTest extends TestCase
         Http::fakeSequence('osrm.test/*')->push('boom', 500)->push($this->osrmOk());
         $this->points($this->representative(), $this->trace());
 
-        $first = $this->run();
+        $first = $this->matchRoutes();
         $this->assertTrue($first['provider_unavailable']);
         $this->assertSame(0, DB::table('gps_route_matches')->count());
         $this->assertSame(5, DB::table('gps_locations')->count());
 
-        $this->assertSame(1, $this->run()['matched']);
+        $this->assertSame(1, $this->matchRoutes()['matched']);
     }
 
     public function test_connection_failure_is_reported_as_unavailable(): void
@@ -139,7 +139,7 @@ class GpsRouteMatchingTest extends TestCase
         $this->points($rep, $this->trace('2026-12-07 03:00:00', 5)); // 3 + 2
         $this->points($rep, $this->trace('2026-12-07 05:00:00', 3)); // after a 2 h gap
 
-        $this->run();
+        $this->matchRoutes();
 
         $this->assertSame(3, DB::table('gps_route_matches')->count());
         $this->assertSame([3, 2, 3], DB::table('gps_route_matches')->orderBy('started_at')->pluck('point_count')->map(fn ($c) => (int) $c)->all());
@@ -151,7 +151,7 @@ class GpsRouteMatchingTest extends TestCase
         $now = CarbonImmutable::now('UTC');
         $this->points($this->representative(), array_map(fn (int $i): array => [$now->subMinutes(5 - $i)->toDateTimeString(), 6.71 + $i * 0.0005, 79.907], range(0, 4)));
 
-        $this->assertSame(0, $this->run($now->subDay())['matched']);
+        $this->assertSame(0, $this->matchRoutes($now->subDay())['matched']);
         Http::assertNothingSent();
     }
 
@@ -160,12 +160,12 @@ class GpsRouteMatchingTest extends TestCase
         Http::fake(['osrm.test/*' => Http::response($this->osrmOk())]);
         $rep = $this->representative();
         $this->points($rep, $this->trace());
-        $this->run();
-        $this->run();
+        $this->matchRoutes();
+        $this->matchRoutes();
         Http::assertSentCount(1); // second run reuses the cache
 
         $this->points($rep, [['2026-12-07 03:02:30', 6.7111, 79.9070]]); // uploaded late, inside the stretch
-        $result = $this->run();
+        $result = $this->matchRoutes();
 
         $this->assertSame(1, $result['stale_removed']);
         $this->assertSame(1, $result['matched']);
@@ -178,7 +178,7 @@ class GpsRouteMatchingTest extends TestCase
         $viewer = $this->actingWithPermissions(['gps.view']);
         $rep = $this->representative();
         $this->points($rep, $this->trace());
-        $this->run();
+        $this->matchRoutes();
 
         $res = $this->getJson("/api/v1/gps/history?sales_representative_id={$rep->ulid}&date=2026-12-07")->assertOk();
         $this->assertSame(1, $res->json('data.matched_route.matched_segments'));
