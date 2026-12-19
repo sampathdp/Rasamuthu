@@ -196,6 +196,7 @@ Map<String, dynamic> buildReceiptPayload({
   required CollectionAccount account,
   required Dec amount,
   String? reference,
+  String? chequeDate,
   String? notes,
   List<Allocation> allocations = const [],
 }) => {
@@ -208,6 +209,7 @@ Map<String, dynamic> buildReceiptPayload({
       'cash_bank_account_id': account.id,
       'amount': amount.toFixed(2),
       if (reference != null && reference.trim().isNotEmpty) 'reference': reference.trim(),
+      if (chequeDate != null) 'cheque_date': chequeDate,
     },
   ],
   'allocations': [

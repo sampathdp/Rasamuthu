@@ -110,3 +110,10 @@ Course over ground from the device when speed >= 1 m/s, otherwise bearing betwee
 
 ### Map tiles
 `--dart-define=MAP_TILE_URL=...` replaces the default public OpenStreetMap tile server, which is for light use only. Use a contracted tile provider in production and keep the attribution.
+
+### Additions
+- **Restart:** the last saved point (if under 6 h old) seeds the stationary filter, so restarting the app is not read as movement.
+- **Diagnostics:** daily counts of stationary and unreliable fixes are kept in shared preferences (counts only, no coordinates, written every 20 events and on Stop) and shown on the Location screen.
+- **Status card:** tracking active/inactive, GPS signal (good <= 25 m, fair <= 50 m, poor; no signal after 3 intervals or 3 min), moving/stationary, last update, last successful upload, pending count.
+- **Matched route offline:** the last matched route fetched for today is kept on the phone and shown when the server cannot be reached. If no direction is known, the arrow uses the direction of the nearest matched road (within 30 m); device or position-based heading always wins.
+- **Server:** points stamped more than 10 minutes in the future are ignored at ingestion (a phone clock running ahead cannot corrupt history). OSRM set-up: `docs/deployment/OSRM_SETUP.md` (in the repo root `docs/`).

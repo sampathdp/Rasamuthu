@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/api/api_client.dart';
 import '../../../core/api/paginated.dart';
 import '../../../core/providers.dart';
+import '../../../core/utils/decimal.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/utils/json.dart';
 import 'product_models.dart';
@@ -50,6 +51,9 @@ class ProductRepository {
     final page = await _api.getPage('inventory/balances', StockBalance.fromJson, query: {'product_id': productId, 'per_page': 200});
     return page.items;
   }
+
+  Future<Paginated<StockBalance>> stockPage({int page = 1, String? warehouseId}) =>
+      _api.getPage('inventory/balances', StockBalance.fromJson, query: {'page': page, 'per_page': 100, 'warehouse_id': warehouseId});
 
   Future<StockBalance?> stockAt(String productId, String warehouseId) async {
     final page = await _api.getPage('inventory/balances', StockBalance.fromJson,
@@ -110,6 +114,30 @@ final productPriceProvider = FutureProvider.autoDispose
 
 final productEligibilityProvider = FutureProvider.autoDispose
     .family<ProductEligibility, String>((ref, id) => ref.watch(productRepositoryProvider).eligibility(id));
+
+/// Quantity available per product id, in [warehouseId] or across all stock the user may see.
+/// A product with no balance row is not in the map: nothing is available.
+final productAvailabilityProvider = FutureProvider.autoDispose.family<Map<String, StockBalance>, String?>((ref, warehouseId) async {
+  final repo = ref.watch(productRepositoryProvider);
+  final totals = <String, StockBalance>{};
+  var page = 1;
+  while (true) {
+    final result = await repo.stockPage(page: page, warehouseId: warehouseId);
+    for (final row in result.items) {
+      final known = totals[row.productId];
+      totals[row.productId] = known == null
+          ? row
+          : StockBalance(
+              productId: row.productId,
+              warehouseId: row.warehouseId,
+              unit: row.unit,
+              quantity: ((Dec.tryParse(known.quantity) ?? Dec.zero) + (Dec.tryParse(row.quantity) ?? Dec.zero)).toFixed(4),
+            );
+    }
+    if (!result.hasMore) return totals;
+    page++;
+  }
+});
 
 final productCategoriesProvider =
     FutureProvider.autoDispose<List<ProductCategory>>((ref) => ref.watch(productRepositoryProvider).categories());

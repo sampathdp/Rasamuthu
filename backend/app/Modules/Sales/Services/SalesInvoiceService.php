@@ -246,9 +246,13 @@ class SalesInvoiceService
         });
     }
 
-    public function post(SalesInvoice $invoice): SalesInvoice
+    /**
+     * @param  (\Closure(SalesInvoice): void)|null  $beforeSettlement  runs on the posted invoice before a cash
+     *                                                               sale is collected, so returned goods are deducted first
+     */
+    public function post(SalesInvoice $invoice, ?\Closure $beforeSettlement = null): SalesInvoice
     {
-        return DB::transaction(function () use ($invoice): SalesInvoice {
+        return DB::transaction(function () use ($invoice, $beforeSettlement): SalesInvoice {
             /** @var SalesInvoice $locked */
             $locked = SalesInvoice::query()->with(['items.product', 'items.taxes', 'warehouse'])->lockForUpdate()->findOrFail($invoice->id);
             if ($locked->status !== DocumentStatus::Draft) {
@@ -322,6 +326,10 @@ class SalesInvoiceService
                 'journal_entry' => $journal->entry_number,
                 'grand_total' => (string) $locked->grand_total,
             ]);
+
+            if ($beforeSettlement !== null) {
+                $beforeSettlement($locked);
+            }
 
             // BD-09: a cash sale is paid at the point of sale.
             if ($this->cashSales->settle($locked) !== null) {

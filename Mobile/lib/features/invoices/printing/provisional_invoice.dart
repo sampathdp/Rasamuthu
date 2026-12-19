@@ -1,3 +1,4 @@
+import '../../../core/utils/decimal.dart';
 import '../../../core/utils/json.dart';
 import '../data/invoice_models.dart';
 import '../data/invoice_outbox.dart';
@@ -16,6 +17,9 @@ SalesInvoice? provisionalInvoice(OutboxEntry entry) {
 
   final credit = r['sale_type'] == 'credit';
   final lines = asMapList(r['lines']);
+  final returned = Dec.tryParse(asString(r['return_total'])) ?? Dec.zero;
+  final grand = Dec.tryParse(asString(r['grand_total'])) ?? Dec.zero;
+  final due = (grand > returned ? grand - returned : Dec.zero).toFixed(2);
   return SalesInvoice(
     id: entry.clientTransactionId,
     invoiceNumber: number,
@@ -32,8 +36,9 @@ SalesInvoice? provisionalInvoice(OutboxEntry entry) {
     discountTotal: asString(r['discount_total']),
     taxTotal: asString(r['tax_total']),
     grandTotal: asString(r['grand_total']),
-    amountPaid: credit ? '0.00' : asString(r['grand_total']),
-    balanceDue: credit ? asString(r['grand_total']) : '0.00',
+    amountCredited: returned.toFixed(2),
+    amountPaid: credit ? '0.00' : due,
+    balanceDue: credit ? due : '0.00',
     items: [
       for (var i = 0; i < lines.length; i++)
         InvoiceLine(

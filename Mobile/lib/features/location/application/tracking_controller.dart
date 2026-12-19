@@ -32,6 +32,8 @@ class TrackingState {
     this.stationary = false,
     this.rejectedCount = 0,
     this.uploadFailed = false,
+    this.rejectedFixes = 0,
+    this.stationaryFixes = 0,
   });
 
   final TrackingStatus status;
@@ -53,6 +55,10 @@ class TrackingState {
   /// Points the server rejected, and whether the latest upload attempt failed.
   final int rejectedCount;
   final bool uploadFailed;
+
+  /// Today's counts of fixes that were not route points (counts only, no coordinates).
+  final int rejectedFixes;
+  final int stationaryFixes;
 
   bool get isTracking => status == TrackingStatus.tracking;
 
@@ -78,6 +84,8 @@ class TrackingState {
     bool? stationary,
     int? rejectedCount,
     bool? uploadFailed,
+    int? rejectedFixes,
+    int? stationaryFixes,
   }) =>
       TrackingState(
         status: status ?? this.status,
@@ -93,6 +101,8 @@ class TrackingState {
         stationary: stationary ?? this.stationary,
         rejectedCount: rejectedCount ?? this.rejectedCount,
         uploadFailed: uploadFailed ?? this.uploadFailed,
+        rejectedFixes: rejectedFixes ?? this.rejectedFixes,
+        stationaryFixes: stationaryFixes ?? this.stationaryFixes,
       );
 }
 
@@ -113,12 +123,17 @@ class TrackingController extends Notifier<TrackingState> {
   DateTime? _lastRecorded;
   bool _streamError = false;
   final GpsFilter _filter = GpsFilter();
+  int _diagRejected = 0;
+  int _diagStationary = 0;
+  int _diagSinceSave = 0;
+  String _diagDay = '';
   final HeadingEstimator _heading = HeadingEstimator();
 
   /// Wait before re-subscribing after the platform location stream failed or ended.
   static Duration streamRestartDelay = const Duration(seconds: 15);
 
   static const _intervalKey = 'gps.interval_seconds';
+  static const _diagKey = 'gps.fix_counts';
 
   LocationPlatform get _platform => ref.read(locationPlatformProvider);
   GpsStore get _store => ref.read(gpsStoreProvider);
@@ -141,7 +156,15 @@ class TrackingController extends Notifier<TrackingState> {
       final access = await _platform.check();
       final pending = await _store.pendingCount();
       // Read `state` only after every await, so a change made meanwhile (e.g. Start) is kept.
-      state = state.copyWith(access: access, intervalSeconds: saved ?? state.intervalSeconds, pendingCount: pending);
+      await _loadDiagnostics(prefs);
+      final rejectedPoints = await _store.rejectedCount();
+      state = state.copyWith(
+          access: access,
+          intervalSeconds: saved ?? state.intervalSeconds,
+          pendingCount: pending,
+          rejectedCount: rejectedPoints,
+          rejectedFixes: _diagRejected,
+          stationaryFixes: _diagStationary);
     } catch (_) {
       // Platform channels are unavailable in some test environments.
     }
@@ -200,6 +223,7 @@ class TrackingController extends Notifier<TrackingState> {
     // Android 13+: the tracking notification needs notification permission to be visible.
     await _platform.requestNotifications();
     state = state.copyWith(access: access);
+    await _seedFilter();
     _startStream();
     _uploadTimer?.cancel();
     _uploadTimer = Timer.periodic(Duration(seconds: (state.intervalSeconds * 2).clamp(60, 600)), (_) => uploadNow());
@@ -260,7 +284,14 @@ class TrackingController extends Notifier<TrackingState> {
     ));
     if (decision != FixDecision.accept) {
       // Not a route point: shown as the latest fix but never queued or uploaded.
-      state = state.copyWith(lastFix: fix, stationary: decision == FixDecision.stationary);
+      if (decision == FixDecision.stationary) {
+        _diagStationary++;
+      } else if (decision != FixDecision.awaitingConfirmation) {
+        _diagRejected++;
+      }
+      unawaited(_saveDiagnostics());
+      state = state.copyWith(
+          lastFix: fix, stationary: decision == FixDecision.stationary, rejectedFixes: _diagRejected, stationaryFixes: _diagStationary);
       return;
     }
     _lastRecorded = fix.timestamp;
@@ -284,6 +315,49 @@ class TrackingController extends Notifier<TrackingState> {
     final recovered = _streamError;
     _streamError = false;
     state = state.copyWith(lastFix: fix, pendingCount: pending, clearMessage: recovered, headingDegrees: heading, stationary: false);
+  }
+
+  /// The filter's reference point survives an app restart, so a restart is not read as movement.
+  Future<void> _seedFilter() async {
+    try {
+      final last = await _store.lastPoint();
+      if (last == null || DateTime.now().toUtc().difference(last.recordedAt) > const Duration(hours: 6)) return;
+      _filter.seed(FilterFix(
+        latitude: last.latitude,
+        longitude: last.longitude,
+        timestamp: last.recordedAt,
+        accuracy: last.accuracyMeters,
+        speed: last.speedMps,
+      ));
+    } catch (_) {}
+  }
+
+  static String _today() => DateTime.now().toUtc().add(const Duration(hours: 5, minutes: 30)).toIso8601String().substring(0, 10);
+
+  Future<void> _loadDiagnostics(SharedPreferences prefs) async {
+    final raw = prefs.getString(_diagKey);
+    _diagDay = _today();
+    if (raw == null) return;
+    final parts = raw.split('|'); // day|rejected|stationary
+    if (parts.length == 3 && parts[0] == _diagDay) {
+      _diagRejected = int.tryParse(parts[1]) ?? 0;
+      _diagStationary = int.tryParse(parts[2]) ?? 0;
+    }
+  }
+
+  /// Counts only, never coordinates. Written every 20 events so stationary tracking causes almost no writes.
+  Future<void> _saveDiagnostics({bool force = false}) async {
+    final day = _today();
+    if (day != _diagDay) {
+      _diagDay = day;
+      _diagRejected = 0;
+      _diagStationary = 0;
+    }
+    if (!force && ++_diagSinceSave < 20) return;
+    _diagSinceSave = 0;
+    try {
+      (await SharedPreferences.getInstance()).setString(_diagKey, '$_diagDay|$_diagRejected|$_diagStationary');
+    } catch (_) {}
   }
 
   Future<void> uploadNow() async {
@@ -319,6 +393,7 @@ class TrackingController extends Notifier<TrackingState> {
     _lastRecorded = null;
     _filter.reset();
     _heading.reset();
+    await _saveDiagnostics(force: true);
     state = state.copyWith(status: TrackingStatus.stopped, stationary: false);
     // Points already recorded are sent once more; nothing new is collected.
     if (ref.read(sessionProvider).status == SessionStatus.authenticated) {

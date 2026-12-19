@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'geo.dart';
 
 /// Minimal point used for route drawing and statistics.
@@ -39,4 +41,35 @@ double? travelledMeters(List<RoutePoint> points, {Duration maxGap = const Durati
     }
   }
   return total;
+}
+
+/// Direction of the road-matched line nearest to a position, in degrees (0 = north), or null if
+/// no matched segment lies within [maxDistanceMeters]. Matched polylines are stored in travel
+/// order. This is a visualisation aid used only when no device or position-based heading exists.
+double? matchedLineBearing(List<List<(double, double)>> parts, double latitude, double longitude, {double maxDistanceMeters = 30}) {
+  double best = maxDistanceMeters;
+  double? bearing;
+  for (final part in parts) {
+    for (var i = 0; i < part.length - 1; i++) {
+      final d = _distanceToSegmentMeters(latitude, longitude, part[i], part[i + 1]);
+      if (d == null || d > best) continue;
+      best = d;
+      bearing = bearingDegrees(part[i].$1, part[i].$2, part[i + 1].$1, part[i + 1].$2);
+    }
+  }
+  return bearing;
+}
+
+/// Distance from a point to a short segment, using a local flat projection (fine for road segments).
+double? _distanceToSegmentMeters(double lat, double lng, (double, double) a, (double, double) b) {
+  const mPerDegLat = 111195.0;
+  final mPerDegLng = mPerDegLat * math.cos(lat * math.pi / 180);
+  final ax = (a.$2 - lng) * mPerDegLng, ay = (a.$1 - lat) * mPerDegLat;
+  final bx = (b.$2 - lng) * mPerDegLng, by = (b.$1 - lat) * mPerDegLat;
+  final dx = bx - ax, dy = by - ay;
+  final len2 = dx * dx + dy * dy;
+  if (len2 < 1) return null; // zero-length segment has no direction
+  final t = (-(ax * dx + ay * dy) / len2).clamp(0.0, 1.0);
+  final px = ax + t * dx, py = ay + t * dy;
+  return math.sqrt(px * px + py * py);
 }

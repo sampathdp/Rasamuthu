@@ -99,6 +99,13 @@ class GpsStore {
     return Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM gps_points WHERE uploaded = 0')) ?? 0;
   }
 
+  /// Most recently recorded point (any upload state), or null.
+  Future<GpsPoint?> lastPoint() async {
+    final db = await _db.db;
+    final rows = await db.query('gps_points', orderBy: 'recorded_at DESC', limit: 1);
+    return rows.isEmpty ? null : GpsPoint.fromRow(rows.first);
+  }
+
   /// Points the server refused (they cannot succeed unchanged).
   Future<int> rejectedCount() async {
     final db = await _db.db;

@@ -32,10 +32,10 @@ class ReceiptLine {
 
 /// Lays out an 80mm sales invoice receipt as fixed-width text lines.
 ///
-/// 80mm printers print 48 characters a line in font A; double-width styles
-/// ([ReceiptStyle.title], [ReceiptStyle.big]) print half as many. Every figure is the server's.
+/// 80mm printers print 48 characters a line in font A. Two are kept as a left margin (added by
+/// the printer), leaving 46; double-width styles ([ReceiptStyle.title], [ReceiptStyle.big]) hold half. Every figure is the server's.
 class ReceiptLayout {
-  ReceiptLayout({this.width = 48});
+  ReceiptLayout({this.width = 46});
 
   final int width;
 
@@ -95,6 +95,11 @@ class ReceiptLayout {
     out.add(ReceiptLine('=' * width));
     out.add(ReceiptLine(pair('TOTAL', _amt(inv.grandTotal), wideWidth), ReceiptStyle.big));
     out.add(ReceiptLine('=' * width));
+    if (_nonZero(inv.amountCredited)) {
+      final net = (Dec.tryParse(inv.grandTotal) ?? Dec.zero) - (Dec.tryParse(inv.amountCredited) ?? Dec.zero);
+      out.add(ReceiptLine(pair('Returns', '-${_amt(inv.amountCredited)}', width)));
+      out.add(ReceiptLine(pair('NET', _amt((net > Dec.zero ? net : Dec.zero).toFixed(2)), width), ReceiptStyle.bold));
+    }
     if (credit && _nonZero(inv.amountPaid)) out.add(ReceiptLine(pair('Paid', _amt(inv.amountPaid), width)));
     if (credit && inv.status == 'posted') {
       out.add(ReceiptLine(pair('Balance Due', _amt(inv.balanceDue), width), ReceiptStyle.bold));

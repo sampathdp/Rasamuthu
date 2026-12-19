@@ -177,12 +177,65 @@ class DraftLine {
 
 String quantity2(String? v) => quantity(v);
 
+/// Goods the customer hands back with this sale; their value is deducted from the invoice.
+class DraftReturn {
+  const DraftReturn({
+    required this.key,
+    required this.product,
+    this.quantityText = '1',
+    this.priceText = '',
+    this.condition = 'sellable',
+    this.price = const Remote.loading(),
+  });
+
+  final int key;
+  final Product product;
+  final String quantityText;
+
+  /// Credit price typed by the representative; empty means the configured price.
+  final String priceText;
+
+  /// `sellable`, `damaged` or `expired`.
+  final String condition;
+  final Remote<PriceLookup> price;
+
+  Dec? get quantity => _positive(quantityText);
+  Dec? get unitPrice => priceText.isEmpty ? Dec.tryParse(price.value?.price) : _positive(priceText);
+
+  Dec? get valuePreview {
+    final q = quantity;
+    final p = unitPrice;
+    return q == null || p == null ? null : (p * q).round(2);
+  }
+
+  String? get problem {
+    if (quantity == null) return 'Enter the returned quantity.';
+    if (priceText.isNotEmpty && unitPrice == null) return 'Enter a credit price greater than zero.';
+    return null;
+  }
+
+  static Dec? _positive(String text) {
+    final v = Dec.tryParse(text);
+    return v == null || v <= Dec.zero ? null : v;
+  }
+
+  DraftReturn copyWith({String? quantityText, String? priceText, String? condition, Remote<PriceLookup>? price}) => DraftReturn(
+    key: key,
+    product: product,
+    quantityText: quantityText ?? this.quantityText,
+    priceText: priceText ?? this.priceText,
+    condition: condition ?? this.condition,
+    price: price ?? this.price,
+  );
+}
+
 class InvoiceDraft {
   const InvoiceDraft({
     this.customer,
     this.warehouse,
     this.saleType = SaleType.cash,
     this.lines = const [],
+    this.returns = const [],
     this.notes = '',
     this.credit = const Remote.none(),
     this.submitting = false,
@@ -193,6 +246,7 @@ class InvoiceDraft {
   final Warehouse? warehouse;
   final SaleType saleType;
   final List<DraftLine> lines;
+  final List<DraftReturn> returns;
   final String notes;
   final Remote<CreditCheck> credit;
   final bool submitting;
@@ -215,6 +269,12 @@ class InvoiceDraft {
     }
     return total;
   }
+
+  /// Preview of the value deducted for returned goods; unpriced lines count as zero.
+  Dec get returnPreview => returns.fold(Dec.zero, (sum, r) => sum + (r.valuePreview ?? Dec.zero));
+
+  /// [total] less the returned goods, never below zero.
+  Dec lessReturns(Dec total) => total > returnPreview ? total - returnPreview : Dec.zero;
 
   bool get pricesIncludeTax => lines.any((l) => l.price.value?.pricesIncludeTax == true);
 
@@ -241,6 +301,9 @@ class InvoiceDraft {
         out.add('${l.product.code}: $p');
       }
     }
+    for (final r in returns) {
+      if (r.problem != null) out.add('Return ${r.product.code}: ${r.problem}');
+    }
     return out;
   }
 
@@ -251,6 +314,7 @@ class InvoiceDraft {
     Warehouse? warehouse,
     SaleType? saleType,
     List<DraftLine>? lines,
+    List<DraftReturn>? returns,
     String? notes,
     Remote<CreditCheck>? credit,
     bool? submitting,
@@ -261,6 +325,7 @@ class InvoiceDraft {
     warehouse: warehouse ?? this.warehouse,
     saleType: saleType ?? this.saleType,
     lines: lines ?? this.lines,
+    returns: returns ?? this.returns,
     notes: notes ?? this.notes,
     credit: credit ?? this.credit,
     submitting: submitting ?? this.submitting,
@@ -296,6 +361,9 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
     // Prices can be customer-specific: refresh every line.
     for (final l in state.lines) {
       _loadPrice(l.key);
+    }
+    for (final r in state.returns) {
+      _loadReturnPrice(r.key);
     }
     _refreshCredit();
   }
@@ -353,6 +421,34 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
     _refreshDiscount(key);
     _refreshTax(key);
     _refreshCredit();
+  }
+
+  void addReturn(Product product) {
+    if (state.returns.any((r) => r.product.id == product.id)) return;
+    final r = DraftReturn(key: _nextKey++, product: product);
+    state = state.copyWith(returns: [...state.returns, r]);
+    _loadReturnPrice(r.key);
+  }
+
+  void removeReturn(int key) => state = state.copyWith(returns: state.returns.where((r) => r.key != key).toList());
+
+  void updateReturn(int key, {String? quantityText, String? priceText, String? condition}) =>
+      _patchReturn(key, (r) => r.copyWith(quantityText: quantityText?.trim(), priceText: priceText?.trim(), condition: condition));
+
+  void _patchReturn(int key, DraftReturn Function(DraftReturn) f) {
+    state = state.copyWith(returns: [for (final r in state.returns) r.key == key ? f(r) : r]);
+  }
+
+  Future<void> _loadReturnPrice(int key) async {
+    final r = state.returns.where((r) => r.key == key).firstOrNull;
+    if (r == null) return;
+    try {
+      final p = await _products.priceLookup(r.product.id, unitId: r.product.invoiceUnit?.id, customerId: state.customer?.id, date: todayColombo());
+      _patchReturn(key, (x) => x.copyWith(price: Remote.data(p)));
+    } catch (e) {
+      // Only the preview is lost: the server prices the return when the invoice is posted.
+      _patchReturn(key, (x) => x.copyWith(price: Remote.error(e)));
+    }
   }
 
   DraftLine? _line(int key) => state.lines.where((l) => l.key == key).firstOrNull;
@@ -476,6 +572,17 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
             'is_free_issue': false,
           },
       ],
+      if (d.returns.isNotEmpty)
+        'returns': [
+          for (final r in d.returns)
+            {
+              'product_id': r.product.id,
+              'unit_code': r.product.invoiceUnit?.code,
+              'quantity': r.quantity!.toFixed(4),
+              if (r.priceText.isNotEmpty) 'unit_price': r.unitPrice!.toFixed(4),
+              'stock_condition': r.condition,
+            },
+        ],
     };
   }
 
@@ -513,6 +620,7 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
       'discount_total': d.discountPreview?.toFixed(2),
       'tax_total': tax?.toFixed(2),
       'grand_total': (includesTax || tax == null ? net : net + tax).toFixed(2),
+      if (d.returns.isNotEmpty) 'return_total': d.returnPreview.toFixed(2),
       'lines': [
         for (final l in d.lines)
           {
@@ -556,7 +664,7 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
           : await outbox.send(entry.clientTransactionId);
       if (outcome.unconfirmed) {
         // Keep the saved stock and credit balance in step with what was sold on this phone.
-        await ref.read(snapshotStoreProvider).applyOfflineInvoice(payload, netTotal: state.netPreview?.toFixed(2));
+        await ref.read(snapshotStoreProvider).applyOfflineInvoice(payload, netTotal: state.netPreview == null ? null : state.lessReturns(state.netPreview!).toFixed(2));
       }
       state = state.copyWith(submitting: false, lastOutcome: outcome);
       return outcome;

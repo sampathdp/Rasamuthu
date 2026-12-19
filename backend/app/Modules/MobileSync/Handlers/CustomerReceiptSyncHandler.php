@@ -48,6 +48,7 @@ class CustomerReceiptSyncHandler implements SyncHandler
             'payments.*.cash_bank_account_id' => ['required', 'string', 'exists:cash_bank_accounts,ulid'],
             'payments.*.amount' => ['required', 'decimal:0,2', 'gt:0'],
             'payments.*.reference' => ['nullable', 'string', 'max:100'],
+            'payments.*.cheque_date' => ['nullable', 'date_format:Y-m-d'],
             'allocations' => ['nullable', 'array', 'max:100'],
             'allocations.*.invoice' => ['required', 'string', 'size:26'],
             'allocations.*.amount' => ['required', 'decimal:0,2', 'gt:0'],
@@ -82,6 +83,7 @@ class CustomerReceiptSyncHandler implements SyncHandler
                 'cash_bank_account_id' => $accounts[$payment['cash_bank_account_id']],
                 'amount' => $payment['amount'],
                 'reference' => $payment['reference'] ?? null,
+                'cheque_date' => $payment['cheque_date'] ?? null,
             ], $payload['payments']),
         ]);
 

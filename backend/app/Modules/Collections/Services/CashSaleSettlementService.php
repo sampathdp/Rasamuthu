@@ -12,7 +12,7 @@ use App\Modules\Sales\Models\SalesInvoice;
 
 /**
  * Decision BD-09: a cash sale is paid when it is made. Posting a cash invoice records a cash
- * receipt for its total, into the representative's cash float (or the branch cash account),
+ * receipt for what it owes (its total less goods returned with it), into the representative's cash float (or the branch cash account),
  * and settles the invoice with it. Reversing the invoice reverses that receipt first.
  *
  * Call both methods inside the invoice's posting or reversal transaction.
@@ -32,7 +32,7 @@ class CashSaleSettlementService
      */
     public function settle(SalesInvoice $invoice): ?CustomerReceipt
     {
-        if ($invoice->sale_type !== SaleType::Cash || ! Decimal::of($invoice->grand_total)->isPositive()) {
+        if ($invoice->sale_type !== SaleType::Cash || ! Decimal::of($invoice->balance_due)->isPositive()) {
             return null;
         }
 
@@ -63,11 +63,11 @@ class CashSaleSettlementService
             'payments' => [[
                 'payment_method_id' => (int) $cash->id,
                 'cash_bank_account_id' => (int) $account->id,
-                'amount' => (string) $invoice->grand_total,
+                'amount' => (string) $invoice->balance_due,
             ]],
         ]));
 
-        return $this->receipts->allocate($receipt, [(int) $invoice->id => (string) $invoice->grand_total]);
+        return $this->receipts->allocate($receipt, [(int) $invoice->id => (string) $invoice->balance_due]);
     }
 
     /**

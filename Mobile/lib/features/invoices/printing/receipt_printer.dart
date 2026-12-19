@@ -32,6 +32,10 @@ class ReceiptPrinter {
   static const _addressKey = 'receipt_printer.address';
   static const _nameKey = 'receipt_printer.name';
 
+  /// Blank normal-width columns before every line: without them the first characters are lost
+  /// off the left edge of the paper.
+  static const leftMargin = 2;
+
   Future<PairedPrinter?> savedPrinter() async {
     final prefs = await SharedPreferences.getInstance();
     final address = prefs.getString(_addressKey);
@@ -107,7 +111,10 @@ class ReceiptPrinter {
         ReceiptStyle.title => const PosStyles(bold: true, height: PosTextSize.size2, width: PosTextSize.size2),
         ReceiptStyle.big => const PosStyles(bold: true, height: PosTextSize.size2, width: PosTextSize.size2),
       };
-      bytes.addAll(text.isEmpty ? g.feed(1) : g.text(text, styles: style));
+      // A double-width space is as wide as two normal ones.
+      final doubled = line.style == ReceiptStyle.title || line.style == ReceiptStyle.big;
+      final margin = ' ' * (doubled ? leftMargin ~/ 2 : leftMargin);
+      bytes.addAll(text.isEmpty ? g.feed(1) : g.text('$margin$text', styles: style));
     }
     bytes
       ..addAll(g.feed(3))

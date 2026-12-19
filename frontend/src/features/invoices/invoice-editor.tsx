@@ -34,6 +34,18 @@ interface Line {
   discountPct: number;
 }
 
+type Condition = "sellable" | "damaged" | "expired";
+
+/** Goods the customer hands back with this sale. */
+interface ReturnLine {
+  key: string;
+  productId: string;
+  qty: number;
+  /** Credit price; NaN means the price list price. */
+  unitPrice: number;
+  condition: Condition;
+}
+
 interface Draft {
   date: string;
   customerId: string;
@@ -42,12 +54,14 @@ interface Draft {
   saleType: SaleType | "";
   notes: string;
   lines: Line[];
+  returns: ReturnLine[];
 }
 
 type Errors = Record<string, string>;
 
 let lineSeq = 0;
 const newLine = (): Line => ({ key: `l${++lineSeq}`, productId: "", qty: NaN, unitPrice: NaN, discountPct: 0 });
+const newReturn = (): ReturnLine => ({ key: `r${++lineSeq}`, productId: "", qty: NaN, unitPrice: NaN, condition: "sellable" });
 const decimal = (n: number, places: number) => String(Number(n.toFixed(places)));
 
 /** Price lookups are cached per product, customer and date for the life of the page. */
@@ -77,6 +91,11 @@ function validate(v: Draft): Errors {
     if (!(l.qty > 0)) e[`line.${i}.qty`] = "Enter a quantity above zero.";
     if (Number.isFinite(l.unitPrice) && l.unitPrice < 0) e[`line.${i}.unitPrice`] = "Price cannot be negative.";
     if (!(l.discountPct >= 0 && l.discountPct <= 100)) e[`line.${i}.discountPct`] = "Between 0 and 100.";
+  });
+  v.returns.forEach((l, i) => {
+    if (!l.productId) return;
+    if (!(l.qty > 0)) e[`return.${i}.qty`] = "Enter a quantity above zero.";
+    if (Number.isFinite(l.unitPrice) && !(l.unitPrice > 0)) e[`return.${i}.unitPrice`] = "Enter a price above zero.";
   });
   return e;
 }
@@ -113,7 +132,7 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
   const repsQuery = useReps();
   const balances = useBalances(can("inventory.view"));
 
-  const [v, setV] = useState<Draft>({ date: "", customerId: presetCustomerId ?? "", warehouseId: "", repId: "", saleType: "", notes: "", lines: [newLine()] });
+  const [v, setV] = useState<Draft>({ date: "", customerId: presetCustomerId ?? "", warehouseId: "", repId: "", saleType: "", notes: "", lines: [newLine()], returns: [] });
   const [errors, setErrors] = useState<Errors>({});
   const [submitted, setSubmitted] = useState(false);
   const [confirmPost, setConfirmPost] = useState(false);
@@ -138,7 +157,8 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
 
   const stock = useMemo(() => stockIndex(balances.data, warehouseId), [balances.data, warehouseId]);
   const filled = v.lines.filter((l) => l.productId);
-  const productIds = [...new Set(filled.map((l) => l.productId))].sort();
+  const returned = v.returns.filter((l) => l.productId);
+  const productIds = [...new Set([...filled, ...returned].map((l) => l.productId))].sort();
 
   const prices = useQuery<Map<string, PriceLookup | null>>(
     can("pricing.view") && invoiceDate && productIds.length ? `pricing/price-lookup:${v.customerId}:${invoiceDate}:${productIds.join(",")}` : null,
@@ -166,6 +186,10 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
     { gross: 0, discount: 0 },
   );
   const estimatedNet = estimate.gross - estimate.discount;
+  const returnPrice = (l: ReturnLine): number | null => (Number.isFinite(l.unitPrice) ? l.unitPrice : l.productId ? listPriceOf(l.productId) : null);
+  const returnValue = returned.reduce((sum, l) => sum + (l.qty > 0 ? (returnPrice(l) ?? 0) * l.qty : 0), 0);
+  const netToPay = Math.max(0, estimatedNet - returnValue);
+  const setReturn = (i: number, patch: Partial<ReturnLine>) => update({ ...v, returns: v.returns.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
   const unpriced = filled.filter((l) => linePrice(l) == null).length;
 
   const credit = useQuery<CreditCheck>(
@@ -198,6 +222,19 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
       sales_representative_id: draft.repId || null,
       notes: draft.notes.trim() || null,
       post,
+      ...(post && returned.length
+        ? {
+            returns: draft.returns
+              .filter((l) => l.productId)
+              .map((l) => ({
+                product_id: l.productId,
+                unit_code: products.get(l.productId)?.base_unit?.code,
+                quantity: decimal(l.qty, 4),
+                ...(Number.isFinite(l.unitPrice) ? { unit_price: decimal(l.unitPrice, 4) } : {}),
+                stock_condition: l.condition,
+              })),
+          }
+        : {}),
       items: draft.lines
         .filter((l) => l.productId)
         .map((l) => ({
@@ -549,6 +586,61 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
             </Card>
           )}
 
+          {can("sales.returns.create") && (
+            <Card>
+              <CardHeader
+                title="Sales return"
+                description="Deducted from this invoice"
+                actions={
+                  <Button size="sm" icon={Plus} onClick={() => update({ ...v, returns: [...v.returns, newReturn()] })}>
+                    Add return
+                  </Button>
+                }
+              />
+              {v.returns.length > 0 && (
+                <CardBody className="space-y-3">
+                  {v.returns.map((l, i) => {
+                    const listPrice = l.productId ? listPriceOf(l.productId) : null;
+                    const error = errors[`return.${i}.qty`] ?? errors[`return.${i}.unitPrice`];
+                    return (
+                      <div key={l.key} className="space-y-2 rounded-lg border border-border p-2">
+                        <div className="flex items-start gap-2">
+                          <div className="min-w-0 flex-1">
+                            <ProductPicker
+                              products={sellable}
+                              value={l.productId}
+                              usedIds={new Set(v.returns.map((x) => x.productId).filter(Boolean))}
+                              onChange={(pid) => setReturn(i, { productId: pid, unitPrice: NaN })}
+                            />
+                          </div>
+                          <IconButton icon={Trash2} label={`Remove return ${i + 1}`} size="sm" className="hover:text-danger" onClick={() => update({ ...v, returns: v.returns.filter((_, j) => j !== i) })} />
+                        </div>
+                        <div className="grid grid-cols-[1fr_1fr_1.2fr] gap-2">
+                          <NumberInput aria-label={`Returned quantity ${i + 1}`} placeholder="Qty" value={l.qty} onValueChange={(n) => setReturn(i, { qty: n })} invalid={!!errors[`return.${i}.qty`]} min={0} step={1} />
+                          <NumberInput
+                            aria-label={`Credit price ${i + 1}`}
+                            placeholder={listPrice != null ? amount(listPrice) : "Price"}
+                            value={l.unitPrice}
+                            onValueChange={(n) => setReturn(i, { unitPrice: n })}
+                            invalid={!!errors[`return.${i}.unitPrice`]}
+                            min={0}
+                            step={0.01}
+                          />
+                          <Select aria-label={`Condition of return ${i + 1}`} value={l.condition} onChange={(e) => setReturn(i, { condition: e.target.value as Condition })}>
+                            <option value="sellable">Sellable</option>
+                            <option value="damaged">Damaged</option>
+                            <option value="expired">Expired</option>
+                          </Select>
+                        </div>
+                        {error && <p className="text-[12px] text-danger">{error}</p>}
+                      </div>
+                    );
+                  })}
+                </CardBody>
+              )}
+            </Card>
+          )}
+
           <Card>
             <CardHeader title="Estimate" />
             <CardBody>
@@ -556,7 +648,13 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
                 rows={[
                   { label: "Gross", value: estimate.gross },
                   { label: "Discount", value: estimate.discount, negative: true },
-                  { label: "Net before tax", value: estimatedNet, strong: true },
+                  { label: "Net before tax", value: estimatedNet, strong: !returned.length },
+                  ...(returned.length
+                    ? [
+                        { label: "Sales return", value: returnValue, negative: true },
+                        { label: "To pay before tax", value: netToPay, strong: true },
+                      ]
+                    : []),
                 ]}
               />
               <p className="mt-3 text-[12px] text-fg-subtle">
@@ -569,7 +667,7 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
                     Save and post invoice
                   </Button>
                 )}
-                <Button icon={Save} loading={busy} onClick={() => check(() => void save(false))}>
+                <Button icon={Save} loading={busy} disabled={returned.length > 0} title={returned.length ? "A sales return is recorded only when the invoice is posted" : undefined} onClick={() => check(() => void save(false))}>
                   Save as draft
                 </Button>
                 <Button variant="ghost" onClick={exit} disabled={busy}>
@@ -596,6 +694,7 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
             <p>
               {saleType === "credit" ? "Credit" : "Cash"} invoice for <strong className="text-fg">{customer?.name}</strong>, about{" "}
               <strong className="text-fg">{money(estimatedNet)}</strong> before tax. Stock will be deducted from {warehouse?.name}.
+              {returned.length > 0 && ` Returned goods worth about ${money(returnValue)} are deducted.`}
             </p>
             <p className="mt-2">Posted invoices cannot be edited; they can only be reversed.</p>
           </>

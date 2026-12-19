@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Ban, Info, Printer, Receipt, RotateCcw, Send } from "lucide-react";
+import { ArrowLeft, Ban, Banknote, Info, Printer, Receipt, RotateCcw, Send } from "lucide-react";
 import { useState } from "react";
 import { CancelDialog } from "@/components/erp/cancel-dialog";
 import { DocumentSheet, TotalsTable } from "@/components/erp/document";
@@ -17,6 +17,7 @@ import type { SalesInvoice } from "@/lib/api/types";
 import { amount, date, dateTime, label, money, num, qty } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { printReceipt, receiptHtml } from "./invoice-receipt";
+import { ReceiptFormDialog } from "../collections/receipts-view";
 import { ReturnDialog } from "../returns/return-dialog";
 
 export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; onBack: () => void }) {
@@ -42,6 +43,7 @@ export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; on
   const [confirm, setConfirm] = useState<null | "post" | "cancel" | "reverse">(null);
   const [busy, setBusy] = useState(false);
   const [returning, setReturning] = useState(false);
+  const [paying, setPaying] = useState(false);
 
   const customer = customers.data?.find((c) => c.id === invoice.customer?.id);
   const warehouse = warehouses.data?.find((w) => w.id === invoice.warehouse?.id);
@@ -104,6 +106,11 @@ export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; on
             <Button icon={Printer} onClick={() => window.print()}>
               Print A4
             </Button>
+            {posted && balance > 0 && can("collections.receipts.post") && (
+              <Button variant="primary" icon={Banknote} onClick={() => setPaying(true)}>
+                Record payment
+              </Button>
+            )}
             {draft && can("sales.invoices.post") && (
               <Button variant="primary" icon={Send} loading={busy && confirm === "post"} onClick={() => setConfirm("post")}>
                 Post invoice
@@ -178,7 +185,9 @@ export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; on
               { label: "Discount", value: num(invoice.discount_total), negative: true },
               { label: invoice.prices_include_tax ? "Tax (included)" : "Tax", value: num(invoice.tax_total) },
               { label: "Total", value: num(invoice.grand_total), strong: true },
-              ...(posted && credit ? [{ label: "Balance due", value: balance }] : []),
+              ...(posted && num(invoice.amount_credited) > 0 ? [{ label: "Returns", value: num(invoice.amount_credited), negative: true }] : []),
+              ...(posted && num(invoice.amount_paid) > 0 && balance > 0 ? [{ label: "Paid", value: num(invoice.amount_paid) }] : []),
+              ...(posted && (credit || balance > 0) ? [{ label: "Balance due", value: balance }] : []),
             ]}
           />
         }
@@ -234,6 +243,7 @@ export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; on
           </>
         }
       />
+      {paying && <ReceiptFormDialog invoice={invoice} onClose={() => setPaying(false)} />}
       <ReturnDialog key={invoice.id} invoice={invoice} open={returning} onClose={() => setReturning(false)} />
       <CancelDialog
         open={confirm === "cancel"}

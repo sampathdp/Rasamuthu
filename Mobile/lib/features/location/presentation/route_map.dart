@@ -59,9 +59,16 @@ class _RouteMapState extends State<RouteMap> with SingleTickerProviderStateMixin
   }
 
   void _syncHeading() {
-    final h = widget.headingDegrees;
+    // Device / position heading first; the matched road's direction only as a visual fallback.
+    final h = widget.headingDegrees ?? _matchedHeading();
     _shownHeading = h;
     if (h != null) _angle += shortestAngleDelta(_angle % 360, h);
+  }
+
+  double? _matchedHeading() {
+    final parts = [for (final s in widget.matched?.matchedSegments ?? const <MatchedSegment>[]) ...s.parts];
+    if (parts.isEmpty) return null;
+    return matchedLineBearing(parts, widget.points.last.latitude, widget.points.last.longitude);
   }
 
   LatLng get _current {

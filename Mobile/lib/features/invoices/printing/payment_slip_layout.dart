@@ -7,7 +7,7 @@ import 'receipt_layout.dart';
 /// Lays out an 80mm payment slip (the customer's proof of payment) for a posted receipt, such
 /// as the one the server records when a cash sale is posted. Every figure is the server's.
 class PaymentSlipLayout {
-  PaymentSlipLayout({this.width = 48});
+  PaymentSlipLayout({this.width = 46});
 
   final int width;
 

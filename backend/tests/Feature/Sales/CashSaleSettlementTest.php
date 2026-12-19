@@ -3,11 +3,14 @@
 namespace Tests\Feature\Sales;
 
 use App\Modules\Collections\Models\CustomerReceipt;
+use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Services\InventoryLedgerService;
 use App\Modules\Products\Models\Product;
 use App\Modules\Sales\Enums\DocumentStatus;
 use App\Modules\Sales\Enums\PaymentStatus;
+use App\Modules\Sales\Models\SalesInvoice;
 use App\Modules\Sales\Services\SalesInvoiceService;
+use App\Modules\Sales\Services\SalesReturnService;
 use App\Modules\Warehouses\Models\Warehouse;
 use Illuminate\Support\Facades\DB;
 use Tests\Concerns\BuildsErpFixtures;
@@ -71,6 +74,31 @@ class CashSaleSettlementTest extends TestCase
         $receipt = CustomerReceipt::query()->where('cash_sale_invoice_id', $invoice->id)->firstOrFail();
         $this->assertSame($float, (int) $receipt->payments()->value('cash_bank_account_id'));
         $this->assertSame($representative->id, (int) $receipt->sales_representative_id);
+    }
+
+    public function test_goods_returned_with_a_cash_sale_are_deducted_before_it_is_collected(): void
+    {
+        $customer = $this->customer();
+
+        $invoice = $this->invoices->post(
+            $this->draftInvoice($customer, $this->store, [['product' => $this->item, 'quantity' => '3']], 'cash'),
+            function (SalesInvoice $posted) use ($customer): void {
+                app(SalesReturnService::class)->createWithoutInvoice(User::query()->firstOrFail(), [
+                    'customer' => $customer->ulid,
+                    'warehouse_id' => $this->store->ulid,
+                    'return_date' => $posted->invoice_date->toDateString(),
+                    'items' => [['product_id' => $this->item->ulid, 'unit_code' => $this->item->baseUnit->code, 'quantity' => '1', 'stock_condition' => 'damaged']],
+                ], $posted);
+            },
+        );
+
+        $receipt = CustomerReceipt::query()->where('cash_sale_invoice_id', $invoice->id)->firstOrFail();
+        $this->assertTrue((float) $invoice->amount_credited > 0);
+        $this->assertSame(PaymentStatus::Paid, $invoice->payment_status);
+        $this->assertSame('0.00', (string) $invoice->balance_due);
+        $this->assertEqualsWithDelta((float) $invoice->grand_total - (float) $invoice->amount_credited, (float) $receipt->total_amount, 0.001);
+        $this->assertAllJournalsBalanced();
+        $this->assertReceivablesSubledgerMatchesControlAccount();
     }
 
     public function test_a_credit_invoice_stays_open(): void

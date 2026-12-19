@@ -374,7 +374,8 @@ interface PaymentLine {
 
 const blankLine = (key: number): PaymentLine => ({ key, method: "", account: "", amount: "", reference: "", chequeDate: "", bankId: "" });
 
-function ReceiptFormDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (id: string) => void }) {
+/** With `invoice`, the dialog records a full or partial payment of that one invoice. */
+export function ReceiptFormDialog({ invoice, onClose, onCreated }: { invoice?: SalesInvoice; onClose: () => void; onCreated?: (id: string) => void }) {
   const toast = useToast();
   const today = useToday();
   const { can, user } = useSession();
@@ -386,22 +387,24 @@ function ReceiptFormDialog({ onClose, onCreated }: { onClose: () => void; onCrea
   const accounts = useCashBankAccounts();
   const officeUser = can("collections.receipts.view_all");
 
-  const [customerId, setCustomerId] = useState("");
-  const [branchId, setBranchId] = useState("");
+  const [customerId, setCustomerId] = useState(invoice?.customer?.id ?? "");
+  const [branchId, setBranchId] = useState(invoice?.branch?.id ?? "");
   const [repId, setRepId] = useState("");
   const [receiptDate, setReceiptDate] = useState("");
   const [notes, setNotes] = useState("");
-  const [lines, setLines] = useState<PaymentLine[]>([blankLine(1)]);
+  const [lines, setLines] = useState<PaymentLine[]>([{ ...blankLine(1), amount: invoice ? num(invoice.balance_due).toFixed(2) : "" }]);
   const [allocations, setAllocations] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   // One key per dialog: a double click or a retry after a timeout cannot record the receipt twice.
   const [idempotencyKey] = useState(() => crypto.randomUUID());
 
-  const open = useOpenInvoices(customerId);
+  const open = useOpenInvoices(invoice ? "" : customerId);
   const customer = (customers.data ?? []).find((c) => c.id === customerId);
   const total = round2(lines.reduce((s, l) => s + (num(l.amount) || 0), 0));
-  const allocated = round2(Object.values(allocations).reduce((s, a) => s + (num(a) || 0), 0));
+  // A payment opened from an invoice goes to that invoice only.
+  const plan: Record<string, string> = invoice ? (total > 0 ? { [invoice.id]: total.toFixed(2) } : {}) : allocations;
+  const allocated = round2(Object.values(plan).reduce((s, a) => s + (num(a) || 0), 0));
   const dateValue = receiptDate || today || "";
   const effectiveBranch = branchId || user?.default_branch?.id || branches.data?.find((b) => b.is_head_office)?.id || "";
 
@@ -444,14 +447,14 @@ function ReceiptFormDialog({ onClose, onCreated }: { onClose: () => void; onCrea
 
   const allocateOldestFirst = () => {
     let left = total;
-    const plan: Record<string, string> = {};
+    const next: Record<string, string> = {};
     for (const inv of open.data ?? []) {
       if (left <= 0) break;
       const take = round2(Math.min(left, num(inv.balance_due)));
-      if (take > 0) plan[inv.id] = take.toFixed(2);
+      if (take > 0) next[inv.id] = take.toFixed(2);
       left = round2(left - take);
     }
-    setAllocations(plan);
+    setAllocations(next);
   };
 
   const save = async () => {
@@ -466,6 +469,7 @@ function ReceiptFormDialog({ onClose, onCreated }: { onClose: () => void; onCrea
       if (method?.requires_reference && !l.reference.trim()) e[`payments.${i}.reference`] = `Enter the ${method.name.toLowerCase()} reference.`;
     });
     if (allocated > total) e.allocations = `Allocations (${money(allocated)}) are more than the receipt total (${money(total)}).`;
+    if (invoice && total > num(invoice.balance_due)) e.allocations = `The payment is more than the balance due (${money(num(invoice.balance_due))}).`;
     for (const inv of open.data ?? []) {
       if (num(allocations[inv.id] ?? "0") > num(inv.balance_due)) e.allocations = `The amount for ${inv.invoice_number} is more than its balance due.`;
     }
@@ -489,7 +493,7 @@ function ReceiptFormDialog({ onClose, onCreated }: { onClose: () => void; onCrea
             ? { cheque_date: l.chequeDate || undefined, bank_id: l.bankId ? Number(l.bankId) : undefined }
             : {}),
         })),
-        allocations: Object.entries(allocations)
+        allocations: Object.entries(plan)
           .filter(([, a]) => num(a) > 0)
           .map(([sales_invoice_id, amount]) => ({ sales_invoice_id, amount: num(amount).toFixed(2) })),
       };
@@ -498,7 +502,7 @@ function ReceiptFormDialog({ onClose, onCreated }: { onClose: () => void; onCrea
       invalidate(PATHS.invoices);
       invalidate(PATHS.reports);
       toast.success("Receipt recorded", `${res.data.receipt_number}: ${money(num(res.data.total_amount))} from ${res.data.customer.name}.`);
-      onCreated(res.data.id);
+      onCreated?.(res.data.id);
       onClose();
     } catch (err) {
       if (err instanceof ApiError && Object.keys(err.fieldErrors).length) setErrors(err.fieldErrors);
@@ -513,8 +517,12 @@ function ReceiptFormDialog({ onClose, onCreated }: { onClose: () => void; onCrea
       open
       onClose={onClose}
       size="xl"
-      title="New receipt"
-      description="The receipt is posted at once. Allocate it to the invoices it pays; anything left stays as a credit on the customer's account."
+      title={invoice ? `Record payment · ${invoice.invoice_number}` : "New receipt"}
+      description={
+        invoice
+          ? `Balance due ${money(num(invoice.balance_due))}. Enter the full amount or a part of it.`
+          : "The receipt is posted at once. Allocate it to the invoices it pays; anything left stays as a credit on the customer's account."
+      }
       footer={
         <>
           <span className="mr-auto text-[13px] text-fg-muted tnum">
@@ -532,7 +540,7 @@ function ReceiptFormDialog({ onClose, onCreated }: { onClose: () => void; onCrea
           <FormSection title="Receipt" icon={Receipt}>
             <Field label="Customer" required error={errors.customer_id} span={2}>
               {(p) => (
-                <Select {...p} value={customerId} onChange={(e) => chooseCustomer(e.target.value)}>
+                <Select {...p} value={customerId} disabled={!!invoice} onChange={(e) => chooseCustomer(e.target.value)}>
                   <option value="">Choose a customer…</option>
                   {(customers.data ?? []).map((c) => (
                     <option key={c.id} value={c.id}>
@@ -659,7 +667,18 @@ function ReceiptFormDialog({ onClose, onCreated }: { onClose: () => void; onCrea
           </FormSection>
 
           <FormSection title="Invoices settled" icon={Receipt} columns={1}>
-            {!customerId ? (
+            {invoice ? (
+              <div className="space-y-2">
+                <p className="tnum text-[13px] text-fg-muted">
+                  {invoice.invoice_number}: paying {money(total)} of {money(num(invoice.balance_due))}, {money(Math.max(0, round2(num(invoice.balance_due) - total)))} left.
+                </p>
+                {errors.allocations && (
+                  <p className="text-[12px] text-danger" role="alert">
+                    {errors.allocations}
+                  </p>
+                )}
+              </div>
+            ) : !customerId ? (
               <p className="text-[13px] text-fg-muted">Choose a customer to see their open invoices.</p>
             ) : (
               <QueryGate query={open} rows={3}>

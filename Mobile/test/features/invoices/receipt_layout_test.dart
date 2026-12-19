@@ -47,7 +47,7 @@ void main() {
     final lines = layout.build(_invoice(), issuer, printedAt: DateTime(2026, 12, 13, 9, 5));
     for (final l in lines) {
       final wide = l.style == ReceiptStyle.title || l.style == ReceiptStyle.big;
-      expect(l.text.length, lessThanOrEqualTo(wide ? 24 : 48), reason: l.text);
+      expect(l.text.length, lessThanOrEqualTo(wide ? 23 : 46), reason: l.text);
     }
     final text = lines.join('\n');
     expect(text, contains('CREDIT INVOICE'));

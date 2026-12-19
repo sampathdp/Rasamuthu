@@ -34,7 +34,7 @@ void main() {
     final lines = PaymentSlipLayout().build(_receipt(), issuer, printedAt: DateTime(2026, 12, 14, 9, 5));
     for (final l in lines) {
       final wide = l.style == ReceiptStyle.title || l.style == ReceiptStyle.big;
-      expect(l.text.length, lessThanOrEqualTo(wide ? 24 : 48), reason: l.text);
+      expect(l.text.length, lessThanOrEqualTo(wide ? 23 : 46), reason: l.text);
     }
     final text = lines.join('\n');
     expect(text, contains('PAYMENT RECEIPT'));

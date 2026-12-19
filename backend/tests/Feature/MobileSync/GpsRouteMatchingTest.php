@@ -196,6 +196,22 @@ class GpsRouteMatchingTest extends TestCase
         $this->assertNotNull($viewer);
     }
 
+    public function test_ingestion_ignores_points_stamped_in_the_future_and_duplicates(): void
+    {
+        $rep = $this->representative();
+        $service = app(\App\Modules\GPS\Services\GpsIngestionService::class);
+        $now = CarbonImmutable::now('UTC');
+        $point = fn (string $id, CarbonImmutable $at): array => ['client_point_id' => $id, 'latitude' => 6.7, 'longitude' => 79.9, 'recorded_at' => $at->toIso8601String()];
+        $batch = [
+            $point('01JTESTPOINT00000000000001', $now->subMinutes(1)),
+            $point('01JTESTPOINT00000000000002', $now->addHours(3)), // clock far ahead
+        ];
+
+        $this->assertSame(1, $service->ingest($this->deviceId, $rep->id, null, $batch));
+        $this->assertSame(0, $service->ingest($this->deviceId, $rep->id, null, $batch)); // resend: nothing new
+        $this->assertSame(1, DB::table('gps_locations')->count());
+    }
+
     public function test_no_provider_configured_leaves_everything_raw(): void
     {
         config(['erp.gps.matching.provider' => 'none']);

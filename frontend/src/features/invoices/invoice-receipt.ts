@@ -116,6 +116,8 @@ export function receiptHtml(invoice: SalesInvoice, company: Company | null | und
     ${discount ? row("Discount", `-${amount(discount)}`) : ""}
     ${tax ? row(invoice.prices_include_tax ? "Tax (incl.)" : "Tax", amount(tax)) : ""}
     ${row("TOTAL (LKR)", amount(num(invoice.grand_total)), "grand")}
+    ${num(invoice.amount_credited) ? row("Returns", `-${amount(num(invoice.amount_credited))}`) : ""}
+    ${num(invoice.amount_credited) ? row("NET", amount(num(invoice.grand_total) - num(invoice.amount_credited)), "due") : ""}
     ${credit && num(invoice.amount_paid) ? row("Paid", amount(num(invoice.amount_paid))) : ""}
     ${credit && invoice.status === "posted" ? row("Balance Due", amount(num(invoice.balance_due)), "due") : ""}
   </div>

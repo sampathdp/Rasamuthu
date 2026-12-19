@@ -65,6 +65,15 @@ class InvoiceDetailScreen extends ConsumerWidget {
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
             children: [
               InvoiceDocument(invoice: inv),
+              if (inv.status == 'posted' && Dec0.nonZero(inv.balanceDue) && ref.watch(sessionProvider.select((s) => s.can(Perm.receiptsCreate))))
+                Padding(
+                  padding: const EdgeInsets.only(top: 12),
+                  child: FilledButton.icon(
+                    onPressed: () => context.push('/collections/new', extra: inv),
+                    icon: const Icon(Icons.payments_outlined),
+                    label: const Text('Record payment'),
+                  ),
+                ),
               if (inv.status == 'posted' && ref.watch(sessionProvider.select((s) => s.can(Perm.returnsCreate))))
                 Padding(
                   padding: const EdgeInsets.only(top: 12),

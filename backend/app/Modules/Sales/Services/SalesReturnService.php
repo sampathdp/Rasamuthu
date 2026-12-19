@@ -265,12 +265,15 @@ class SalesReturnService
     /**
      * A return for goods that have no invoice in the system.
      *
+     * With "against", the goods were handed back while that invoice was being made: the credit is
+     * deducted from what the invoice owes, and any excess stays on the customer account.
+     *
      * The unit price defaults to the customer's current list price. Without "sales.prices.override"
      * the user cannot credit more than that price.
      *
      * @param  array{customer: string, warehouse_id: string, return_date: string, reason?: ?string, origin?: string, client_reference?: ?string, mobile_device_id?: ?int, items: list<array{product_id: string, unit_code: string, quantity: string, unit_price?: ?string, stock_condition: string}>}  $data
      */
-    public function createWithoutInvoice(User $user, array $data): SalesReturn
+    public function createWithoutInvoice(User $user, array $data, ?SalesInvoice $against = null): SalesReturn
     {
         if (! empty($data['client_reference'])) {
             $existing = SalesReturn::query()->where('client_reference', $data['client_reference'])->first();
@@ -295,13 +298,13 @@ class SalesReturnService
             ?: $warehouse->sales_representative_id;
         $mayOverride = $user->hasPermission('sales.prices.override');
 
-        return DB::transaction(function () use ($data, $customer, $warehouse, $repId, $mayOverride): SalesReturn {
+        return DB::transaction(function () use ($data, $customer, $warehouse, $repId, $mayOverride, $against): SalesReturn {
             $date = $data['return_date'];
             $return = SalesReturn::query()->create([
                 'return_number' => $this->numbers->next('sales_return', $date, (int) $warehouse->branch_id),
                 'branch_id' => $warehouse->branch_id,
                 'customer_id' => $customer->id,
-                'sales_invoice_id' => null,
+                'sales_invoice_id' => $against?->id,
                 'sales_representative_id' => $repId,
                 'return_date' => $date,
                 'reason' => $data['reason'] ?? null,
@@ -404,19 +407,23 @@ class SalesReturnService
             $this->inventory->post(SalesReturn::SOURCE_TYPE, (int) $return->id, $return->return_number, $date, $stockMovements);
 
             $journal = $this->journals->post($this->buildJournal(
-                $return, $warehouse, 'without invoice', $totals['net'], $taxByType, $grandTotal, Decimal::money($totals['cost']), BigDecimal::zero(),
+                $return, $warehouse, $against === null ? 'without invoice' : "with {$against->invoice_number}", $totals['net'], $taxByType, $grandTotal, Decimal::money($totals['cost']), BigDecimal::zero(),
             ));
 
             $this->customerLedger->record(
                 (int) $customer->id, $date, SalesReturn::SOURCE_TYPE, (int) $return->id, $return->return_number,
                 BigDecimal::zero(), $grandTotal, (int) $journal->id,
                 $repId !== null ? (int) $repId : null,
-                "Return {$return->return_number} without invoice",
+                "Return {$return->return_number} ".($against === null ? 'without invoice' : "with {$against->invoice_number}"),
             );
             $this->taxRecorder->record(
                 $taxComponents, TaxRecorder::OUTPUT, SalesReturn::SOURCE_TYPE, (int) $return->id, $return->return_number,
                 $date, (int) $journal->id, customerId: (int) $customer->id, negate: true,
             );
+
+            if ($against !== null) {
+                $this->creditInvoice($against, $grandTotal);
+            }
 
             $return->forceFill([
                 'status' => DocumentStatus::Posted,
@@ -430,7 +437,7 @@ class SalesReturnService
 
             $this->auditLogger->record('sales_return_posted', 'sales', $return, newValues: [
                 'return_number' => $return->return_number,
-                'invoice_number' => null,
+                'invoice_number' => $against?->invoice_number,
                 'journal_entry' => $journal->entry_number,
                 'grand_total' => (string) $grandTotal,
             ]);

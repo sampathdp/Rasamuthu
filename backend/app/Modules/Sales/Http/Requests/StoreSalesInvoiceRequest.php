@@ -41,6 +41,13 @@ class StoreSalesInvoiceRequest extends FormRequest
             'notes' => ['nullable', 'string', 'max:1000'],
             /** Post immediately after creation. */
             'post' => ['nullable', 'boolean'],
+            /** Goods handed back with this sale; deducted from the invoice. Needs "post". */
+            'returns' => ['nullable', 'array', 'max:200'],
+            'returns.*.product_id' => ['required', 'string', 'size:26'],
+            'returns.*.unit_code' => ['required', 'string', 'max:20'],
+            'returns.*.quantity' => ['required', 'decimal:0,4', 'gt:0'],
+            'returns.*.unit_price' => ['nullable', 'decimal:0,4', 'gt:0'],
+            'returns.*.stock_condition' => ['required', 'in:sellable,damaged,expired'],
             'items' => ['required', 'array', 'min:1', 'max:500'],
             'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
             'items.*.unit_id' => ['required', 'integer', 'exists:units_of_measure,id'],

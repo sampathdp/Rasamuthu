@@ -13,6 +13,7 @@ import '../../authentication/data/auth_models.dart';
 import '../../customers/data/customer_models.dart';
 import '../../products/data/product_models.dart';
 import '../../products/data/product_repository.dart';
+import '../../products/presentation/stock_quantity.dart';
 import '../application/invoice_draft_controller.dart';
 import '../data/invoice_outbox.dart';
 
@@ -42,6 +43,11 @@ class _InvoiceCreateScreenState extends ConsumerState<InvoiceCreateScreen> {
   Future<void> _addProduct() async {
     final p = await context.push<Product>('/pick/product');
     if (p != null) ref.read(invoiceDraftProvider.notifier).addProduct(p);
+  }
+
+  Future<void> _addReturn() async {
+    final p = await context.push<Product>('/pick/product');
+    if (p != null) ref.read(invoiceDraftProvider.notifier).addReturn(p);
   }
 
   Future<void> _review() async {
@@ -186,6 +192,23 @@ class _InvoiceCreateScreenState extends ConsumerState<InvoiceCreateScreen> {
               ),
             ),
             const SizedBox(height: 12),
+            if (session.can(Perm.returnsCreate)) ...[
+              SectionCard(
+                title: 'Sales return',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final r in draft.returns) ...[_ReturnEditor(key: ValueKey(r.key), line: r), const SizedBox(height: 10)],
+                    OutlinedButton.icon(
+                      onPressed: draft.customer == null ? null : _addReturn,
+                      icon: const Icon(Icons.assignment_return_rounded),
+                      label: Text(draft.customer == null ? 'Select a customer first' : 'Add returned product'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             _Totals(draft: draft, canPreviewTax: session.can(Perm.taxView)),
             const SizedBox(height: 12),
             TextFormField(
@@ -302,6 +325,13 @@ class _LineEditor extends ConsumerWidget {
               ),
             ],
           ),
+          if (line.stock.hasValue && line.product.isStockTracked) ...[
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerRight,
+              child: StockQuantity(label: 'Available', value: line.stock.value?.quantity, unit: line.stock.value?.unit ?? line.product.baseUnit?.code),
+            ),
+          ],
           const SizedBox(height: 8),
           Row(
             children: [
@@ -391,6 +421,75 @@ class _LineEditor extends ConsumerWidget {
   }
 }
 
+class _ReturnEditor extends ConsumerWidget {
+  const _ReturnEditor({super.key, required this.line});
+
+  final DraftReturn line;
+
+  static const _conditions = {'sellable': 'Sellable', 'damaged': 'Damaged', 'expired': 'Expired'};
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final ctrl = ref.read(invoiceDraftProvider.notifier);
+    final canEditPrice = ref.watch(sessionProvider.select((s) => s.can(Perm.pricesOverride)));
+    final value = line.valuePreview;
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(color: AppColors.surface2, borderRadius: BorderRadius.circular(12)),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Expanded(child: Text(line.product.name, style: const TextStyle(fontWeight: FontWeight.w600))),
+              IconButton(
+                tooltip: 'Remove return',
+                onPressed: () => ctrl.removeReturn(line.key),
+                icon: const Icon(Icons.delete_outline_rounded, color: AppColors.danger),
+              ),
+            ],
+          ),
+          Row(
+            children: [
+              Expanded(
+                child: TextFormField(
+                  initialValue: line.quantityText,
+                  keyboardType: const TextInputType.numberWithOptions(decimal: true),
+                  decoration: InputDecoration(labelText: 'Returned qty', suffixText: line.product.invoiceUnit?.code),
+                  onChanged: (v) => ctrl.updateReturn(line.key, quantityText: v),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  initialValue: line.condition,
+                  decoration: const InputDecoration(labelText: 'Condition'),
+                  items: [for (final e in _conditions.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
+                  onChanged: (v) => ctrl.updateReturn(line.key, condition: v),
+                ),
+              ),
+            ],
+          ),
+          if (canEditPrice) ...[
+            const SizedBox(height: 8),
+            TextFormField(
+              initialValue: line.priceText,
+              keyboardType: const TextInputType.numberWithOptions(decimal: true),
+              decoration: const InputDecoration(labelText: 'Credit price (empty = current price)', prefixText: 'LKR '),
+              onChanged: (v) => ctrl.updateReturn(line.key, priceText: v),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Text(
+            value == null ? 'The server prices this return.' : 'Return value ${moneyDec(value)}',
+            style: const TextStyle(color: AppColors.fgMuted, fontSize: 12.5),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _Totals extends StatelessWidget {
   const _Totals({required this.draft, required this.canPreviewTax});
 
@@ -407,7 +506,11 @@ class _Totals extends StatelessWidget {
         children: [
           InfoRow('Subtotal', draft.grossPreview == null ? '—' : moneyDec(draft.grossPreview!)),
           InfoRow('Discounts', draft.discountPreview == null ? '—' : moneyDec(draft.discountPreview!)),
-          InfoRow('Net', draft.netPreview == null ? '—' : moneyDec(draft.netPreview!), emphasize: true),
+          InfoRow('Net', draft.netPreview == null ? '—' : moneyDec(draft.netPreview!), emphasize: draft.returns.isEmpty),
+          if (draft.returns.isNotEmpty) ...[
+            InfoRow('Sales return', '- ${moneyDec(draft.returnPreview)}'),
+            InfoRow('To pay', draft.netPreview == null ? '—' : moneyDec(draft.lessReturns(draft.netPreview!)), emphasize: true),
+          ],
           if (canPreviewTax && tax != null) InfoRow('Tax (server preview)', moneyDec(tax)),
           const SizedBox(height: 8),
           Notice(
@@ -516,7 +619,11 @@ class _ReviewSheet extends StatelessWidget {
             ),
           ),
           const Divider(),
-          InfoRow('Net before tax (preview)', draft.netPreview == null ? '—' : moneyDec(draft.netPreview!), emphasize: true),
+          InfoRow('Net before tax (preview)', draft.netPreview == null ? '—' : moneyDec(draft.netPreview!), emphasize: draft.returns.isEmpty),
+          if (draft.returns.isNotEmpty) ...[
+            InfoRow('Sales return', '- ${moneyDec(draft.returnPreview)}'),
+            InfoRow('To pay (preview)', draft.netPreview == null ? '—' : moneyDec(draft.lessReturns(draft.netPreview!)), emphasize: true),
+          ],
           const SizedBox(height: 8),
           const Notice(
             message:

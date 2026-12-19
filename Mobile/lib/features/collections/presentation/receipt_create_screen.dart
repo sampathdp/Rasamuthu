@@ -18,11 +18,15 @@ import '../data/collection_repository.dart';
 
 /// Records money collected from a customer. The collection is saved on the phone first and
 /// sent through mobile sync (`customer_receipt`), so a lost connection never loses it and a
-/// retry never records it twice. It settles the customer's open invoices oldest first.
+/// retry never records it twice. It settles the customer's open invoices oldest first, or only
+/// [invoice] when opened from one.
 class ReceiptCreateScreen extends ConsumerStatefulWidget {
-  const ReceiptCreateScreen({super.key, this.initialCustomer});
+  const ReceiptCreateScreen({super.key, this.initialCustomer, this.invoice});
 
   final Customer? initialCustomer;
+
+  /// The invoice being paid, in full or in part.
+  final SalesInvoice? invoice;
 
   @override
   ConsumerState<ReceiptCreateScreen> createState() => _ReceiptCreateScreenState();
@@ -32,6 +36,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
   static final _amountPattern = RegExp(r'^\d{1,13}(\.\d{0,2})?$');
 
   Customer? _customer;
+  DateTime? _chequeDate;
   String? _methodCode;
   String? _accountId;
   final _amount = TextEditingController();
@@ -45,6 +50,12 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
   void initState() {
     super.initState();
     _customer = widget.initialCustomer;
+    final invoice = widget.invoice;
+    final owner = invoice?.customer;
+    if (invoice != null && owner != null) {
+      _customer = Customer(id: owner.id, code: owner.code ?? '', name: owner.name ?? '');
+      _amount.text = Dec.parse(invoice.balanceDue).toFixed(2);
+    }
     _amount.addListener(() => setState(() {}));
   }
 
@@ -61,6 +72,20 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
     if (!_amountPattern.hasMatch(text)) return null;
     final value = Dec.tryParse(text);
     return value == null || value <= Dec.zero ? null : value;
+  }
+
+  static String _isoDate(DateTime d) =>
+      '${d.year}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+
+  Future<void> _pickChequeDate() async {
+    final now = DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: _chequeDate ?? now,
+      firstDate: now.subtract(const Duration(days: 180)),
+      lastDate: now.add(const Duration(days: 365)),
+    );
+    if (picked != null && mounted) setState(() => _chequeDate = picked);
   }
 
   Future<void> _pickCustomer() async {
@@ -89,6 +114,8 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       if (amount == null) 'amount': 'Enter the amount received, for example 2500 or 2500.50.',
       if (method != null && method.requiresReference && _reference.text.trim().isEmpty)
         'reference': method.methodType == 'cheque' ? 'Enter the cheque number.' : 'Enter the reference.',
+      if (widget.invoice != null && amount != null && amount > Dec.parse(widget.invoice!.balanceDue))
+        'amount': 'The balance due is ${money(widget.invoice!.balanceDue)}.',
     };
     setState(() {
       _fieldErrors
@@ -110,6 +137,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
           account: account!,
           amount: amount,
           reference: _reference.text,
+          chequeDate: method.methodType == 'cheque' && _chequeDate != null ? _isoDate(_chequeDate!) : null,
           notes: _notes.text,
           allocations: allocations,
         ),
@@ -148,6 +176,8 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
   void _invalidate() {
     ref.invalidate(unconfirmedReceiptsProvider);
     ref.invalidate(todayCollectionsProvider);
+    final invoiceId = widget.invoice?.id;
+    if (invoiceId != null) ref.invalidate(invoiceProvider(invoiceId));
     final id = _customer?.id;
     if (id != null) {
       ref.invalidate(customerOutstandingInvoicesProvider(id));
@@ -170,8 +200,9 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
 
   Widget _form(BuildContext context, CollectionSetup setup) {
     final customer = _customer;
-    final open = customer == null ? null : ref.watch(customerOutstandingInvoicesProvider(customer.id));
-    final openInvoices = open?.valueOrNull ?? const <SalesInvoice>[];
+    final open = customer == null || widget.invoice != null ? null : ref.watch(customerOutstandingInvoicesProvider(customer.id));
+    final invoice = widget.invoice;
+    final openInvoices = invoice != null ? [invoice] : open?.valueOrNull ?? const <SalesInvoice>[];
     final method = setup.methods.where((m) => m.code == _methodCode).firstOrNull;
     final allowed = method == null ? const <CollectionAccount>[] : accountsFor(method, setup.accounts);
     final amount = _amountValue;
@@ -206,7 +237,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                 ? Text(customer.code)
                 : (_fieldErrors['customer'] != null ? Text(_fieldErrors['customer']!, style: const TextStyle(color: AppColors.danger)) : null),
             trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: _busy ? null : _pickCustomer,
+            onTap: _busy || invoice != null ? null : _pickCustomer,
           ),
         ),
         const SizedBox(height: 12),
@@ -264,6 +295,14 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                   ),
                 ),
               ],
+              if (method?.methodType == 'cheque')
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.event_outlined),
+                  title: const Text('Cheque date'),
+                  subtitle: Text(_chequeDate == null ? 'Today' : businessDate(_isoDate(_chequeDate!))),
+                  onTap: _busy ? null : _pickChequeDate,
+                ),
               const SizedBox(height: 4),
               TextField(
                 controller: _notes,
@@ -280,7 +319,15 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
           const SizedBox(height: 12),
           SectionCard(
             title: 'Settles',
-            child: open == null || open.isLoading
+            child: invoice != null
+                ? Column(
+                    children: [
+                      InfoRow(invoice.invoiceNumber, 'Due ${money(invoice.balanceDue)}'),
+                      if (amount != null && amount <= Dec.parse(invoice.balanceDue))
+                        InfoRow('Left after this payment', moneyDec(Dec.parse(invoice.balanceDue) - amount), emphasize: true),
+                    ],
+                  )
+                : open == null || open.isLoading
                 ? const LinearProgressIndicator()
                 : open.hasError
                 ? ErrorView(error: open.error!, compact: true, onRetry: () => ref.invalidate(customerOutstandingInvoicesProvider(customer.id)))

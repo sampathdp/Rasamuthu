@@ -5,8 +5,12 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/common.dart';
 import '../../../core/widgets/paged_list.dart';
+import '../../authentication/application/session_controller.dart';
+import '../../authentication/data/auth_models.dart';
+import '../../invoices/application/invoice_draft_controller.dart';
 import '../data/product_models.dart';
 import '../data/product_repository.dart';
+import 'stock_quantity.dart';
 
 class ProductListScreen extends ConsumerStatefulWidget {
   const ProductListScreen({super.key, this.pickMode = false});
@@ -25,6 +29,10 @@ class _ProductListScreenState extends ConsumerState<ProductListScreen> {
   Widget build(BuildContext context) {
     final repo = ref.watch(productRepositoryProvider);
     final categories = ref.watch(productCategoriesProvider);
+    final showStock = ref.watch(sessionProvider.select((s) => s.can(Perm.inventoryView)));
+    // While billing, show what the chosen warehouse holds.
+    final warehouseId = widget.pickMode ? ref.watch(invoiceDraftProvider.select((d) => d.warehouse?.id)) : null;
+    final stock = showStock ? ref.watch(productAvailabilityProvider(warehouseId)).valueOrNull : null;
     return Scaffold(
       appBar: AppBar(title: Text(widget.pickMode ? 'Add product' : 'Products')),
       body: PagedList<Product>(
@@ -71,6 +79,10 @@ class _ProductListScreenState extends ConsumerState<ProductListScreen> {
         ),
         itemBuilder: (context, p) => ProductTile(
           product: p,
+          // Nothing is shown until the stock has loaded, so a loading list never reads as sold out.
+          stock: stock == null || !p.isStockTracked
+              ? null
+              : StockQuantity(value: stock[p.id]?.quantity, unit: stock[p.id]?.unit ?? p.baseUnit?.code),
           onTap: () => widget.pickMode ? context.pop(p) : context.push('/products/${p.id}'),
         ),
       ),
@@ -79,10 +91,11 @@ class _ProductListScreenState extends ConsumerState<ProductListScreen> {
 }
 
 class ProductTile extends StatelessWidget {
-  const ProductTile({super.key, required this.product, this.onTap});
+  const ProductTile({super.key, required this.product, this.onTap, this.stock});
 
   final Product product;
   final VoidCallback? onTap;
+  final Widget? stock;
 
   @override
   Widget build(BuildContext context) {
@@ -112,6 +125,7 @@ class ProductTile extends StatelessWidget {
                 ),
               ]),
             ),
+            if (stock != null) ...[const SizedBox(width: 8), stock!],
             if (!p.isActive) const StatusChip('inactive') else if (!p.isSellable) const StatusChip('not sellable', tone: AppColors.warning),
             const Icon(Icons.chevron_right_rounded, color: AppColors.fgSubtle),
           ]),

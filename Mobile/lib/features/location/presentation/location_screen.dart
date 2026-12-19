@@ -82,6 +82,7 @@ class LocationScreen extends ConsumerWidget {
             const SizedBox(height: 12),
             Notice(tone: NoticeTone.warning, message: t.message!),
           ],
+          _StatusCard(state: t),
           _FixCard(state: t),
           const SizedBox(height: 12),
           _SyncCard(state: t, onUpload: ctrl.uploadNow),
@@ -273,6 +274,76 @@ class _BeaconState extends State<_Beacon> with SingleTickerProviderStateMixin {
           ),
         ]),
       );
+}
+
+enum GpsSignal { none, good, fair, poor }
+
+/// GPS signal quality from the latest fix: good <= 25 m, fair <= 50 m, poor above. No signal when
+/// tracking is on but no fix has arrived for three sampling intervals (at least 3 minutes).
+GpsSignal gpsSignal(TrackingState t, {DateTime? now}) {
+  final f = t.lastFix;
+  if (f == null) return GpsSignal.none;
+  final age = (now ?? DateTime.now().toUtc()).difference(f.timestamp);
+  final limit = Duration(seconds: t.intervalSeconds * 3 < 180 ? 180 : t.intervalSeconds * 3);
+  if (t.isTracking && age > limit) return GpsSignal.none;
+  final a = f.accuracy;
+  if (a == null) return GpsSignal.fair;
+  return a <= 25 ? GpsSignal.good : (a <= 50 ? GpsSignal.fair : GpsSignal.poor);
+}
+
+/// Tracking status: on/off, GPS signal, moving or stationary, fixes that were not saved.
+class _StatusCard extends StatelessWidget {
+  const _StatusCard({required this.state});
+
+  final TrackingState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final signal = gpsSignal(state);
+    final (signalLabel, signalColor) = switch (signal) {
+      GpsSignal.good => ('GPS signal good', AppColors.success),
+      GpsSignal.fair => ('GPS signal fair', AppColors.warning),
+      GpsSignal.poor => ('GPS signal poor', AppColors.danger),
+      GpsSignal.none => ('No GPS signal yet', AppColors.fgMuted),
+    };
+    Widget chip(String text, Color c, IconData icon) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(color: c.withValues(alpha: 0.1), borderRadius: BorderRadius.circular(999)),
+          child: Row(mainAxisSize: MainAxisSize.min, children: [
+            Icon(icon, size: 14, color: c),
+            const SizedBox(width: 5),
+            Text(text, style: TextStyle(color: c, fontSize: 12.5, fontWeight: FontWeight.w600)),
+          ]),
+        );
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: SectionCard(
+        title: 'Tracking status',
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Wrap(spacing: 8, runSpacing: 8, children: [
+            chip(state.isTracking ? 'Tracking active' : 'Tracking inactive', state.isTracking ? AppColors.success : AppColors.fgMuted,
+                state.isTracking ? Icons.radio_button_checked : Icons.radio_button_unchecked),
+            chip(signalLabel, signalColor, Icons.gps_fixed_rounded),
+            if (state.isTracking)
+              chip(state.stationary ? 'Stationary: not saving repeats' : 'Moving', state.stationary ? AppColors.fgMuted : AppColors.accent,
+                  state.stationary ? Icons.pause_circle_outline : Icons.directions_car_outlined),
+          ]),
+          const SizedBox(height: 10),
+          Text(
+            'Last update: ${state.lastFix == null ? 'none yet' : timeOfDay(state.lastFix!.timestamp)} · '
+            'Last successful upload: ${state.lastUploadAt == null ? 'not yet' : timeOfDay(state.lastUploadAt)} · '
+            '${state.pendingCount} pending',
+            style: const TextStyle(color: AppColors.fgMuted, fontSize: 12.5, height: 1.4),
+          ),
+          if (state.rejectedFixes > 0 || state.stationaryFixes > 0) ...[
+            const SizedBox(height: 4),
+            Text('Today: ${state.stationaryFixes} stationary and ${state.rejectedFixes} unreliable readings were not saved as route points.',
+                style: const TextStyle(color: AppColors.fgSubtle, fontSize: 12)),
+          ],
+        ]),
+      ),
+    );
+  }
 }
 
 /// Latest GPS fix: coordinates plus accuracy and time tiles.

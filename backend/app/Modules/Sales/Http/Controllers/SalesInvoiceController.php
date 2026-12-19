@@ -15,6 +15,7 @@ use App\Modules\Sales\Http\Resources\SalesInvoiceResource;
 use App\Modules\Sales\Models\SalesInvoice;
 use App\Modules\Sales\Services\InvoiceVisibility;
 use App\Modules\Sales\Services\SalesInvoiceService;
+use App\Modules\Sales\Services\SalesReturnService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -31,6 +32,7 @@ class SalesInvoiceController extends Controller
         private readonly InvoiceVisibility $visibility,
         private readonly CustomerVisibility $customers,
         private readonly InventoryVisibility $stock,
+        private readonly SalesReturnService $returns,
     ) {}
 
     /**
@@ -90,10 +92,29 @@ class SalesInvoiceController extends Controller
             Gate::authorize('sales.invoices.post');
         }
 
-        $invoice = DB::transaction(function () use ($data, $post): SalesInvoice {
-            $invoice = $this->invoices->createDraft($data);
+        $returned = $data['returns'] ?? [];
+        if ($returned !== []) {
+            if (! $post) {
+                throw new BusinessRuleException('RETURNS_NEED_POSTING', 'Goods returned with a sale can only be recorded when the invoice is posted.');
+            }
+            Gate::authorize('sales.returns.create');
+        }
 
-            return $post ? $this->invoices->post($invoice) : $invoice;
+        $invoice = DB::transaction(function () use ($user, $data, $post, $returned): SalesInvoice {
+            $invoice = $this->invoices->createDraft($data);
+            if (! $post) {
+                return $invoice;
+            }
+
+            return $this->invoices->post($invoice, $returned === [] ? null : function (SalesInvoice $posted) use ($user, $returned): void {
+                $this->returns->createWithoutInvoice($user, [
+                    'customer' => $posted->customer->ulid,
+                    'warehouse_id' => $posted->warehouse->ulid,
+                    'return_date' => $posted->invoice_date->toDateString(),
+                    'origin' => 'web',
+                    'items' => $returned,
+                ], $posted);
+            });
         });
 
         return ApiResponse::success(new SalesInvoiceResource($invoice->load(['branch', 'customer', 'salesRepresentative', 'items.product', 'items.taxes', 'warehouse'])), 201);

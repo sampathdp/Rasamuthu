@@ -15,6 +15,7 @@ use App\Modules\Products\Models\UnitOfMeasure;
 use App\Modules\Sales\Enums\DocumentStatus;
 use App\Modules\Sales\Models\SalesInvoice;
 use App\Modules\Sales\Services\SalesInvoiceService;
+use App\Modules\Sales\Services\SalesReturnService;
 use App\Modules\Warehouses\Models\Warehouse;
 
 /**
@@ -35,6 +36,7 @@ class SalesInvoiceSyncHandler implements SyncHandler
         private readonly CustomerVisibility $customers,
         private readonly InventoryVisibility $stock,
         private readonly InvoiceNumberBlockService $numberBlocks,
+        private readonly SalesReturnService $returns,
     ) {}
 
     public function type(): string
@@ -59,6 +61,12 @@ class SalesInvoiceSyncHandler implements SyncHandler
             'longitude' => ['nullable', 'numeric', 'between:-180,180'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'invoice_number' => ['nullable', 'string', 'max:40'],
+            'returns' => ['nullable', 'array', 'max:200'],
+            'returns.*.product_id' => ['required', 'string', 'size:26'],
+            'returns.*.unit_code' => ['required', 'string', 'max:20'],
+            'returns.*.quantity' => ['required', 'decimal:0,4', 'gt:0'],
+            'returns.*.unit_price' => ['nullable', 'decimal:0,4', 'gt:0'],
+            'returns.*.stock_condition' => ['required', 'in:sellable,damaged,expired'],
             'items' => ['required', 'array', 'min:1', 'max:200'],
             'items.*.product_id' => ['required', 'string', 'exists:products,ulid'],
             'items.*.unit_code' => ['required', 'string', 'exists:units_of_measure,code'],
@@ -78,6 +86,11 @@ class SalesInvoiceSyncHandler implements SyncHandler
         $hasFreeIssue = array_filter($payload['items'], fn (array $item): bool => (bool) ($item['is_free_issue'] ?? false)) !== [];
         if ($hasFreeIssue && ! $context->user->hasPermission('sales.free_issue.create')) {
             throw new BusinessRuleException('FREE_ISSUE_NOT_ALLOWED', 'You are not allowed to issue goods free of charge.', status: 403);
+        }
+
+        $returned = $payload['returns'] ?? [];
+        if ($returned !== [] && ! $context->user->hasPermission('sales.returns.create')) {
+            throw new BusinessRuleException('RETURN_NOT_ALLOWED', 'You are not allowed to record sales returns.', status: 403);
         }
 
         // An invoice numbered and printed on the phone keeps that number, if it was issued to this
@@ -124,7 +137,17 @@ class SalesInvoiceSyncHandler implements SyncHandler
         ]);
 
         if ($invoice->status === DocumentStatus::Draft) {
-            $invoice = $this->invoices->post($invoice);
+            $invoice = $this->invoices->post($invoice, $returned === [] ? null : function (SalesInvoice $posted) use ($context, $returned, $clientTransactionId): void {
+                $this->returns->createWithoutInvoice($context->user, [
+                    'customer' => $posted->customer->ulid,
+                    'warehouse_id' => $posted->warehouse->ulid,
+                    'return_date' => $posted->invoice_date->toDateString(),
+                    'origin' => 'mobile',
+                    'client_reference' => $clientTransactionId,
+                    'mobile_device_id' => $context->device->id,
+                    'items' => $returned,
+                ], $posted);
+            });
         }
 
         return new SyncResult('sales_invoice', (int) $invoice->id, $invoice->invoice_number, $invoice->ulid);
