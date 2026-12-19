@@ -49,6 +49,23 @@ class MasterDataPermissionsTest extends TestCase
         $this->assertNotContains('master_data.customers.manage_credit', $editorCodes, 'Credit control must never be granted implicitly.');
     }
 
+    public function test_an_existing_sales_representative_role_gains_customer_create_and_update(): void
+    {
+        $role = Role::query()->where('code', 'sales_representative')->firstOrFail();
+        $codes = ['master_data.customers.create', 'master_data.customers.update'];
+        DB::table('permission_role')->where('role_id', $role->id)
+            ->whereIn('permission_id', DB::table('permissions')->whereIn('code', $codes)->pluck('id'))
+            ->delete();
+
+        $migration = require database_path('migrations/2026_12_25_000100_let_sales_representatives_maintain_customers.php');
+        $migration->up();
+
+        $granted = $role->permissions()->pluck('code')->all();
+        foreach ($codes as $code) {
+            $this->assertContains($code, $granted);
+        }
+    }
+
     public function test_default_role_templates_keep_credit_control_with_administrators(): void
     {
         $holders = collect(PermissionRegistry::defaultRoles())

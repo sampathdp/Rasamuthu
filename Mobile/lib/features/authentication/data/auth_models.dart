@@ -71,6 +71,8 @@ DeviceApproval deviceApprovalFrom(String? status) => switch (status) {
 /// Permission codes the app checks (from `PermissionRegistry`).
 class Perm {
   static const customersView = 'master_data.customers.view';
+  static const customersCreate = 'master_data.customers.create';
+  static const customersUpdate = 'master_data.customers.update';
   static const productsView = 'master_data.products.view';
   static const warehousesView = 'master_data.warehouses.view';
   static const pricingView = 'pricing.view';

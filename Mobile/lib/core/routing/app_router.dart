@@ -11,6 +11,7 @@ import '../../features/collections/presentation/receipt_create_screen.dart';
 import '../../features/invoices/data/invoice_models.dart';
 import '../../features/customers/data/customer_models.dart';
 import '../../features/customers/presentation/customer_detail_screen.dart';
+import '../../features/customers/presentation/customer_form_screen.dart';
 import '../../features/customers/presentation/customer_list_screen.dart';
 import '../../features/dashboard/presentation/dashboard_screen.dart';
 import '../../features/invoices/presentation/invoice_create_screen.dart';
@@ -24,6 +25,7 @@ import '../../features/products/presentation/product_detail_screen.dart';
 import '../../features/products/presentation/product_list_screen.dart';
 import '../../features/stock/presentation/loading_sheet_screen.dart';
 import '../../features/stock/presentation/my_stock_screen.dart';
+import '../../features/reports/presentation/daily_summary_screen.dart';
 import '../../features/reports/presentation/sales_summary_screen.dart';
 import '../../features/profile/presentation/more_screen.dart';
 import '../../features/authentication/presentation/splash_screen.dart';
@@ -80,7 +82,10 @@ final routerProvider = Provider<GoRouter>((ref) {
           StatefulShellBranch(routes: [GoRoute(path: '/more', builder: (_, _) => const MoreScreen())]),
         ],
       ),
+      GoRoute(path: '/customers/new', builder: (_, _) => const CustomerFormScreen()),
+      GoRoute(path: '/customers/:id/edit', builder: (_, s) => CustomerFormScreen(customerId: s.pathParameters['id']!)),
       GoRoute(path: '/customers/:id', builder: (_, s) => CustomerDetailScreen(customerId: s.pathParameters['id']!)),
+      GoRoute(path: '/reports/daily-summary', builder: (_, _) => const DailySummaryScreen()),
       GoRoute(path: '/reports/sales-summary', builder: (_, _) => const SalesSummaryScreen()),
       GoRoute(path: '/stock', builder: (_, _) => const MyStockScreen()),
       GoRoute(path: '/stock/sheets/:id', builder: (_, s) => LoadingSheetScreen(sheetId: s.pathParameters['id']!)),

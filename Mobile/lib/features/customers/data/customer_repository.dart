@@ -1,4 +1,4 @@
-import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart' hide Ref;
 
 import '../../../core/api/api_client.dart';
 import '../../../core/api/paginated.dart';
@@ -25,6 +25,17 @@ class CustomerRepository {
   Future<Customer> get(String id) async =>
       Customer.fromJson(asMap(await _api.getData('master-data/customers/$id')) ?? const {});
 
+  /// [requestId] is the idempotency key: a resend with the same one does not add a second customer.
+  Future<Customer> create(Map<String, dynamic> body, {required String requestId}) async => Customer.fromJson(
+      asMap(await _api.postData('master-data/customers', body: body, idempotencyKey: requestId)) ?? const {});
+
+  Future<Customer> update(String id, Map<String, dynamic> body) async =>
+      Customer.fromJson(asMap(await _api.patchData('master-data/customers/$id', body: body)) ?? const {});
+
+  Future<List<Ref>> branches() async => (await _api.getPage(
+          'master-data/branches', (j) => Ref.fromJson(j)!, query: {'is_active': true, 'per_page': 100, 'sort': 'name'}))
+      .items;
+
   Future<CustomerSummary> summary(String id) async =>
       CustomerSummary.fromJson(asMap(await _api.getData('master-data/customers/$id/transactions')) ?? const {});
 
@@ -37,7 +48,13 @@ class CustomerRepository {
 
 final customerRepositoryProvider = Provider<CustomerRepository>((ref) => CustomerRepository(ref.watch(apiClientProvider)));
 
-final customerProvider = FutureProvider.autoDispose.family<Customer, String>(
+/// Bumped after a customer is saved, so the list loads again.
+final customerRevisionProvider = StateProvider<int>((ref) => 0);
+
+final customerBranchesProvider =
+    FutureProvider.autoDispose<List<Ref>>((ref) => ref.watch(customerRepositoryProvider).branches());
+
+final customerProvider =FutureProvider.autoDispose.family<Customer, String>(
     (ref, id) => ref.watch(customerRepositoryProvider).get(id));
 
 final customerSummaryProvider = FutureProvider.autoDispose.family<CustomerSummary, String>(

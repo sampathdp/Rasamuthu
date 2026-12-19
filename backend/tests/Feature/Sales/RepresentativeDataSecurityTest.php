@@ -283,6 +283,51 @@ class RepresentativeDataSecurityTest extends TestCase
             ->assertJsonPath('data.sales_representative.code', SalesRepresentative::query()->whereKey($ownId)->value('code'));
     }
 
+    public function test_a_representative_adds_and_edits_only_their_own_customers(): void
+    {
+        $other = $this->representative();
+        $user = $this->representativeUser(PermissionRegistry::defaultRoles()['sales_representative']['permissions']);
+        $own = SalesRepresentative::query()->where('user_id', $user->id)->firstOrFail();
+        $branch = DB::table('branches')->where('is_active', true)->value('ulid');
+        Sanctum::actingAs($user);
+
+        $id = $this->postJson('/api/v1/master-data/customers', ['name' => 'New Shop', 'branch_id' => $branch])
+            ->assertCreated()
+            ->assertJsonPath('data.sales_representative.code', $own->code)
+            ->json('data.id');
+        $this->patchJson("/api/v1/master-data/customers/{$id}", ['phone' => '0771234567'])
+            ->assertOk()
+            ->assertJsonPath('data.phone', '0771234567');
+
+        $foreign = $this->customer(['default_sales_representative_id' => $other->id]);
+        $this->patchJson("/api/v1/master-data/customers/{$foreign->ulid}", ['phone' => '0771234567'])->assertNotFound();
+        $this->putJson("/api/v1/master-data/customers/{$id}/credit", ['is_credit_allowed' => true])->assertForbidden();
+    }
+
+    public function test_a_representative_cannot_set_fields_outside_the_mobile_customer_form(): void
+    {
+        $user = $this->representativeUser(PermissionRegistry::defaultRoles()['sales_representative']['permissions']);
+        $ownId = (int) SalesRepresentative::query()->where('user_id', $user->id)->value('id');
+        $customer = $this->customer(['default_sales_representative_id' => $ownId]);
+        $customer->contacts()->create(['name' => 'Kamal', 'designation' => 'Owner']);
+        $branch = DB::table('branches')->where('is_active', true)->value('ulid');
+        $url = "/api/v1/master-data/customers/{$customer->ulid}";
+        Sanctum::actingAs($user);
+
+        $this->postJson('/api/v1/master-data/customers', ['name' => 'New Shop', 'branch_id' => $branch, 'code' => 'MINE-1'])
+            ->assertForbidden();
+        $this->patchJson($url, ['code' => 'MINE-2'])->assertForbidden();
+        $this->patchJson($url, ['latitude' => 6.9, 'longitude' => 79.8])->assertForbidden();
+        $this->patchJson($url, ['contacts' => [['name' => 'Someone else']]])->assertForbidden();
+        $this->postJson("{$url}/deactivate")->assertForbidden();
+
+        // Sending back what is already stored is not a change.
+        $this->patchJson($url, ['code' => $customer->code, 'price_list_id' => null, 'contacts' => [['name' => 'Kamal']], 'notes' => 'Call first'])
+            ->assertOk()
+            ->assertJsonPath('data.notes', 'Call first')
+            ->assertJsonPath('data.contacts.0.designation', 'Owner');
+    }
+
     public function test_changing_the_price_on_a_web_invoice_needs_the_price_override_permission(): void
     {
         $customer = $this->customer();

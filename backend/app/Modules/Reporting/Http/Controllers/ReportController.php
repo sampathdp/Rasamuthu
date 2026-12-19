@@ -3,8 +3,10 @@
 namespace App\Modules\Reporting\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Collections\Services\ReceiptVisibility;
 use App\Modules\Core\Http\ApiResponse;
 use App\Modules\Core\Support\BranchAccess;
+use App\Modules\Reporting\Reports\DailySummaryReport;
 use App\Modules\Reporting\Reports\ReceivablesAgingReport;
 use App\Modules\Reporting\Reports\SalesSummaryReport;
 use App\Modules\Sales\Services\InvoiceVisibility;
@@ -37,6 +39,24 @@ class ReportController extends Controller
         }
 
         return ApiResponse::success($report->generate($validated));
+    }
+
+    public function dailySummary(Request $request, DailySummaryReport $report, ReceiptVisibility $receipts): JsonResponse
+    {
+        $validated = $request->validate([
+            'date' => ['required', 'date_format:Y-m-d'],
+            'branch_id' => ['nullable', 'integer'],
+        ]);
+
+        $branchId = BranchAccess::lockedBranchId() ?? $validated['branch_id'] ?? null;
+
+        // Zero (a restricted user with no representative) is passed on as is: it matches nothing.
+        return ApiResponse::success($report->generate(
+            $validated['date'],
+            $branchId === null ? null : (int) $branchId,
+            $this->visibility->restrictedRepresentativeId($request->user()),
+            $receipts->restrictedRepresentativeId($request->user()),
+        ));
     }
 
     public function receivablesAging(Request $request, ReceivablesAgingReport $report): JsonResponse

@@ -687,6 +687,17 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
       'tax_total': tax?.toFixed(2),
       'grand_total': (includesTax || tax == null ? net : net + tax).toFixed(2),
       if (d.returns.isNotEmpty) 'return_total': d.returnPreview.toFixed(2),
+      if (d.returns.isNotEmpty)
+        'returns': [
+          for (final r in d.returns)
+            {
+              'product_code': r.product.code,
+              'product_name': r.product.name,
+              'quantity': r.quantity?.toFixed(4),
+              'unit_price': r.unitPrice?.toFixed(2),
+              'line_total': r.valuePreview?.toFixed(2),
+            },
+        ],
       if (d.creditPayments.isNotEmpty)
         'payments': [
           for (final p in d.creditPayments)

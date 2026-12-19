@@ -63,6 +63,26 @@ void main() {
     expect(text, contains('300.00'));
   });
 
+  test('returned goods are listed even when the invoice itself was not credited', () {
+    final invoice = SalesInvoice.fromJson({
+      'invoice_number': 'INV/2',
+      'sale_type': 'cash',
+      'status': 'posted',
+      'grand_total': '1000.00',
+      'amount_credited': '0.00',
+      'returns': [
+        {'product_name': 'Murukku', 'quantity': '2.0000', 'unit_price': '100.00', 'line_total': '200.00'},
+      ],
+      'items': <Map<String, dynamic>>[],
+    });
+    final text = ReceiptLayout().build(invoice, const ReceiptIssuer(name: 'Rasamuthu Food')).join('\n');
+    expect(text, contains('RETURNED ITEMS'));
+    expect(text, contains('1. Murukku'));
+    expect(text, contains('2 x 100.00'));
+    expect(text, contains('-200.00'));
+    expect(text, contains('800.00'));
+  });
+
   const issuer = ReceiptIssuer(name: 'Rasamuthu Food', address: 'Kotaweharagala, Wellawaya', phone: '0771234567');
 
   test('every line fits its print width', () {

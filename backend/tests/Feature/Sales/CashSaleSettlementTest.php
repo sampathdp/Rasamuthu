@@ -12,6 +12,7 @@ use App\Modules\Sales\Services\SalesInvoiceService;
 use App\Modules\Sales\Services\SalesReturnService;
 use App\Modules\Warehouses\Models\Warehouse;
 use Illuminate\Support\Facades\DB;
+use Laravel\Sanctum\Sanctum;
 use Tests\Concerns\BuildsErpFixtures;
 use Tests\Concerns\BuildsMasterDataFixtures;
 use Tests\Concerns\BuildsSalesFixtures;
@@ -96,6 +97,12 @@ class CashSaleSettlementTest extends TestCase
         $this->assertSame(PaymentStatus::Paid, $invoice->payment_status);
         $this->assertSame('0.00', (string) $invoice->balance_due);
         $this->assertEqualsWithDelta((float) $invoice->grand_total - (float) $invoice->amount_credited, (float) $receipt->total_amount, 0.001);
+
+        Sanctum::actingAs($this->userWithPermissions(['sales.invoices.view', 'sales.invoices.view_all']));
+        $this->getJson("/api/v1/sales/invoices/{$invoice->ulid}")->assertOk()
+            ->assertJsonCount(1, 'data.returns')
+            ->assertJsonPath('data.returns.0.product_code', $this->item->code)
+            ->assertJsonPath('data.returns.0.line_total', (string) $invoice->amount_credited);
         $this->assertAllJournalsBalanced();
         $this->assertReceivablesSubledgerMatchesControlAccount();
     }

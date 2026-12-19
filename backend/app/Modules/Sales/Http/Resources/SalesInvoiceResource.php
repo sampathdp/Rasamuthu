@@ -56,6 +56,14 @@ class SalesInvoiceResource extends JsonResource
             'balance_due' => (string) $this->balance_due,
             'posted_at' => $this->posted_at?->toIso8601ZuluString(),
             'payments' => $this->whenLoaded('receiptAllocations', fn () => $this->payments()),
+            'returns' => $this->whenLoaded('salesReturns', fn () => $this->salesReturns->flatMap(fn ($return) => $return->items->map(fn ($item): array => [
+                'return_number' => $return->return_number,
+                'product_code' => $item->product?->code,
+                'product_name' => $item->product?->name,
+                'quantity' => (string) $item->quantity,
+                'unit_price' => (string) $item->unit_price,
+                'line_total' => (string) $item->line_total,
+            ]))->values()),
             'items' => $this->whenLoaded('items', fn () => $this->items->map(fn ($item): array => [
                 'line_number' => $item->line_number,
                 'product_id' => $item->product?->ulid,

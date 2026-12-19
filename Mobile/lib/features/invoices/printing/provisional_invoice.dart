@@ -49,6 +49,7 @@ SalesInvoice? provisionalInvoice(OutboxEntry entry) {
     amountPaid: credit ? paid.toFixed(2) : due,
     balanceDue: credit ? balance.toFixed(2) : '0.00',
     payments: payments,
+    returns: asMapList(r['returns']).map(InvoiceLine.fromJson).toList(),
     items: [
       for (var i = 0; i < lines.length; i++)
         InvoiceLine(

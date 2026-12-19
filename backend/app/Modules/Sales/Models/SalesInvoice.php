@@ -79,6 +79,12 @@ class SalesInvoice extends Model
         return $this->hasMany(SalesInvoiceItem::class)->orderBy('line_number');
     }
 
+    /** @return HasMany<SalesReturn, $this> */
+    public function salesReturns(): HasMany
+    {
+        return $this->hasMany(SalesReturn::class)->where('status', DocumentStatus::Posted)->orderBy('id');
+    }
+
     /** @return HasMany<CustomerReceiptAllocation, $this> */
     public function receiptAllocations(): HasMany
     {

@@ -20,6 +20,7 @@ use App\Modules\MasterData\Enums\MasterDataStatus;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Arr;
 use Illuminate\Validation\Rule;
 
 /**
@@ -31,6 +32,12 @@ use Illuminate\Validation\Rule;
 class CustomerController extends Controller
 {
     private const RELATIONS = ['branch', 'category', 'salesRoute', 'salesRepresentative', 'priceList', 'paymentTerm', 'taxCategory', 'contacts', 'addresses'];
+
+    /**
+     * The fields of the mobile customer form. The representative is listed because
+     * withOwnRepresentative() already limits its value.
+     */
+    private const REPRESENTATIVE_FIELDS = ['name', 'business_name', 'branch_id', 'phone', 'email', 'vat_registration_number', 'notes', 'addresses', 'default_sales_representative_id'];
 
     public function __construct(
         private readonly CustomerService $customers,
@@ -68,7 +75,7 @@ class CustomerController extends Controller
 
     public function store(StoreCustomerRequest $request): JsonResponse
     {
-        $data = $this->withOwnRepresentative($request, $request->payload());
+        $data = $this->withOwnRepresentative($request, $this->onlyRepresentativeFields($request, $request->payload()));
 
         return ApiResponse::success(new CustomerResource($this->customers->create($data)->load(self::RELATIONS)), 201);
     }
@@ -102,7 +109,7 @@ class CustomerController extends Controller
     public function update(UpdateCustomerRequest $request, Customer $customer): CustomerResource
     {
         $this->ensureVisible($request, $customer);
-        $data = $this->withOwnRepresentative($request, $request->payload(), creating: false);
+        $data = $this->withOwnRepresentative($request, $this->onlyRepresentativeFields($request, $request->payload(), $customer), creating: false);
 
         return new CustomerResource($this->customers->update($customer, $data)->load(self::RELATIONS));
     }
@@ -120,6 +127,7 @@ class CustomerController extends Controller
     public function activate(Request $request, Customer $customer): CustomerResource
     {
         $this->ensureVisible($request, $customer);
+        $this->ensureMayChangeStatus($request);
 
         return new CustomerResource($this->customers->setStatus($customer, MasterDataStatus::Active)->load(self::RELATIONS));
     }
@@ -127,6 +135,7 @@ class CustomerController extends Controller
     public function deactivate(Request $request, Customer $customer): CustomerResource
     {
         $this->ensureVisible($request, $customer);
+        $this->ensureMayChangeStatus($request);
 
         return new CustomerResource($this->customers->setStatus($customer, MasterDataStatus::Inactive)->load(self::RELATIONS));
     }
@@ -145,6 +154,55 @@ class CustomerController extends Controller
     {
         if (! $this->visibility->canSee($this->user($request), $customer)) {
             throw new BusinessRuleException('NOT_FOUND', 'The requested resource was not found.', status: 404);
+        }
+    }
+
+    /**
+     * A user limited to their own representative may set only REPRESENTATIVE_FIELDS. Another
+     * field is accepted when it is empty on create or unchanged on update, so a form that
+     * sends every field can still save. Contacts are never rewritten for these users.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function onlyRepresentativeFields(Request $request, array $data, ?Customer $customer = null): array
+    {
+        if ($this->visibility->restrictedRepresentativeId($this->user($request)) === null) {
+            return $data;
+        }
+
+        $others = Arr::except($data, [...self::REPRESENTATIVE_FIELDS, 'contacts']);
+        $changed = $customer === null
+            ? array_keys(array_filter($others, fn (mixed $value): bool => $value !== null))
+            : array_keys((clone $customer)->fill($others)->getDirty());
+        if (array_key_exists('contacts', $data) && ! $this->sameContacts($data['contacts'], $customer)) {
+            $changed[] = 'contacts';
+        }
+
+        if ($changed !== []) {
+            throw new BusinessRuleException('FORBIDDEN', 'You cannot set these customer fields: '.implode(', ', $changed).'.', status: 403);
+        }
+
+        return Arr::except($data, 'contacts');
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $contacts
+     */
+    private function sameContacts(array $contacts, ?Customer $customer): bool
+    {
+        $stored = $customer?->contacts()->orderBy('id')->get() ?? collect();
+
+        return count($contacts) === $stored->count()
+            && collect($contacts)->values()->every(
+                fn (array $contact, int $index): bool => collect($contact)->every(fn (mixed $value, string $key): bool => $stored[$index]->getAttribute($key) == $value),
+            );
+    }
+
+    private function ensureMayChangeStatus(Request $request): void
+    {
+        if ($this->visibility->restrictedRepresentativeId($this->user($request)) !== null) {
+            throw new BusinessRuleException('FORBIDDEN', 'Only users who can see all customers can activate or deactivate customers.', status: 403);
         }
     }
 

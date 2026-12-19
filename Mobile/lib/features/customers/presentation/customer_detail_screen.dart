@@ -23,7 +23,14 @@ class CustomerDetailScreen extends ConsumerWidget {
     final customer = ref.watch(customerProvider(customerId));
     final session = ref.watch(sessionProvider);
     return Scaffold(
-      appBar: AppBar(title: const Text('Customer')),
+      appBar: AppBar(title: const Text('Customer'), actions: [
+        if (customer.valueOrNull != null && session.can(Perm.customersUpdate))
+          IconButton(
+            tooltip: 'Edit customer',
+            icon: const Icon(Icons.edit_outlined),
+            onPressed: () => context.push('/customers/$customerId/edit'),
+          ),
+      ]),
       floatingActionButton: customer.valueOrNull?.isActive == true && session.can(Perm.invoicesCreate)
           ? FloatingActionButton.extended(
               onPressed: () => context.push('/invoices/new', extra: customer.value),

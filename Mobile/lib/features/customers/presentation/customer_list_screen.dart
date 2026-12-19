@@ -5,6 +5,8 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/common.dart';
 import '../../../core/widgets/paged_list.dart';
+import '../../authentication/application/session_controller.dart';
+import '../../authentication/data/auth_models.dart';
 import '../data/customer_models.dart';
 import '../data/customer_repository.dart';
 
@@ -24,10 +26,19 @@ class _CustomerListScreenState extends ConsumerState<CustomerListScreen> {
   @override
   Widget build(BuildContext context) {
     final repo = ref.watch(customerRepositoryProvider);
+    final revision = ref.watch(customerRevisionProvider);
+    final canAdd = !widget.pickMode && ref.watch(sessionProvider).can(Perm.customersCreate);
     return Scaffold(
       appBar: AppBar(title: Text(widget.pickMode ? 'Select customer' : 'Customers')),
+      floatingActionButton: canAdd
+          ? FloatingActionButton.extended(
+              onPressed: () => context.push('/customers/new'),
+              icon: const Icon(Icons.add_business_rounded),
+              label: const Text('Add customer'),
+            )
+          : null,
       body: PagedList<Customer>(
-        reloadToken: _status,
+        reloadToken: (_status, revision),
         searchHint: 'Search name, code or phone',
         emptyTitle: 'No customers assigned',
         emptyMessage: 'Customers assigned to you in the ERP appear here.',

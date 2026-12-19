@@ -110,6 +110,7 @@ class SalesInvoice {
     this.postedAt,
     this.items = const [],
     this.payments = const [],
+    this.returns = const [],
   });
 
   final String id;
@@ -141,6 +142,9 @@ class SalesInvoice {
   final List<InvoiceLine> items;
   final List<InvoicePayment> payments;
 
+  /// Goods handed back against this invoice.
+  final List<InvoiceLine> returns;
+
   factory SalesInvoice.fromJson(Map<String, dynamic> j) => SalesInvoice(
     id: asString(j['id']) ?? '',
     invoiceNumber: asString(j['invoice_number']) ?? '',
@@ -168,6 +172,7 @@ class SalesInvoice {
     postedAt: asString(j['posted_at']),
     items: asMapList(j['items']).map(InvoiceLine.fromJson).toList(),
     payments: asMapList(j['payments']).map(InvoicePayment.fromJson).toList(),
+    returns: asMapList(j['returns']).map(InvoiceLine.fromJson).toList(),
   );
 }
 

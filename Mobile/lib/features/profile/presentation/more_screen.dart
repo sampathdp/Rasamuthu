@@ -178,6 +178,13 @@ class MoreScreen extends ConsumerWidget {
             if (session.can(Perm.salesReportsView)) ...[
               const Divider(),
               ListTile(
+                leading: const Icon(Icons.today_rounded),
+                title: const Text('Daily summary'),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: () => context.push('/reports/daily-summary'),
+              ),
+              const Divider(),
+              ListTile(
                 leading: const Icon(Icons.bar_chart_rounded),
                 title: const Text('Sales summary'),
                 trailing: const Icon(Icons.chevron_right_rounded),

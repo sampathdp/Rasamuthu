@@ -151,6 +151,12 @@ class InvoiceDocument extends StatelessWidget {
                 padding: EdgeInsets.only(top: 2),
                 child: Text('Prices include tax.', style: TextStyle(color: AppColors.fgSubtle, fontSize: 12)),
               ),
+            if (inv.returns.isNotEmpty) ...[
+              const Divider(),
+              Text('RETURNED ITEMS', style: t.labelSmall?.copyWith(color: AppColors.fgMuted, letterSpacing: 1.2)),
+              const SizedBox(height: 8),
+              for (final r in inv.returns) _LineView(line: r),
+            ],
             const SizedBox(height: 8),
             for (final p in inv.payments)
               InfoRow([p.method, if (p.reference != null && p.reference!.isNotEmpty) p.reference!].join(' · '), money(p.amount)),
@@ -220,6 +226,12 @@ String invoiceAsText(SalesInvoice inv) {
   for (final l in inv.items) {
     b.writeln('${l.productName ?? l.productCode}');
     b.writeln('  ${quantity(l.quantity)} x ${money(l.unitPrice, withCurrency: false)} = ${money(l.lineTotal, withCurrency: false)}');
+  }
+  if (inv.returns.isNotEmpty) {
+    b.writeln('Returned:');
+    for (final r in inv.returns) {
+      b.writeln('  ${r.productName ?? r.productCode}: ${quantity(r.quantity)} x ${money(r.unitPrice, withCurrency: false)} = -${money(r.lineTotal, withCurrency: false)}');
+    }
   }
   b
     ..writeln('----------------------------------------')

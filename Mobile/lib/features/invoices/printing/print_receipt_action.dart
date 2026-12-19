@@ -7,10 +7,11 @@ import '../../collections/data/collection_repository.dart';
 import '../data/invoice_models.dart';
 import 'payment_slip_layout.dart';
 import 'receipt_layout.dart';
+import 'receipt_preview_screen.dart';
 import 'receipt_printer.dart';
 
-/// Prints [invoice] on the saved Bluetooth printer, asking for one first when none is saved
-/// (or always when [choosePrinter] is set).
+/// Previews [invoice], then prints it on the saved Bluetooth printer, asking for one first when
+/// none is saved (or always when [choosePrinter] is set).
 Future<void> printInvoiceReceipt(BuildContext context, WidgetRef ref, SalesInvoice invoice, {bool choosePrinter = false}) => _printDocument(
   context,
   ref,
@@ -74,6 +75,9 @@ Future<void> _printDocument(
   }
 
   try {
+    final lines = await layout(await ref.read(receiptIssuerProvider.future));
+    if (!context.mounted) return;
+    if (!await showReceiptPreview(context, title: '$noun preview', lines: lines) || !context.mounted) return;
     var target = choosePrinter ? null : await printer.savedPrinter();
     if (target == null) {
       final paired = await printer.pairedPrinters();
@@ -83,8 +87,7 @@ Future<void> _printDocument(
       await printer.savePrinter(target);
     }
     say('Printing on ${target.name}...');
-    final issuer = await ref.read(receiptIssuerProvider.future);
-    await printer.print(target, await layout(issuer));
+    await printer.print(target, lines);
     say('$noun printed on ${target.name}.');
   } catch (e) {
     if (!context.mounted) return;

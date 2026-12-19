@@ -127,6 +127,7 @@ class SalesInvoiceController extends Controller
         return new SalesInvoiceResource($salesInvoice->load([
             'branch', 'customer', 'salesRepresentative', 'items.product', 'items.taxes', 'warehouse',
             'receiptAllocations.receipt.payments.paymentMethod', 'receiptAllocations.receipt.payments.cheque',
+            'salesReturns.items.product',
         ]));
     }
 

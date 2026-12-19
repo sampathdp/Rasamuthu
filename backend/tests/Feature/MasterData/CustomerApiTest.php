@@ -163,7 +163,7 @@ class CustomerApiTest extends TestCase
         $this->patchJson("/api/v1/master-data/customers/{$theirs->ulid}", ['name' => 'Hijacked'])->assertNotFound();
         $this->patchJson("/api/v1/master-data/customers/{$mine->ulid}", ['sales_representative_id' => $other->ulid])->assertForbidden();
 
-        $created = $this->postJson('/api/v1/master-data/customers', ['code' => 'C-NEW', 'name' => 'New', 'branch_id' => $this->branch->ulid])
+        $created = $this->postJson('/api/v1/master-data/customers', ['name' => 'New', 'branch_id' => $this->branch->ulid])
             ->assertCreated()->json('data.id');
         $this->assertSame((int) $own, (int) Customer::query()->where('ulid', $created)->value('default_sales_representative_id'));
         $this->postJson('/api/v1/master-data/customers', ['code' => 'C-NEW2', 'name' => 'New', 'branch_id' => $this->branch->ulid, 'sales_representative_id' => $other->ulid])

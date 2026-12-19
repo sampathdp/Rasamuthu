@@ -95,9 +95,25 @@ class ReceiptLayout {
     out.add(ReceiptLine('=' * width));
     out.add(ReceiptLine(pair('TOTAL', _amt(inv.grandTotal), wideWidth), ReceiptStyle.big));
     out.add(ReceiptLine('=' * width));
-    if (_nonZero(inv.amountCredited)) {
-      final net = (Dec.tryParse(inv.grandTotal) ?? Dec.zero) - (Dec.tryParse(inv.amountCredited) ?? Dec.zero);
-      out.add(ReceiptLine(pair('Returns', '-${_amt(inv.amountCredited)}', width)));
+    // A return taken after the invoice was paid credits the customer, not this invoice, so the
+    // returned lines are totalled rather than relying on the amount credited.
+    var returned = Dec.tryParse(inv.amountCredited) ?? Dec.zero;
+    if (inv.returns.isNotEmpty) {
+      returned = Dec.zero;
+      out.add(const ReceiptLine('RETURNED ITEMS', ReceiptStyle.bold));
+      for (var i = 0; i < inv.returns.length; i++) {
+        final r = inv.returns[i];
+        returned = returned + (Dec.tryParse(r.lineTotal) ?? Dec.zero);
+        for (final w in wrap('${i + 1}. ${r.productName ?? r.productCode ?? 'Item'}', width)) {
+          out.add(ReceiptLine(w));
+        }
+        out.add(ReceiptLine(pair('   ${quantity(r.quantity)} x ${_amt(r.unitPrice)}', _amt(r.lineTotal), width)));
+      }
+      out.add(ReceiptLine('-' * width));
+    }
+    if (returned > Dec.zero) {
+      final net = (Dec.tryParse(inv.grandTotal) ?? Dec.zero) - returned;
+      out.add(ReceiptLine(pair('Returns', '-${_amt(returned.toFixed(2))}', width)));
       out.add(ReceiptLine(pair('NET', _amt((net > Dec.zero ? net : Dec.zero).toFixed(2)), width), ReceiptStyle.bold));
     }
     if (credit && inv.payments.isNotEmpty) {
