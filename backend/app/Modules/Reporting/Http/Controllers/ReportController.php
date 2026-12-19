@@ -50,11 +50,10 @@ class ReportController extends Controller
 
         $branchId = BranchAccess::lockedBranchId() ?? $validated['branch_id'] ?? null;
 
-        // Zero (a restricted user with no representative) is passed on as is: it matches nothing.
         return ApiResponse::success($report->generate(
             $validated['date'],
             $branchId === null ? null : (int) $branchId,
-            $this->visibility->restrictedRepresentativeId($request->user()),
+            $this->ownRepresentativeId($request),
             $receipts->restrictedRepresentativeId($request->user()),
         ));
     }
@@ -73,10 +72,11 @@ class ReportController extends Controller
 
     /**
      * A sales representative without "sales.invoices.view_all" only reports on their own sales,
-     * whatever filter they send. Null when no such limit applies.
+     * whatever filter they send. Null when no such limit applies; zero (no linked
+     * representative) matches nothing.
      */
     private function ownRepresentativeId(Request $request): ?int
     {
-        return $this->visibility->restrictedRepresentativeId($request->user()) ?: null;
+        return $this->visibility->restrictedRepresentativeId($request->user());
     }
 }

@@ -27,7 +27,7 @@ class ReceivablesAgingReport
             ->when($branchId !== null, fn ($q) => $q->where('i.branch_id', $branchId))
             ->where('i.balance_due', '>', 0)
             ->where('i.invoice_date', '<=', $asOf)
-            ->when($salesRepresentativeId, fn ($q, $id) => $q->where('i.sales_representative_id', $id))
+            ->when($salesRepresentativeId !== null, fn ($q) => $q->where('i.sales_representative_id', $salesRepresentativeId))
             ->groupBy('c.id', 'c.ulid', 'c.code', 'c.name', 'c.credit_limit')
             ->orderBy('c.code')
             ->selectRaw('c.ulid AS customer_id, c.code, c.name, c.credit_limit, SUM(i.balance_due) AS invoice_due')
@@ -44,7 +44,7 @@ class ReceivablesAgingReport
             ->where('l.document_type', 'customer_opening_balance')
             ->when($branchId !== null, fn ($q) => $q->where('c.branch_id', $branchId))
             ->where('l.entry_date', '<=', $asOf)
-            ->when($salesRepresentativeId, fn ($q, $id) => $q->where('l.sales_representative_id', $id))
+            ->when($salesRepresentativeId !== null, fn ($q) => $q->where('l.sales_representative_id', $salesRepresentativeId))
             ->groupBy('c.ulid', 'c.code', 'c.name', 'c.credit_limit')
             ->selectRaw('c.ulid AS customer_id, c.code, c.name, c.credit_limit, SUM(l.debit - l.credit) AS opening_balance')
             ->get()
@@ -78,7 +78,7 @@ class ReceivablesAgingReport
             ->where('unallocated_amount', '>', 0)
             ->where('receipt_date', '<=', $asOf)
             // A representative must not learn about advances of customers outside their report.
-            ->when($salesRepresentativeId, fn ($q) => $q->whereIn('customer_id', DB::table('customers')->whereIn('ulid', $rows->pluck('customer_id'))->select('id')))
+            ->when($salesRepresentativeId !== null, fn ($q) => $q->whereIn('customer_id', DB::table('customers')->whereIn('ulid', $rows->pluck('customer_id'))->select('id')))
             ->groupBy('customer_id')
             ->selectRaw('customer_id, SUM(unallocated_amount) AS unallocated')
             ->pluck('unallocated', 'customer_id');

@@ -187,7 +187,7 @@ final class PermissionRegistry
                 'permissions' => ['master_data.lookups.view', 'master_data.products.view', 'master_data.customers.view',
                     'master_data.customers.create', 'master_data.customers.update', 'master_data.warehouses.view', 'pricing.view', 'inventory.view', 'inventory.loading_sheets.confirm', 'sales.invoices.view', 'sales.invoices.create',
                     'sales.returns.create', 'collections.receipts.view', 'collections.receipts.create', 'expenses.create',
-                    'expenses.view', 'mobile.sync'],
+                    'expenses.view', 'mobile.sync', 'reports.sales.view'],
             ],
             'storekeeper' => [
                 'name' => 'Storekeeper',

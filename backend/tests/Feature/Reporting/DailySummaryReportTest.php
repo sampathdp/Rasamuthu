@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Reporting;
 
+use App\Modules\AccessControl\Support\PermissionRegistry;
 use App\Modules\Sales\Models\SalesInvoice;
 use App\Modules\Sales\Services\SalesInvoiceService;
 use App\Modules\Sales\Services\SalesReturnService;
@@ -72,5 +73,12 @@ class DailySummaryReportTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.total_sales', '0.00')
             ->assertJsonPath('data.total_collections', '0.00');
+    }
+
+    public function test_the_sales_representative_role_may_open_it(): void
+    {
+        Sanctum::actingAs($this->representativeUser(PermissionRegistry::defaultRoles()['sales_representative']['permissions']));
+
+        $this->getJson(self::URL.'2026-12-05')->assertOk();
     }
 }

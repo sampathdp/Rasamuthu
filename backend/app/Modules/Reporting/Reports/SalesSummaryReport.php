@@ -36,7 +36,8 @@ class SalesSummaryReport
             ->join('customers as c', 'c.id', '=', 'd.customer_id')
             ->leftJoin('sales_routes as r', 'r.id', '=', 'd.sales_route_id')
             ->whereBetween('d.doc_date', [$filters['date_from'], $filters['date_to']])
-            ->when($filters['sales_representative_id'] ?? null, fn ($q, $id) => $q->where('d.sales_representative_id', $id))
+            // Zero is a real filter: it matches nothing.
+            ->when(isset($filters['sales_representative_id']), fn ($q) => $q->where('d.sales_representative_id', $filters['sales_representative_id']))
             ->when($filters['customer_id'] ?? null, fn ($q, $id) => $q->where('d.customer_id', $id))
             ->when($filters['branch_id'] ?? null, fn ($q, $id) => $q->where('d.branch_id', $id))
             ->groupBy($keyColumn, $labelColumn)

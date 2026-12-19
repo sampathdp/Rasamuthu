@@ -49,7 +49,7 @@ class SalesSummaryReportTest extends TestCase
             'return_date' => '2026-12-10',
             'items' => [['line_number' => 1, 'quantity' => '4', 'stock_condition' => 'sellable']],
         ]);
-        $this->actingWithPermissions(['reports.sales.view']);
+        $this->actingWithPermissions(['reports.sales.view', 'sales.invoices.view_all']);
 
         $this->getJson(self::URL)
             ->assertOk()
@@ -75,5 +75,13 @@ class SalesSummaryReportTest extends TestCase
             ->assertOk()
             ->assertJsonCount(1, 'data.rows')
             ->assertJsonPath('data.rows.0.net_sales', '1000.00');
+    }
+
+    public function test_a_restricted_user_without_a_representative_sees_nothing(): void
+    {
+        $this->postedInvoice();
+        $this->actingWithPermissions(['reports.sales.view']);
+
+        $this->getJson(self::URL)->assertOk()->assertJsonCount(0, 'data.rows');
     }
 }
