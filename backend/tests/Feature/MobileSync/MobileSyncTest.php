@@ -420,4 +420,63 @@ class MobileSyncTest extends TestCase
             ->assertJsonPath('data.results.0.status', 'rejected')
             ->assertJsonPath('data.results.0.error_code', 'INVOICE_NUMBER_USED');
     }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function creditItemWithPayments(string $clientId): array
+    {
+        $item = $this->invoiceItem($clientId);
+        $item['payload']['sale_type'] = 'credit';
+        $item['payload']['customer_id'] = $this->customer([
+            'default_sales_representative_id' => $this->representativeId,
+            'is_credit_allowed' => true, 'credit_limit' => '10000', 'credit_days' => 14,
+        ])->ulid;
+        $account = fn (int $id): string => DB::table('cash_bank_accounts')->where('id', $id)->value('ulid');
+        $float = $account($this->representativeCashAccountId($this->representativeId));
+        $item['payload']['payments'] = [
+            ['payment_method_code' => 'CASH', 'cash_bank_account_id' => $float, 'amount' => '50.00'],
+            ['payment_method_code' => 'CHEQUE', 'cash_bank_account_id' => $float, 'amount' => '60.00', 'reference' => '445566', 'cheque_date' => '2026-12-20'],
+            ['payment_method_code' => 'BANK_TRANSFER', 'cash_bank_account_id' => $account($this->bankAccountId()), 'amount' => '30.00', 'reference' => 'TRF-1'],
+        ];
+
+        return $item;
+    }
+
+    public function test_a_credit_sale_records_part_payments_by_several_methods(): void
+    {
+        $clientId = (string) Str::ulid();
+        $item = $this->creditItemWithPayments($clientId);
+
+        $this->sync([$item])->assertJsonPath('data.results.0.status', 'processed');
+        $this->sync([$item])->assertJsonPath('data.results.0.status', 'duplicate');
+
+        $invoice = DB::table('sales_invoices')->where('client_reference', $clientId)->first();
+        $this->assertSame('partial', $invoice->payment_status);
+        $this->assertSame('140.00', $invoice->amount_paid);
+        $this->assertSame('100.00', $invoice->balance_due);
+        $this->assertSame(1, DB::table('customer_receipts')->count());
+        $this->assertSame(3, DB::table('customer_receipt_payments')->count());
+        $this->assertAllJournalsBalanced();
+        $this->assertReceivablesSubledgerMatchesControlAccount();
+
+        Sanctum::actingAs($this->userWithPermissions(['sales.invoices.view', 'sales.invoices.view_all']));
+        $ulid = $invoice->ulid;
+        $this->getJson("/api/v1/sales/invoices/{$ulid}")->assertOk()
+            ->assertJsonCount(3, 'data.payments')
+            ->assertJsonPath('data.payments.1.reference', '445566')
+            ->assertJsonPath('data.payments.1.cheque_date', '2026-12-20');
+    }
+
+    public function test_part_payments_need_the_receipt_permission(): void
+    {
+        $item = $this->creditItemWithPayments((string) Str::ulid());
+        $permissionId = DB::table('permissions')->where('code', 'collections.receipts.create')->value('id');
+        DB::table('permission_role')->where('permission_id', $permissionId)->delete();
+        app(PermissionResolver::class)->flush();
+
+        $this->sync([$item])->assertJsonPath('data.results.0.error_code', 'PAYMENT_NOT_ALLOWED');
+
+        $this->assertSame(0, DB::table('sales_invoices')->count());
+    }
 }

@@ -3,6 +3,7 @@
 namespace App\Modules\MobileSync\Services;
 
 use App\Modules\Collections\Models\CustomerLedgerEntry;
+use App\Modules\Collections\Services\CollectionLookupService;
 use App\Modules\Core\Models\Branch;
 use App\Modules\Core\Models\Company;
 use App\Modules\Core\Support\BusinessClock;
@@ -35,6 +36,7 @@ class MobileSnapshotService
     public function __construct(
         private readonly CustomerVisibility $customerVisibility,
         private readonly InventoryVisibility $inventoryVisibility,
+        private readonly CollectionLookupService $collections,
     ) {}
 
     /**
@@ -79,6 +81,9 @@ class MobileSnapshotService
                 'fall_back_to_default_price_list' => (bool) config('erp.pricing.fall_back_to_default_price_list', false),
             ],
             'discount_limits' => $this->discountLimits($today),
+            // For part payments taken with a credit sale while offline.
+            'payment_methods' => $user->hasPermission('collections.receipts.create') ? $this->collections->paymentMethods() : [],
+            'collection_accounts' => $user->hasPermission('collections.receipts.create') ? $this->collections->cashBankAccounts($user) : [],
         ];
     }
 

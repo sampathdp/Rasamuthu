@@ -46,6 +46,8 @@ class OfflineResolver {
 
     if (!await _store.hasData) return null;
 
+    if (path == 'collections/payment-methods') return {'data': await _store.list('payment_methods')};
+    if (path == 'collections/cash-bank-accounts') return {'data': await _store.list('collection_accounts')};
     if (path == 'master-data/customers') return _customers(q);
     if (path == 'master-data/products') return _products(q);
     if (path == 'master-data/product-categories') return _page(await _store.list('categories'), q);

@@ -152,6 +152,8 @@ class InvoiceDocument extends StatelessWidget {
                 child: Text('Prices include tax.', style: TextStyle(color: AppColors.fgSubtle, fontSize: 12)),
               ),
             const SizedBox(height: 8),
+            for (final p in inv.payments)
+              InfoRow([p.method, if (p.reference != null && p.reference!.isNotEmpty) p.reference!].join(' · '), money(p.amount)),
             InfoRow('Paid', money(inv.amountPaid)),
             if (Dec0.nonZero(inv.amountCredited)) InfoRow('Credited', money(inv.amountCredited)),
             InfoRow('Balance due', money(inv.balanceDue), valueColor: Dec0.nonZero(inv.balanceDue) ? AppColors.danger : AppColors.success),

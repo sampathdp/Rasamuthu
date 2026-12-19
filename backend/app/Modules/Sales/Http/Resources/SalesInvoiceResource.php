@@ -55,6 +55,7 @@ class SalesInvoiceResource extends JsonResource
             'amount_credited' => (string) $this->amount_credited,
             'balance_due' => (string) $this->balance_due,
             'posted_at' => $this->posted_at?->toIso8601ZuluString(),
+            'payments' => $this->whenLoaded('receiptAllocations', fn () => $this->payments()),
             'items' => $this->whenLoaded('items', fn () => $this->items->map(fn ($item): array => [
                 'line_number' => $item->line_number,
                 'product_id' => $item->product?->ulid,
@@ -74,5 +75,45 @@ class SalesInvoiceResource extends JsonResource
                 ]) : [],
             ])),
         ];
+    }
+
+    /**
+     * What has been paid towards this invoice, tender by tender. A receipt that was split over
+     * several invoices shows as one line with the amount that went to this one.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function payments(): array
+    {
+        $lines = [];
+        foreach ($this->receiptAllocations as $allocation) {
+            $receipt = $allocation->receipt;
+            $line = [
+                'receipt_number' => $receipt->receipt_number,
+                'date' => $receipt->receipt_date->toDateString(),
+            ];
+
+            if (! Decimal::of($receipt->total_amount)->isEqualTo($allocation->amount)) {
+                $lines[] = $line + [
+                    'method' => $receipt->payments->map(fn ($p) => $p->paymentMethod->name)->unique()->implode(' + '),
+                    'amount' => (string) $allocation->amount,
+                    'reference' => null,
+                    'cheque_date' => null,
+                ];
+
+                continue;
+            }
+
+            foreach ($receipt->payments as $payment) {
+                $lines[] = $line + [
+                    'method' => $payment->paymentMethod->name,
+                    'amount' => (string) $payment->amount,
+                    'reference' => $payment->reference,
+                    'cheque_date' => $payment->cheque?->cheque_date->toDateString(),
+                ];
+            }
+        }
+
+        return $lines;
     }
 }

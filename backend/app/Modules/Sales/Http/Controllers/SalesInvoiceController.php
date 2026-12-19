@@ -124,7 +124,10 @@ class SalesInvoiceController extends Controller
     {
         $this->ensureVisible($request, $salesInvoice);
 
-        return new SalesInvoiceResource($salesInvoice->load(['branch', 'customer', 'salesRepresentative', 'items.product', 'items.taxes', 'warehouse']));
+        return new SalesInvoiceResource($salesInvoice->load([
+            'branch', 'customer', 'salesRepresentative', 'items.product', 'items.taxes', 'warehouse',
+            'receiptAllocations.receipt.payments.paymentMethod', 'receiptAllocations.receipt.payments.cheque',
+        ]));
     }
 
     public function post(Request $request, SalesInvoice $salesInvoice): SalesInvoiceResource

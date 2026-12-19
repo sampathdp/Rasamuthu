@@ -30,6 +30,8 @@ class SnapshotStore {
     'category_price_lists', 'issuer',
     'pricing',
     'discount_limits',
+    'payment_methods',
+    'collection_accounts',
   ];
 
   static const _generatedAtKey = 'snapshot_generated_at';
@@ -39,7 +41,7 @@ class SnapshotStore {
   static const historyVersionKey = 'history_version';
 
   /// Bump when a new section is added, so an updated app downloads it on its first sync.
-  static const historyVersion = '2';
+  static const historyVersion = '3';
 
   /// Saves recent invoices and receipts for the dashboard and lists. Kept apart from [save] so a
   /// failed history download never removes the daily copy.
@@ -123,7 +125,11 @@ class SnapshotStore {
       final balances = Map<String, dynamic>.from(await map('customer_balances'));
       final customerId = asString(payload['customer_id']);
       if (customerId != null) {
-        balances[customerId] = (Dec.parse(asString(balances[customerId])) + Dec.parse(netTotal)).toFixed(2);
+        var owed = Dec.parse(asString(balances[customerId])) + Dec.parse(netTotal);
+        for (final payment in asMapList(payload['payments'])) {
+          owed = owed - Dec.parse(asString(payment['amount']));
+        }
+        balances[customerId] = owed.toFixed(2);
         await _write('customer_balances', balances);
       }
     }

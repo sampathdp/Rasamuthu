@@ -64,6 +64,23 @@ class InvoiceLine {
   );
 }
 
+/// Money paid towards an invoice by one method.
+class InvoicePayment {
+  const InvoicePayment({required this.method, required this.amount, this.reference, this.chequeDate});
+
+  final String method;
+  final String amount;
+  final String? reference;
+  final String? chequeDate;
+
+  factory InvoicePayment.fromJson(Map<String, dynamic> j) => InvoicePayment(
+    method: asString(j['method']) ?? '',
+    amount: asString(j['amount']) ?? '0',
+    reference: asString(j['reference']),
+    chequeDate: asString(j['cheque_date']),
+  );
+}
+
 /// `SalesInvoiceResource` from the backend. All amounts are the server's.
 class SalesInvoice {
   const SalesInvoice({
@@ -92,6 +109,7 @@ class SalesInvoice {
     this.balanceDue,
     this.postedAt,
     this.items = const [],
+    this.payments = const [],
   });
 
   final String id;
@@ -121,6 +139,7 @@ class SalesInvoice {
   final String? balanceDue;
   final String? postedAt;
   final List<InvoiceLine> items;
+  final List<InvoicePayment> payments;
 
   factory SalesInvoice.fromJson(Map<String, dynamic> j) => SalesInvoice(
     id: asString(j['id']) ?? '',
@@ -148,6 +167,7 @@ class SalesInvoice {
     balanceDue: asString(j['balance_due']),
     postedAt: asString(j['posted_at']),
     items: asMapList(j['items']).map(InvoiceLine.fromJson).toList(),
+    payments: asMapList(j['payments']).map(InvoicePayment.fromJson).toList(),
   );
 }
 

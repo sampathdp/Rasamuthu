@@ -2,6 +2,7 @@
 
 namespace App\Modules\Sales\Models;
 
+use App\Modules\Collections\Models\CustomerReceiptAllocation;
 use App\Modules\Core\Models\Branch;
 use App\Modules\Core\Models\Concerns\BelongsToBranch;
 use App\Modules\Core\Models\Concerns\HasPublicUlid;
@@ -76,6 +77,12 @@ class SalesInvoice extends Model
     public function items(): HasMany
     {
         return $this->hasMany(SalesInvoiceItem::class)->orderBy('line_number');
+    }
+
+    /** @return HasMany<CustomerReceiptAllocation, $this> */
+    public function receiptAllocations(): HasMany
+    {
+        return $this->hasMany(CustomerReceiptAllocation::class)->where('status', 'active')->orderBy('id');
     }
 
     /** @return BelongsTo<Branch, $this> */

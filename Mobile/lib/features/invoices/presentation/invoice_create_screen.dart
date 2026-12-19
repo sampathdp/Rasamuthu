@@ -16,6 +16,7 @@ import '../../products/data/product_repository.dart';
 import '../../products/presentation/stock_quantity.dart';
 import '../application/invoice_draft_controller.dart';
 import '../data/invoice_outbox.dart';
+import 'payment_sheet.dart';
 
 class InvoiceCreateScreen extends ConsumerStatefulWidget {
   const InvoiceCreateScreen({super.key, this.initialCustomer});
@@ -48,6 +49,11 @@ class _InvoiceCreateScreenState extends ConsumerState<InvoiceCreateScreen> {
   Future<void> _addReturn() async {
     final p = await context.push<Product>('/pick/product');
     if (p != null) ref.read(invoiceDraftProvider.notifier).addReturn(p);
+  }
+
+  Future<void> _addPayment() async {
+    final payment = await showPaymentSheet(context, outstanding: ref.read(invoiceDraftProvider).balancePreview);
+    if (payment != null) ref.read(invoiceDraftProvider.notifier).addPayment(payment);
   }
 
   Future<void> _review() async {
@@ -211,6 +217,40 @@ class _InvoiceCreateScreenState extends ConsumerState<InvoiceCreateScreen> {
             ],
             _Totals(draft: draft, canPreviewTax: session.can(Perm.taxView)),
             const SizedBox(height: 12),
+            if (draft.saleType == SaleType.credit && session.can(Perm.receiptsCreate)) ...[
+              SectionCard(
+                title: 'Payment received now',
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final p in draft.payments)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: Text('${p.method.name} · ${moneyDec(p.amount)}'),
+                        subtitle: p.reference.isEmpty && p.chequeDate == null
+                            ? null
+                            : Text([if (p.reference.isNotEmpty) p.reference, if (p.chequeDate != null) businessDate(p.chequeDate)].join(' · ')),
+                        trailing: IconButton(
+                          tooltip: 'Remove payment',
+                          onPressed: () => ctrl.removePayment(p.key),
+                          icon: const Icon(Icons.delete_outline_rounded, color: AppColors.danger),
+                        ),
+                      ),
+                    if (draft.payments.isNotEmpty && draft.balancePreview != null) ...[
+                      InfoRow('Paid now', moneyDec(draft.paidPreview)),
+                      InfoRow('Balance on credit', moneyDec(draft.balancePreview!), emphasize: true),
+                      const SizedBox(height: 8),
+                    ],
+                    OutlinedButton.icon(
+                      onPressed: draft.lines.isEmpty ? null : _addPayment,
+                      icon: const Icon(Icons.payments_outlined),
+                      label: Text(draft.lines.isEmpty ? 'Add products first' : 'Add payment (cash, cheque, bank)'),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+            ],
             TextFormField(
               initialValue: draft.notes,
               maxLength: 1000,
@@ -623,6 +663,10 @@ class _ReviewSheet extends StatelessWidget {
           if (draft.returns.isNotEmpty) ...[
             InfoRow('Sales return', '- ${moneyDec(draft.returnPreview)}'),
             InfoRow('To pay (preview)', draft.netPreview == null ? '—' : moneyDec(draft.lessReturns(draft.netPreview!)), emphasize: true),
+          ],
+          if (draft.creditPayments.isNotEmpty) ...[
+            for (final p in draft.creditPayments) InfoRow('Paid by ${p.method.name}', moneyDec(p.amount)),
+            InfoRow('Balance on credit (preview)', draft.balancePreview == null ? '—' : moneyDec(draft.balancePreview!), emphasize: true),
           ],
           const SizedBox(height: 8),
           const Notice(

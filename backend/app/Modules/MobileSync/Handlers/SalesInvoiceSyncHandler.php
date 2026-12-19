@@ -2,7 +2,9 @@
 
 namespace App\Modules\MobileSync\Handlers;
 
+use App\Modules\Collections\Services\CustomerReceiptService;
 use App\Modules\Core\Exceptions\BusinessRuleException;
+use App\Modules\Core\Support\Decimal;
 use App\Modules\Customers\Models\Customer;
 use App\Modules\Customers\Services\CustomerVisibility;
 use App\Modules\Inventory\Services\InventoryVisibility;
@@ -10,6 +12,7 @@ use App\Modules\MobileSync\Contracts\SyncHandler;
 use App\Modules\MobileSync\Data\SyncContext;
 use App\Modules\MobileSync\Data\SyncResult;
 use App\Modules\MobileSync\Services\InvoiceNumberBlockService;
+use App\Modules\MobileSync\Services\SyncTenderResolver;
 use App\Modules\Products\Models\Product;
 use App\Modules\Products\Models\UnitOfMeasure;
 use App\Modules\Sales\Enums\DocumentStatus;
@@ -28,6 +31,10 @@ use App\Modules\Warehouses\Models\Warehouse;
  *
  * The customer must be assigned to the uploading representative, and free-issue lines need
  * "sales.free_issue.create" (a representative cannot give goods away at zero price by flag).
+ *
+ * A credit sale may carry part payments ("payments": cash, cheque, bank transfer). They need
+ * "collections.receipts.create" and are recorded as one receipt, allocated to the invoice in
+ * the same transaction that posts it. Money above the balance stays on the customer's account.
  */
 class SalesInvoiceSyncHandler implements SyncHandler
 {
@@ -37,6 +44,8 @@ class SalesInvoiceSyncHandler implements SyncHandler
         private readonly InventoryVisibility $stock,
         private readonly InvoiceNumberBlockService $numberBlocks,
         private readonly SalesReturnService $returns,
+        private readonly CustomerReceiptService $receipts,
+        private readonly SyncTenderResolver $tenders,
     ) {}
 
     public function type(): string
@@ -67,6 +76,7 @@ class SalesInvoiceSyncHandler implements SyncHandler
             'returns.*.quantity' => ['required', 'decimal:0,4', 'gt:0'],
             'returns.*.unit_price' => ['nullable', 'decimal:0,4', 'gt:0'],
             'returns.*.stock_condition' => ['required', 'in:sellable,damaged,expired'],
+            'payments' => ['nullable', 'array', 'max:10'],
             'items' => ['required', 'array', 'min:1', 'max:200'],
             'items.*.product_id' => ['required', 'string', 'exists:products,ulid'],
             'items.*.unit_code' => ['required', 'string', 'exists:units_of_measure,code'],
@@ -74,7 +84,7 @@ class SalesInvoiceSyncHandler implements SyncHandler
             'items.*.discount_percent' => ['nullable', 'decimal:0,4', 'between:0,100'],
             'items.*.is_free_issue' => ['nullable', 'boolean'],
             'items.*.unit_price' => ['nullable', 'decimal:0,4', 'gt:0', 'max:99999999999999'],
-        ];
+        ] + SyncTenderResolver::rules();
     }
 
     public function handle(array $payload, string $clientTransactionId, SyncContext $context): SyncResult
@@ -92,6 +102,17 @@ class SalesInvoiceSyncHandler implements SyncHandler
         if ($returned !== [] && ! $context->user->hasPermission('sales.returns.create')) {
             throw new BusinessRuleException('RETURN_NOT_ALLOWED', 'You are not allowed to record sales returns.', status: 403);
         }
+
+        $payments = $payload['payments'] ?? [];
+        if ($payments !== []) {
+            if (! $context->user->hasPermission('collections.receipts.create')) {
+                throw new BusinessRuleException('PAYMENT_NOT_ALLOWED', 'You are not allowed to collect payments.', status: 403);
+            }
+            if ($payload['sale_type'] !== 'credit') {
+                throw new BusinessRuleException('PAYMENT_ON_CASH_SALE', 'A cash sale is paid in full; part payments belong to credit sales.');
+            }
+        }
+        $tenders = $payments === [] ? [] : $this->tenders->resolve($payments, $context->salesRepresentativeId);
 
         // An invoice numbered and printed on the phone keeps that number, if it was issued to this
         // representative and no other invoice has it. Without one the server numbers it as before.
@@ -137,19 +158,54 @@ class SalesInvoiceSyncHandler implements SyncHandler
         ]);
 
         if ($invoice->status === DocumentStatus::Draft) {
-            $invoice = $this->invoices->post($invoice, $returned === [] ? null : function (SalesInvoice $posted) use ($context, $returned, $clientTransactionId): void {
-                $this->returns->createWithoutInvoice($context->user, [
-                    'customer' => $posted->customer->ulid,
-                    'warehouse_id' => $posted->warehouse->ulid,
-                    'return_date' => $posted->invoice_date->toDateString(),
-                    'origin' => 'mobile',
-                    'client_reference' => $clientTransactionId,
-                    'mobile_device_id' => $context->device->id,
-                    'items' => $returned,
-                ], $posted);
+            // Returned goods come off first, so part payments settle only what is still owed.
+            $invoice = $this->invoices->post($invoice, function (SalesInvoice $posted) use ($context, $returned, $tenders, $clientTransactionId): void {
+                if ($returned !== []) {
+                    $this->returns->createWithoutInvoice($context->user, [
+                        'customer' => $posted->customer->ulid,
+                        'warehouse_id' => $posted->warehouse->ulid,
+                        'return_date' => $posted->invoice_date->toDateString(),
+                        'origin' => 'mobile',
+                        'client_reference' => $clientTransactionId,
+                        'mobile_device_id' => $context->device->id,
+                        'items' => $returned,
+                    ], $posted);
+                }
+                if ($tenders !== []) {
+                    $this->collect($posted, $tenders, $context, $clientTransactionId);
+                }
             });
         }
 
         return new SyncResult('sales_invoice', (int) $invoice->id, $invoice->invoice_number, $invoice->ulid);
+    }
+
+    /**
+     * Records the money paid with a credit sale and allocates it to the invoice.
+     *
+     * @param  list<array{payment_method_id: int, cash_bank_account_id: int, amount: string, reference: string|null, cheque_date: string|null}>  $tenders
+     */
+    private function collect(SalesInvoice $invoice, array $tenders, SyncContext $context, string $clientTransactionId): void
+    {
+        $receipt = $this->receipts->post($this->receipts->create([
+            'branch_id' => (int) $invoice->branch_id,
+            'customer_id' => (int) $invoice->customer_id,
+            'receipt_date' => $invoice->invoice_date->toDateString(),
+            'sales_representative_id' => $context->salesRepresentativeId,
+            'origin' => 'mobile',
+            'client_reference' => $clientTransactionId,
+            'mobile_device_id' => $context->device->id,
+            'notes' => "Paid with invoice {$invoice->invoice_number}",
+            'payments' => $tenders,
+        ]));
+
+        $balance = Decimal::of($invoice->fresh()?->balance_due);
+        $amount = Decimal::of($receipt->total_amount);
+        if ($balance->isLessThan($amount)) {
+            $amount = $balance;
+        }
+        if ($amount->isPositive()) {
+            $this->receipts->allocate($receipt, [(int) $invoice->id => (string) $amount]);
+        }
     }
 }

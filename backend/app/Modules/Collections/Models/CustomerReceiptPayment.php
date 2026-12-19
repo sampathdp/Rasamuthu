@@ -2,6 +2,7 @@
 
 namespace App\Modules\Collections\Models;
 
+use App\Modules\Banking\Models\Cheque;
 use App\Modules\MasterData\Models\CashBankAccount;
 use App\Modules\MasterData\Models\PaymentMethod;
 use Illuminate\Database\Eloquent\Model;
@@ -31,6 +32,12 @@ class CustomerReceiptPayment extends Model
     public function paymentMethod(): BelongsTo
     {
         return $this->belongsTo(PaymentMethod::class);
+    }
+
+    /** @return BelongsTo<Cheque, $this> */
+    public function cheque(): BelongsTo
+    {
+        return $this->belongsTo(Cheque::class);
     }
 
     /** @return BelongsTo<CashBankAccount, $this> */

@@ -8,6 +8,7 @@ import '../../../core/utils/decimal.dart';
 import '../../../core/utils/format.dart';
 import '../../authentication/application/session_controller.dart';
 import '../../authentication/data/auth_models.dart';
+import '../../collections/data/collection_models.dart';
 import '../../customers/data/customer_models.dart';
 import '../../customers/data/customer_repository.dart';
 import '../../location/application/tracking_controller.dart';
@@ -229,6 +230,24 @@ class DraftReturn {
   );
 }
 
+/// Money the customer hands over with a credit sale. One invoice may carry several, for example
+/// part in cash and part by cheque.
+class DraftPayment {
+  const DraftPayment({this.key = 0, required this.method, required this.account, required this.amount, this.reference = '', this.chequeDate});
+
+  final int key;
+  final PaymentMethod method;
+  final CollectionAccount account;
+  final Dec amount;
+  final String reference;
+
+  /// `yyyy-MM-dd`, for cheques only.
+  final String? chequeDate;
+
+  DraftPayment withKey(int key) =>
+      DraftPayment(key: key, method: method, account: account, amount: amount, reference: reference, chequeDate: chequeDate);
+}
+
 class InvoiceDraft {
   const InvoiceDraft({
     this.customer,
@@ -236,6 +255,7 @@ class InvoiceDraft {
     this.saleType = SaleType.cash,
     this.lines = const [],
     this.returns = const [],
+    this.payments = const [],
     this.notes = '',
     this.credit = const Remote.none(),
     this.submitting = false,
@@ -247,6 +267,9 @@ class InvoiceDraft {
   final SaleType saleType;
   final List<DraftLine> lines;
   final List<DraftReturn> returns;
+
+  /// Kept while the sale type changes; only a credit sale uses them (see [creditPayments]).
+  final List<DraftPayment> payments;
   final String notes;
   final Remote<CreditCheck> credit;
   final bool submitting;
@@ -276,6 +299,25 @@ class InvoiceDraft {
   /// [total] less the returned goods, never below zero.
   Dec lessReturns(Dec total) => total > returnPreview ? total - returnPreview : Dec.zero;
 
+  List<DraftPayment> get creditPayments => saleType == SaleType.credit ? payments : const [];
+
+  Dec get paidPreview => creditPayments.fold(Dec.zero, (sum, p) => sum + p.amount);
+
+  /// The invoice total less returned goods, or null while lines are still unpriced.
+  Dec? get payablePreview {
+    final net = netPreview;
+    if (net == null) return null;
+    final tax = taxPreview;
+    return lessReturns(pricesIncludeTax || tax == null ? net : net + tax);
+  }
+
+  /// What is left after the payments entered so far, never below zero.
+  Dec? get balancePreview {
+    final payable = payablePreview;
+    if (payable == null) return null;
+    return payable > paidPreview ? payable - paidPreview : Dec.zero;
+  }
+
   bool get pricesIncludeTax => lines.any((l) => l.price.value?.pricesIncludeTax == true);
 
   bool get anyLoading => lines.any((l) => (l.price.isLoading && !l.hasPriceOverride) || l.discount.isLoading) || credit.isLoading;
@@ -304,6 +346,11 @@ class InvoiceDraft {
     for (final r in returns) {
       if (r.problem != null) out.add('Return ${r.product.code}: ${r.problem}');
     }
+    // Without a tax figure the final total is unknown; the server keeps any excess as credit.
+    final payable = payablePreview;
+    if (payable != null && (pricesIncludeTax || taxPreview != null) && paidPreview > payable) {
+      out.add('Payments are more than the invoice total.');
+    }
     return out;
   }
 
@@ -315,6 +362,7 @@ class InvoiceDraft {
     SaleType? saleType,
     List<DraftLine>? lines,
     List<DraftReturn>? returns,
+    List<DraftPayment>? payments,
     String? notes,
     Remote<CreditCheck>? credit,
     bool? submitting,
@@ -326,6 +374,7 @@ class InvoiceDraft {
     saleType: saleType ?? this.saleType,
     lines: lines ?? this.lines,
     returns: returns ?? this.returns,
+    payments: payments ?? this.payments,
     notes: notes ?? this.notes,
     credit: credit ?? this.credit,
     submitting: submitting ?? this.submitting,
@@ -357,7 +406,9 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
 
   void setCustomer(Customer customer) {
     final saleType = customer.isCreditAllowed ? state.saleType : SaleType.cash;
-    state = state.copyWith(customer: customer, saleType: saleType, credit: const Remote.none());
+    // Money taken from one customer must never move to another.
+    final payments = state.customer == null || state.customer!.id == customer.id ? state.payments : const <DraftPayment>[];
+    state = state.copyWith(customer: customer, saleType: saleType, payments: payments, credit: const Remote.none());
     // Prices can be customer-specific: refresh every line.
     for (final l in state.lines) {
       _loadPrice(l.key);
@@ -381,6 +432,10 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
   }
 
   void setNotes(String notes) => state = state.copyWith(notes: notes);
+
+  void addPayment(DraftPayment payment) => state = state.copyWith(payments: [...state.payments, payment.withKey(_nextKey++)]);
+
+  void removePayment(int key) => state = state.copyWith(payments: state.payments.where((p) => p.key != key).toList());
 
   void addProduct(Product product) {
     final existing = state.lines.where((l) => l.product.id == product.id).firstOrNull;
@@ -572,6 +627,17 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
             'is_free_issue': false,
           },
       ],
+      if (d.creditPayments.isNotEmpty)
+        'payments': [
+          for (final p in d.creditPayments)
+            {
+              'payment_method_code': p.method.code,
+              'cash_bank_account_id': p.account.id,
+              'amount': p.amount.toFixed(2),
+              if (p.reference.isNotEmpty) 'reference': p.reference,
+              if (p.chequeDate != null) 'cheque_date': p.chequeDate,
+            },
+        ],
       if (d.returns.isNotEmpty)
         'returns': [
           for (final r in d.returns)
@@ -621,6 +687,16 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
       'tax_total': tax?.toFixed(2),
       'grand_total': (includesTax || tax == null ? net : net + tax).toFixed(2),
       if (d.returns.isNotEmpty) 'return_total': d.returnPreview.toFixed(2),
+      if (d.creditPayments.isNotEmpty)
+        'payments': [
+          for (final p in d.creditPayments)
+            {
+              'method': p.method.name,
+              'amount': p.amount.toFixed(2),
+              if (p.reference.isNotEmpty) 'reference': p.reference,
+              if (p.chequeDate != null) 'cheque_date': p.chequeDate,
+            },
+        ],
       'lines': [
         for (final l in d.lines)
           {

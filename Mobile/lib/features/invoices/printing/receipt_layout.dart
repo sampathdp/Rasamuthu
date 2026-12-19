@@ -100,6 +100,21 @@ class ReceiptLayout {
       out.add(ReceiptLine(pair('Returns', '-${_amt(inv.amountCredited)}', width)));
       out.add(ReceiptLine(pair('NET', _amt((net > Dec.zero ? net : Dec.zero).toFixed(2)), width), ReceiptStyle.bold));
     }
+    if (credit && inv.payments.isNotEmpty) {
+      out.add(const ReceiptLine('Payments', ReceiptStyle.bold));
+      for (final p in inv.payments) {
+        out.add(ReceiptLine(pair(p.method, _amt(p.amount), width)));
+        final details = [
+          if (p.reference != null && p.reference!.isNotEmpty) p.chequeDate != null ? 'Cheque No ${p.reference}' : 'Ref ${p.reference}',
+          if (p.chequeDate != null) 'dated ${_date(p.chequeDate)}',
+        ].join(' ');
+        if (details.isEmpty) continue;
+        for (final l in wrap(details, width - 2)) {
+          out.add(ReceiptLine('  $l'));
+        }
+      }
+      out.add(ReceiptLine('-' * width));
+    }
     if (credit && _nonZero(inv.amountPaid)) out.add(ReceiptLine(pair('Paid', _amt(inv.amountPaid), width)));
     if (credit && inv.status == 'posted') {
       out.add(ReceiptLine(pair('Balance Due', _amt(inv.balanceDue), width), ReceiptStyle.bold));

@@ -7,6 +7,7 @@ use App\Modules\Collections\Models\CustomerReceipt;
 use App\Modules\Collections\Models\CustomerReceiptAllocation;
 use App\Modules\Collections\Models\CustomerReceiptPayment;
 use App\Modules\Collections\Services\CollectionAccountPolicy;
+use App\Modules\Collections\Services\CollectionLookupService;
 use App\Modules\Collections\Services\CustomerReceiptService;
 use App\Modules\Collections\Services\ReceiptVisibility;
 use App\Modules\Core\Exceptions\BusinessRuleException;
@@ -33,6 +34,7 @@ class CustomerReceiptController extends Controller
         private readonly ReceiptVisibility $visibility,
         private readonly CustomerVisibility $customers,
         private readonly CollectionAccountPolicy $accountPolicy,
+        private readonly CollectionLookupService $lookups,
     ) {}
 
     /**
@@ -89,16 +91,7 @@ class CustomerReceiptController extends Controller
      */
     public function paymentMethods(): JsonResponse
     {
-        return ApiResponse::success(PaymentMethod::query()->where('is_active', true)->orderBy('id')->get()->map(fn (PaymentMethod $m): array => [
-            'id' => $m->code,
-            'code' => $m->code,
-            'name' => $m->name,
-            'method_type' => $m->method_type,
-            'requires_reference' => $m->requires_reference,
-            'default_cash_bank_account_id' => $m->default_cash_bank_account_id
-                ? CashBankAccount::query()->whereKey($m->default_cash_bank_account_id)->value('ulid')
-                : null,
-        ]));
+        return ApiResponse::success($this->lookups->paymentMethods());
     }
 
     /**
@@ -107,20 +100,7 @@ class CustomerReceiptController extends Controller
      */
     public function cashBankAccounts(Request $request): JsonResponse
     {
-        $ownRepresentativeId = $this->visibility->restrictedRepresentativeId($this->user($request));
-        $accounts = CashBankAccount::query()->where('is_active', true)->orderBy('code')->get();
-        $branches = DB::table('branches')->whereIn('id', $accounts->pluck('branch_id'))->pluck('ulid', 'id');
-        $representatives = DB::table('sales_representatives')->whereIn('id', $accounts->pluck('sales_representative_id')->filter())->get(['id', 'ulid', 'code', 'name'])->keyBy('id');
-
-        return ApiResponse::success($accounts->map(fn (CashBankAccount $a): array => [
-            'id' => $a->ulid,
-            'code' => $a->code,
-            'name' => $a->name,
-            'account_kind' => $a->account_kind,
-            'branch_id' => $branches[$a->branch_id] ?? null,
-            'sales_representative' => ($rep = $representatives[$a->sales_representative_id] ?? null) ? ['id' => $rep->ulid, 'code' => $rep->code, 'name' => $rep->name] : null,
-            'is_own_float' => $ownRepresentativeId !== null && $ownRepresentativeId !== 0 && (int) $a->sales_representative_id === $ownRepresentativeId,
-        ])->values());
+        return ApiResponse::success($this->lookups->cashBankAccounts($this->user($request)));
     }
 
     /**

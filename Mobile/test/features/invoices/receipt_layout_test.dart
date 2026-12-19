@@ -40,6 +40,29 @@ SalesInvoice _invoice({String status = 'posted'}) => SalesInvoice.fromJson({
 });
 
 void main() {
+  test('a part-paid credit invoice prints each payment and the balance', () {
+    final invoice = SalesInvoice.fromJson({
+      'id': '01J',
+      'invoice_number': 'INV/1',
+      'sale_type': 'credit',
+      'status': 'posted',
+      'payment_status': 'partial',
+      'grand_total': '1000.00',
+      'amount_paid': '700.00',
+      'balance_due': '300.00',
+      'payments': [
+        {'method': 'Cash', 'amount': '200.00'},
+        {'method': 'Cheque', 'amount': '500.00', 'reference': '445566', 'cheque_date': '2026-12-20'},
+      ],
+      'items': <Map<String, dynamic>>[],
+    });
+    final text = ReceiptLayout().build(invoice, const ReceiptIssuer(name: 'Rasamuthu Food')).join('\n');
+    expect(text, contains('Payments'));
+    expect(text, contains('200.00'));
+    expect(text, contains('Cheque No 445566 dated 20/12/2026'));
+    expect(text, contains('300.00'));
+  });
+
   const issuer = ReceiptIssuer(name: 'Rasamuthu Food', address: 'Kotaweharagala, Wellawaya', phone: '0771234567');
 
   test('every line fits its print width', () {

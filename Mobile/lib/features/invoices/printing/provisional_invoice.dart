@@ -19,13 +19,22 @@ SalesInvoice? provisionalInvoice(OutboxEntry entry) {
   final lines = asMapList(r['lines']);
   final returned = Dec.tryParse(asString(r['return_total'])) ?? Dec.zero;
   final grand = Dec.tryParse(asString(r['grand_total'])) ?? Dec.zero;
-  final due = (grand > returned ? grand - returned : Dec.zero).toFixed(2);
+  final owed = grand > returned ? grand - returned : Dec.zero;
+  final due = owed.toFixed(2);
+  final payments = asMapList(r['payments']).map(InvoicePayment.fromJson).toList();
+  var paid = payments.fold(Dec.zero, (sum, p) => sum + Dec.parse(p.amount));
+  if (paid > owed) paid = owed;
+  final balance = owed - paid;
   return SalesInvoice(
     id: entry.clientTransactionId,
     invoiceNumber: number,
     saleType: asString(r['sale_type']) ?? 'cash',
     status: 'posted',
-    paymentStatus: credit ? 'unpaid' : 'paid',
+    paymentStatus: !credit || (paid > Dec.zero && balance <= Dec.zero)
+        ? 'paid'
+        : paid > Dec.zero
+        ? 'partial'
+        : 'unpaid',
     invoiceDate: asString(r['invoice_date']),
     dueDate: asString(r['invoice_date']),
     customer: Ref(id: '', code: asString(r['customer_code']), name: asString(r['customer_name'])),
@@ -37,8 +46,9 @@ SalesInvoice? provisionalInvoice(OutboxEntry entry) {
     taxTotal: asString(r['tax_total']),
     grandTotal: asString(r['grand_total']),
     amountCredited: returned.toFixed(2),
-    amountPaid: credit ? '0.00' : due,
-    balanceDue: credit ? due : '0.00',
+    amountPaid: credit ? paid.toFixed(2) : due,
+    balanceDue: credit ? balance.toFixed(2) : '0.00',
+    payments: payments,
     items: [
       for (var i = 0; i < lines.length; i++)
         InvoiceLine(

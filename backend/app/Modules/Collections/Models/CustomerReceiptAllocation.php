@@ -23,6 +23,12 @@ class CustomerReceiptAllocation extends Model
         return ['amount' => 'decimal:2', 'reversed_at' => 'datetime'];
     }
 
+    /** @return BelongsTo<CustomerReceipt, $this> */
+    public function receipt(): BelongsTo
+    {
+        return $this->belongsTo(CustomerReceipt::class, 'customer_receipt_id');
+    }
+
     /** @return BelongsTo<SalesInvoice, $this> */
     public function invoice(): BelongsTo
     {
