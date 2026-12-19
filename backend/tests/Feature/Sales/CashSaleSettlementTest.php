@@ -3,7 +3,6 @@
 namespace Tests\Feature\Sales;
 
 use App\Modules\Collections\Models\CustomerReceipt;
-use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Services\InventoryLedgerService;
 use App\Modules\Products\Models\Product;
 use App\Modules\Sales\Enums\DocumentStatus;
@@ -83,7 +82,7 @@ class CashSaleSettlementTest extends TestCase
         $invoice = $this->invoices->post(
             $this->draftInvoice($customer, $this->store, [['product' => $this->item, 'quantity' => '3']], 'cash'),
             function (SalesInvoice $posted) use ($customer): void {
-                app(SalesReturnService::class)->createWithoutInvoice(User::query()->firstOrFail(), [
+                app(SalesReturnService::class)->createWithoutInvoice($this->superAdministrator(), [
                     'customer' => $customer->ulid,
                     'warehouse_id' => $this->store->ulid,
                     'return_date' => $posted->invoice_date->toDateString(),
