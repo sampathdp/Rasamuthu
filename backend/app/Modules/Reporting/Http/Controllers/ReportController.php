@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\Collections\Services\ReceiptVisibility;
 use App\Modules\Core\Http\ApiResponse;
 use App\Modules\Core\Support\BranchAccess;
+use App\Modules\Core\Support\CostVisibility;
 use App\Modules\Reporting\Reports\DailySummaryReport;
 use App\Modules\Reporting\Reports\ItemSalesReport;
 use App\Modules\Reporting\Reports\ReceivablesAgingReport;
@@ -39,7 +40,7 @@ class ReportController extends Controller
             $validated['sales_representative_id'] = $ownId;
         }
 
-        return ApiResponse::success($report->generate($validated));
+        return ApiResponse::success($report->generate($validated, CostVisibility::allows($request)));
     }
 
     public function itemSales(Request $request, ItemSalesReport $report): JsonResponse

@@ -49,7 +49,7 @@ class SalesSummaryReportTest extends TestCase
             'return_date' => '2026-12-10',
             'items' => [['line_number' => 1, 'quantity' => '4', 'stock_condition' => 'sellable']],
         ]);
-        $this->actingWithPermissions(['reports.sales.view', 'sales.invoices.view_all']);
+        $this->actingWithPermissions(['reports.sales.view', 'sales.invoices.view_all', 'inventory.costs.view']);
 
         $this->getJson(self::URL)
             ->assertOk()
@@ -61,6 +61,18 @@ class SalesSummaryReportTest extends TestCase
             ->assertJsonPath('data.rows.0.cost', '360.00')
             ->assertJsonPath('data.rows.0.gross_margin', '240.00')
             ->assertJsonPath('data.rows.0.outstanding', '600.00');
+    }
+
+    public function test_cost_and_margin_are_left_out_without_the_cost_permission(): void
+    {
+        $this->postedInvoice();
+        $this->actingWithPermissions(['reports.sales.view', 'sales.invoices.view_all']);
+
+        $this->getJson(self::URL)
+            ->assertOk()
+            ->assertJsonPath('data.rows.0.net_sales', '1000.00')
+            ->assertJsonMissingPath('data.rows.0.cost')
+            ->assertJsonMissingPath('data.rows.0.gross_margin');
     }
 
     public function test_a_representative_only_reports_their_own_sales_whatever_they_filter_by(): void

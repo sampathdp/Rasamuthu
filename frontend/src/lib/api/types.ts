@@ -433,8 +433,9 @@ export interface SalesSummaryRow {
   net_sales: string;
   tax: string;
   gross_sales: string;
-  cost: string;
-  gross_margin: string;
+  /** Left out by the server without "inventory.costs.view". */
+  cost?: string;
+  gross_margin?: string;
   outstanding: string;
   /** Value of posted returns, already deducted from the amounts above. */
   returns_total: string;

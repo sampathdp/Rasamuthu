@@ -47,7 +47,7 @@ export function SalesSummaryView() {
     header,
     align: "right",
     cell: (r) => amount(num(r[key])),
-    csv: (r) => r[key],
+    csv: (r) => r[key] ?? "",
     total: amount(rows.reduce((a, r) => a + num(r[key]), 0)),
   });
   const columns: ReportColumn<SalesSummaryRow>[] = [

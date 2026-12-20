@@ -11,6 +11,7 @@ use Illuminate\Support\Facades\DB;
  * negative. A return without an invoice counts as a credit sale and has no route.
  * Web ERP and mobile app documents are included alike.
  * For financial totals use the Profit and Loss statement, which reads the ledger.
+ * Cost and gross margin are added only for users who may see costs (see CostVisibility).
  */
 class SalesSummaryReport
 {
@@ -26,7 +27,7 @@ class SalesSummaryReport
      * @param  array{date_from: string, date_to: string, group_by: string, sales_representative_id?: int|null, customer_id?: int|null, branch_id?: int|null}  $filters
      * @return array<string, mixed>
      */
-    public function generate(array $filters): array
+    public function generate(array $filters, bool $withCost): array
     {
         [$keyColumn, $labelColumn] = self::GROUPS[$filters['group_by']];
 
@@ -47,8 +48,8 @@ class SalesSummaryReport
             ->selectRaw("SUM(CASE WHEN d.sale_type = 'cash' THEN d.grand_total ELSE 0 END) AS cash_sales")
             ->selectRaw("SUM(CASE WHEN d.sale_type = 'credit' THEN d.grand_total ELSE 0 END) AS credit_sales")
             ->selectRaw('SUM(d.net_total) AS net_sales, SUM(d.tax_total) AS tax, SUM(d.grand_total) AS gross_sales')
-            ->selectRaw('SUM(d.cost_total) AS cost, SUM(d.net_total) - SUM(d.cost_total) AS gross_margin, SUM(d.balance_due) AS outstanding')
-            ->selectRaw('SUM(d.returns_total) AS returns_total')
+            ->when($withCost, fn ($q) => $q->selectRaw('SUM(d.cost_total) AS cost, SUM(d.net_total) - SUM(d.cost_total) AS gross_margin'))
+            ->selectRaw('SUM(d.balance_due) AS outstanding, SUM(d.returns_total) AS returns_total')
             ->get()
             // MySQL returns SUM() of an integer as a decimal string.
             ->each(fn (object $row) => $row->invoice_count = (int) $row->invoice_count);

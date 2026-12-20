@@ -18,6 +18,7 @@ import { PATHS, useAging, useCustomers, useSuppliers } from "@/lib/api/resources
 import type { AgingRow, GoodsReceivedNote, SalesSummaryRow } from "@/lib/api/types";
 import { downloadCsv } from "@/lib/csv";
 import { amount, date, int, monthLabel, moneyShort, num, pct } from "@/lib/format";
+import { useSession } from "@/lib/session";
 import { useToday } from "@/lib/use-today";
 
 /* ---------------- Purchase history ---------------- */
@@ -406,6 +407,9 @@ function monthStart(iso: string, back: number): string {
 }
 
 export function FinancialOverviewView() {
+  const { can } = useSession();
+  // The server leaves cost out for everyone else, so nothing built on it is shown.
+  const seesCost = can("inventory.costs.view");
   const today = useToday();
   const from = today ? monthStart(today, 11) : null;
 
@@ -458,16 +462,20 @@ export function FinancialOverviewView() {
     { key: "inv", header: "Invoices", align: "right", sortValue: (r) => r.invoices, cell: (r) => int(r.invoices), hideBelow: "md" },
     { key: "gross", header: "Sales incl. tax", align: "right", sortValue: (r) => r.gross, cell: (r) => amount(r.gross), hideBelow: "lg" },
     { key: "net", header: "Net sales", align: "right", sortValue: (r) => r.net, cell: (r) => amount(r.net) },
-    { key: "cost", header: "Cost of sales", align: "right", sortValue: (r) => r.cost, cell: (r) => <span className="text-fg-muted">{amount(r.cost)}</span>, hideBelow: "sm" },
-    { key: "margin", header: "Gross margin", align: "right", sortValue: (r) => r.margin, cell: (r) => <span className="font-medium">{amount(r.margin)}</span> },
-    {
-      key: "pct",
-      header: "Margin %",
-      align: "right",
-      sortValue: (r) => marginPct(r),
-      cell: (r) => <Badge tone={marginPct(r) >= 12 ? "success" : "warning"}>{pct(marginPct(r), 1)}</Badge>,
-      hideBelow: "sm",
-    },
+    ...(seesCost
+      ? ([
+        { key: "cost", header: "Cost of sales", align: "right", sortValue: (r) => r.cost, cell: (r) => <span className="text-fg-muted">{amount(r.cost)}</span>, hideBelow: "sm" },
+        { key: "margin", header: "Gross margin", align: "right", sortValue: (r) => r.margin, cell: (r) => <span className="font-medium">{amount(r.margin)}</span> },
+        {
+          key: "pct",
+          header: "Margin %",
+          align: "right",
+          sortValue: (r) => marginPct(r),
+          cell: (r) => <Badge tone={marginPct(r) >= 12 ? "success" : "warning"}>{pct(marginPct(r), 1)}</Badge>,
+          hideBelow: "sm",
+        },
+        ] satisfies Column<MonthRow>[])
+      : []),
     ...(hasPurchases
       ? [{ key: "purch", header: "Purchases", align: "right" as const, sortValue: (r: MonthRow) => r.purchases, cell: (r: MonthRow) => <span className="text-fg-muted">{amount(r.purchases)}</span>, hideBelow: "xl" as const }]
       : []),
@@ -483,7 +491,7 @@ export function FinancialOverviewView() {
       <QueryGate query={data}>
         <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
           <StatCard label="Net sales (12 months)" value={moneyShort(totals.net)} icon={TrendingUp} note="Excluding tax" />
-          <StatCard label="Gross margin" value={moneyShort(totals.margin)} icon={Percent} tone="success" note={`${pct(marginPct(totals), 1)} of net sales`} />
+          {seesCost && <StatCard label="Gross margin" value={moneyShort(totals.margin)} icon={Percent} tone="success" note={`${pct(marginPct(totals), 1)} of net sales`} />}
           {hasPurchases && <StatCard label="Purchases (12 months)" value={moneyShort(totals.purchases)} icon={ShoppingCart} tone="info" note="Posted GRNs at cost" />}
           <StatCard
             label="Cash vs credit sales"
@@ -496,12 +504,12 @@ export function FinancialOverviewView() {
         <Card className="mb-4">
           <CardHeader
             title="Monthly trading"
-            description="Net sales against cost of sales and purchases"
+            description={seesCost ? "Net sales against cost of sales and purchases" : "Net sales against purchases"}
             actions={
               <Legend
                 items={[
                   { label: "Net sales", color: "var(--chart-1)" },
-                  { label: "Cost of sales", color: "var(--chart-4)" },
+                  ...(seesCost ? [{ label: "Cost of sales", color: "var(--chart-4)" }] : []),
                   ...(hasPurchases ? [{ label: "Purchases", color: "var(--chart-2)" }] : []),
                 ]}
               />
@@ -509,11 +517,11 @@ export function FinancialOverviewView() {
           />
           <CardBody>
             <ColumnChart
-              ariaLabel="Monthly net sales, cost of sales and purchases"
+              ariaLabel="Monthly trading figures"
               labels={rows.map((r) => r.label)}
               series={[
                 { name: "Net sales", color: "var(--chart-1)", data: rows.map((r) => r.net) },
-                { name: "Cost of sales", color: "var(--chart-4)", data: rows.map((r) => r.cost) },
+                ...(seesCost ? [{ name: "Cost of sales", color: "var(--chart-4)", data: rows.map((r) => r.cost) }] : []),
                 ...(hasPurchases ? [{ name: "Purchases", color: "var(--chart-2)", data: rows.map((r) => r.purchases) }] : []),
               ]}
             />
@@ -551,7 +559,7 @@ export function FinancialOverviewView() {
             </CardBody>
           </Card>
         </div>
-        <p className="mt-3 text-[12px] text-fg-subtle">Cost of sales is the weighted average cost recorded when each invoice was posted.</p>
+        {seesCost && <p className="mt-3 text-[12px] text-fg-subtle">Cost of sales is the weighted average cost recorded when each invoice was posted.</p>}
       </QueryGate>
     </>
   );
