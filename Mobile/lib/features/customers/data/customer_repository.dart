@@ -13,12 +13,13 @@ class CustomerRepository {
 
   final ApiClient _api;
 
-  Future<Paginated<Customer>> list({int page = 1, String search = '', String? status, int perPage = 25}) =>
+  Future<Paginated<Customer>> list({int page = 1, String search = '', String? status, String? salesRouteId, int perPage = 25}) =>
       _api.getPage('master-data/customers', Customer.fromJson, query: {
         'page': page,
         'per_page': perPage,
         'search': search,
         'status': status,
+        'sales_route_id': salesRouteId,
         'sort': 'name',
       });
 

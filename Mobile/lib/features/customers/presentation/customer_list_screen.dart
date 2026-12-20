@@ -5,16 +5,21 @@ import 'package:go_router/go_router.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/common.dart';
 import '../../../core/widgets/paged_list.dart';
+import '../../../core/widgets/state_views.dart';
 import '../../authentication/application/session_controller.dart';
 import '../../authentication/data/auth_models.dart';
+import '../../routes/today_route.dart';
 import '../data/customer_models.dart';
 import '../data/customer_repository.dart';
 
 class CustomerListScreen extends ConsumerStatefulWidget {
-  const CustomerListScreen({super.key, this.pickMode = false});
+  const CustomerListScreen({super.key, this.pickMode = false, this.todayRouteOnly = false});
 
   /// When true, tapping a customer returns it (used by invoice creation).
   final bool pickMode;
+
+  /// Lists only the customers of the route chosen for today (used while billing).
+  final bool todayRouteOnly;
 
   @override
   ConsumerState<CustomerListScreen> createState() => _CustomerListScreenState();
@@ -24,12 +29,34 @@ class _CustomerListScreenState extends ConsumerState<CustomerListScreen> {
   String? _status = 'active';
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.todayRouteOnly) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) askTodayRoute(context, ref);
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final repo = ref.watch(customerRepositoryProvider);
     final revision = ref.watch(customerRevisionProvider);
     final canAdd = !widget.pickMode && ref.watch(sessionProvider).can(Perm.customersCreate);
+    final saved = widget.todayRouteOnly ? ref.watch(todayRouteProvider) : null;
+    final route = (saved?.valueOrNull?.isToday ?? false) ? saved!.valueOrNull : null;
     return Scaffold(
-      appBar: AppBar(title: Text(widget.pickMode ? 'Select customer' : 'Customers')),
+      appBar: AppBar(
+        title: Text(widget.pickMode ? 'Select customer' : 'Customers'),
+        actions: [
+          if (widget.todayRouteOnly)
+            TextButton.icon(
+              onPressed: () => askTodayRoute(context, ref, change: true),
+              icon: const Icon(Icons.alt_route_rounded),
+              label: Text(route?.label ?? 'All routes'),
+            ),
+        ],
+      ),
       floatingActionButton: canAdd
           ? FloatingActionButton.extended(
               onPressed: () => context.push('/customers/new'),
@@ -37,13 +64,16 @@ class _CustomerListScreenState extends ConsumerState<CustomerListScreen> {
               label: const Text('Add customer'),
             )
           : null,
-      body: PagedList<Customer>(
-        reloadToken: (_status, revision),
+      // Wait for the saved choice, so the unfiltered list never shows first.
+      body: (saved?.isLoading ?? false) && !saved!.hasValue
+          ? const LoadingView()
+          : PagedList<Customer>(
+        reloadToken: (_status, revision, route?.id),
         searchHint: 'Search name, code or phone',
-        emptyTitle: 'No customers assigned',
-        emptyMessage: 'Customers assigned to you in the ERP appear here.',
+        emptyTitle: route?.id == null ? 'No customers assigned' : 'No customers on this route',
+        emptyMessage: route?.id == null ? 'Customers assigned to you in the ERP appear here.' : 'Change the route at the top to see other customers.',
         emptyIcon: Icons.storefront_outlined,
-        fetch: (page, search) => repo.list(page: page, search: search, status: _status),
+        fetch: (page, search) => repo.list(page: page, search: search, status: _status, salesRouteId: route?.id),
         header: widget.pickMode
             ? null
             : Padding(

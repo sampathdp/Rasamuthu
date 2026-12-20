@@ -30,6 +30,7 @@ import '../../features/reports/presentation/item_sales_screen.dart';
 import '../../features/reports/presentation/reports_screen.dart';
 import '../../features/reports/presentation/sales_summary_screen.dart';
 import '../../features/profile/presentation/more_screen.dart';
+import '../../features/routes/today_route.dart';
 import '../../features/authentication/presentation/splash_screen.dart';
 import '../sync/sync_coordinator.dart';
 import '../theme/app_theme.dart';
@@ -108,16 +109,49 @@ final routerProvider = Provider<GoRouter>((ref) {
                 initialCustomer: s.extra is Customer ? s.extra as Customer : null,
                 invoice: s.extra is SalesInvoice ? s.extra as SalesInvoice : null,
               )),
-      GoRoute(path: '/pick/customer', builder: (_, _) => const CustomerListScreen(pickMode: true)),
+      GoRoute(
+        path: '/pick/customer',
+        builder: (_, s) => CustomerListScreen(pickMode: true, todayRouteOnly: s.uri.queryParameters['route'] == 'today'),
+      ),
       GoRoute(path: '/pick/product', builder: (_, _) => const ProductListScreen(pickMode: true)),
     ],
   );
 });
 
-class _HomeShell extends StatelessWidget {
+class _HomeShell extends ConsumerStatefulWidget {
   const _HomeShell({required this.shell});
 
   final StatefulNavigationShell shell;
+
+  @override
+  ConsumerState<_HomeShell> createState() => _HomeShellState();
+}
+
+/// Asks for today's route when the app starts, and again on return to it on a later day.
+class _HomeShellState extends ConsumerState<_HomeShell> with WidgetsBindingObserver {
+  StatefulNavigationShell get shell => widget.shell;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _askRoute());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _askRoute();
+  }
+
+  void _askRoute() {
+    if (mounted) askTodayRoute(context, ref);
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(

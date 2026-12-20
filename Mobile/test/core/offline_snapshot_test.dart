@@ -114,6 +114,17 @@ void main() {
     expect((found!['data'] as List).single['id'], _other);
   });
 
+  test('the saved copy lists the routes of its customers and filters by one', () async {
+    final data = _snapshot();
+    (data['customers'] as List).first['sales_route'] = {'id': 'r1', 'code': 'R1', 'name': 'Wellawaya town'};
+    await container.read(snapshotStoreProvider).save(data);
+
+    final routes = await resolver.get('master-data/sales-routes', {});
+    expect((routes!['data'] as List).single['id'], 'r1');
+    final onRoute = await resolver.get('master-data/customers', {'sales_route_id': 'r1'});
+    expect((onRoute!['data'] as List).single['id'], _cust);
+  });
+
   test('price comes from the customer price list, else the default list', () async {
     final own = await resolver.get('pricing/price-lookup', {'product_id': _prod, 'unit_id': _unit, 'customer_id': _cust});
     expect(own!['data']['price']['price'], '120.0000');

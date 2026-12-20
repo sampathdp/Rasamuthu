@@ -49,6 +49,7 @@ class OfflineResolver {
     if (path == 'collections/payment-methods') return {'data': await _store.list('payment_methods')};
     if (path == 'collections/cash-bank-accounts') return {'data': await _store.list('collection_accounts')};
     if (path == 'master-data/customers') return _customers(q);
+    if (path == 'master-data/sales-routes') return _page(await _salesRoutes(), q);
     if (path == 'master-data/products') return _products(q);
     if (path == 'master-data/product-categories') return _page(await _store.list('categories'), q);
     if (path == 'master-data/warehouses') return _warehouses(q);
@@ -103,11 +104,23 @@ class OfflineResolver {
 
   Future<Map<String, dynamic>> _customers(Map<String, dynamic> q) async {
     final status = asString(q['status']);
+    final route = asString(q['sales_route_id']);
     final rows = (await _store.list('customers'))
         .where((c) => status == null || c['status'] == status)
+        .where((c) => route == null || asString(asMap(c['sales_route'])?['id']) == route)
         .where((c) => _matches(c, asString(q['search']) ?? '', ['code', 'name', 'business_name', 'phone']))
         .toList();
     return _page(rows, q);
+  }
+
+  /// The routes of the saved customers: the download has no route list of its own.
+  Future<List<Map<String, dynamic>>> _salesRoutes() async {
+    final routes = <Object?, Map<String, dynamic>>{};
+    for (final customer in await _store.list('customers')) {
+      final route = asMap(customer['sales_route']);
+      if (route != null) routes[route['id']] = route;
+    }
+    return routes.values.toList()..sort((a, b) => (asString(a['name']) ?? '').compareTo(asString(b['name']) ?? ''));
   }
 
   Future<Map<String, dynamic>> _products(Map<String, dynamic> q) async {

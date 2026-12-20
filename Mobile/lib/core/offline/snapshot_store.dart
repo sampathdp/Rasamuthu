@@ -162,6 +162,8 @@ class SnapshotStore {
     return rows.isEmpty ? null : rows.first['value'] as String;
   }
 
+  Future<void> writeKv(String key, String value) async => _putKv(await _db.db, key, value);
+
   Future<void> _putKv(DatabaseExecutor db, String key, String value) =>
       db.insert('kv', {'key': key, 'value': value}, conflictAlgorithm: ConflictAlgorithm.replace);
 }

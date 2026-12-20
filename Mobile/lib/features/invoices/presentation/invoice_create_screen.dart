@@ -37,7 +37,7 @@ class _InvoiceCreateScreenState extends ConsumerState<InvoiceCreateScreen> {
   }
 
   Future<void> _pickCustomer() async {
-    final c = await context.push<Customer>('/pick/customer');
+    final c = await context.push<Customer>('/pick/customer?route=today');
     if (c != null) ref.read(invoiceDraftProvider.notifier).setCustomer(c);
   }
 
