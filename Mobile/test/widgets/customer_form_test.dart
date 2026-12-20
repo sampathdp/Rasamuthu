@@ -109,4 +109,24 @@ void main() {
     expect(addresses.first, containsPair('district', 'Monaragala'));
     expect(addresses.last, containsPair('line1', 'Store 2'));
   });
+
+  testWidgets('an existing opening balance is filled in and can be corrected', (tester) async {
+    final api = FakeApi();
+    api.reply('GET', 'master-data/customers/$_id', 200, {'data': customerJson()..['branch'] = _branch});
+    api.reply('GET', 'master-data/customers/$_id/transactions', 200, {
+      'data': {
+        'opening_balance': {'amount': '-670.00', 'editable': true},
+      },
+    });
+    api.reply('POST', 'master-data/customers/$_id/opening-balance', 201, {'data': {}});
+    await _open(tester, api, customerId: _id, overrides: [sessionProvider.overrideWith(_Administrator.new)]);
+    await tester.runAsync(() => waitFor(() => api.calls('GET', 'master-data/customers/$_id/transactions').isNotEmpty));
+    await tester.pumpAndSettle();
+
+    expect(find.text('670.00'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('customer-opening-field')), '500');
+    await _save(tester, api, 'POST', 'master-data/customers/$_id/opening-balance');
+
+    expect(api.calls('POST', 'master-data/customers/$_id/opening-balance').single.json, {'amount': '-500.00'});
+  });
 }

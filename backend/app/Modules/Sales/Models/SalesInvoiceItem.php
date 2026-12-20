@@ -3,6 +3,7 @@
 namespace App\Modules\Sales\Models;
 
 use App\Modules\Products\Models\Product;
+use App\Modules\Products\Models\UnitOfMeasure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -42,6 +43,12 @@ class SalesInvoiceItem extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    /** @return BelongsTo<UnitOfMeasure, $this> */
+    public function unit(): BelongsTo
+    {
+        return $this->belongsTo(UnitOfMeasure::class, 'unit_id');
     }
 
     /** @return HasMany<SalesInvoiceItemTax, $this> */

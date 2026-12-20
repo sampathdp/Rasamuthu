@@ -16,6 +16,12 @@ return [
     'base_currency' => env('ERP_BASE_CURRENCY', 'LKR'),
 
     /*
+    | Whether a customer's opening balance can be corrected after it was entered. Switch off
+    | once the balances brought from the old system are confirmed.
+    */
+    'customer_opening_balance_editable' => (bool) env('ERP_CUSTOMER_OPENING_BALANCE_EDITABLE', true),
+
+    /*
     | Document numbering. Format: {PREFIX}-[{BRANCH}-]{YYYY}-{NNNNNN}
     | Sequences reset each calendar year and are allocated under a row lock
     | inside the caller's database transaction (see DocumentNumberService).

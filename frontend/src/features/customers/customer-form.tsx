@@ -121,8 +121,14 @@ function CustomerForm({ customer, onClose, onSaved }: { customer: Customer | nul
     (await api.get<{ data: CustomerTransactions }>(`${PATHS.customers}/${customer!.id}/transactions`)).data,
   );
   const opening = transactions.data?.opening_balance;
-  // On edit the field stays hidden until the server has said there is no opening balance yet.
-  const openingOpen = canOpening && (!customer || opening === null);
+  // On edit the field stays hidden until the server has said there is no opening balance yet, or that it may be corrected.
+  const openingOpen = canOpening && (!customer || opening === null || opening?.editable === true);
+  // Fill in the existing balance once, so a later refresh does not overwrite what is being typed.
+  const [openingFilled, setOpeningFilled] = useState(false);
+  if (opening?.editable && !openingFilled) {
+    setOpeningFilled(true);
+    setV((prev) => ({ ...prev, opening_amount: Math.abs(Number(opening.amount)).toFixed(2), opening_type: Number(opening.amount) < 0 ? "credit" : "debit" }));
+  }
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) => {
     setV((prev) => ({ ...prev, [key]: value }));
     if (errors[key]) setErrors((prev) => ({ ...prev, [key]: undefined }));
@@ -183,10 +189,10 @@ function CustomerForm({ customer, onClose, onSaved }: { customer: Customer | nul
         ).data;
       }
 
-      // Last, because it can be posted only once.
-      if (openingOpen && Number(v.opening_amount) > 0) {
-        const amount = Number(v.opening_amount).toFixed(2);
-        await api.post(`${PATHS.customers}/${saved.id}/opening-balance`, { amount: v.opening_type === "credit" ? `-${amount}` : amount });
+      // Last, because it may be possible to post it only once. Zero is sent only to cancel an existing balance.
+      const openingValue = (v.opening_type === "credit" ? -1 : 1) * Number(v.opening_amount);
+      if (openingOpen && v.opening_amount !== "" && openingValue !== Number(opening?.amount ?? 0)) {
+        await api.post(`${PATHS.customers}/${saved.id}/opening-balance`, { amount: (openingValue || 0).toFixed(2) });
       }
 
       invalidate(PATHS.customers, PATHS.routes, PATHS.routeCustomers);
@@ -349,15 +355,15 @@ function CustomerForm({ customer, onClose, onSaved }: { customer: Customer | nul
       </FormSection>
 
       {canOpening && (openingOpen || opening) && (
-        <FormSection title="Opening balance" description="Balance brought from the old system. It can be entered only once." icon={Wallet}>
-          {opening ? (
+        <FormSection title="Opening balance" description="Balance brought from the old system." icon={Wallet}>
+          {opening && !opening.editable ? (
             <p className="col-span-full text-sm">
               LKR {Math.abs(Number(opening.amount)).toFixed(2)} {Number(opening.amount) < 0 ? "owed to the customer" : "owed by the customer"} · {opening.date} ·{" "}
               {opening.document_number}
             </p>
           ) : (
             <>
-              <Field label="Amount (LKR)" error={errors.opening_amount} hint="Leave empty if there is none. It cannot be changed after saving.">
+              <Field label="Amount (LKR)" error={errors.opening_amount} hint={opening ? "Enter 0 to cancel the balance." : "Leave empty if there is none."}>
                 {(p) => (
                   <Input {...p} type="number" min={0} step="0.01" inputMode="decimal" value={v.opening_amount} onChange={(e) => set("opening_amount", e.target.value)} />
                 )}

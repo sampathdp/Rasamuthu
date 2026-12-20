@@ -25,7 +25,9 @@ use Illuminate\Support\Facades\DB;
  *   Debit balance (customer owes us):  Dr Accounts receivable   Cr Opening balance equity
  *   Credit balance (we owe customer):  Dr Opening balance equity   Cr Accounts receivable
  *
- * A customer gets at most one opening balance, so re-running an import never doubles it.
+ * A customer has one opening balance, so re-running an import never doubles it. While
+ * "erp.customer_opening_balance_editable" is on, it can be corrected: posted journals are never
+ * changed, the difference is posted as one more journal and customer-ledger row.
  */
 class CustomerOpeningBalanceService
 {
@@ -64,22 +66,73 @@ class CustomerOpeningBalanceService
         });
     }
 
+    /**
+     * Posts the opening balance, or corrects the existing one to the given amount while editing is
+     * allowed. Zero cancels an existing balance.
+     *
+     * @param  string  $amount  signed, as for post()
+     * @return array{type: 'debit'|'credit', document_number: string, amount: string}
+     */
+    public function set(Customer $customer, string $amount, string $date): array
+    {
+        return DB::transaction(function () use ($customer, $amount, $date): array {
+            /** @var Customer $locked */
+            $locked = Customer::query()->lockForUpdate()->findOrFail($customer->id);
+            $current = $this->find((int) $locked->id);
+            if ($current === null || ! $this->isEditable()) {
+                return $this->post($locked, $amount, $date);
+            }
+
+            $value = Decimal::money($amount);
+            $difference = $value->minus(Decimal::money($current['amount']));
+            if (! $difference->isZero()) {
+                $adjustment = $this->entries((int) $locked->id)->count();
+                $this->postBalance($locked, $difference->abs(), $difference->isPositive(), $date, "adjustment-{$adjustment}");
+                $this->auditLogger->record('customer_opening_balance_changed', 'collections', $locked,
+                    ['amount' => $current['amount']], ['amount' => (string) $value, 'date' => $date]);
+            }
+
+            return [
+                'type' => $value->isNegative() ? 'credit' : 'debit',
+                'document_number' => $current['document_number'],
+                'amount' => (string) $value->abs(),
+            ];
+        });
+    }
+
+    public function isEditable(): bool
+    {
+        return (bool) config('erp.customer_opening_balance_editable');
+    }
+
     public function hasOpeningBalance(int $customerId): bool
     {
         return $this->entries($customerId)->exists();
     }
 
     /**
-     * @return array{amount: string, date: string, document_number: string}|null  amount is signed
+     * The amount is signed and includes every correction; date and number are those of the first entry.
+     *
+     * @return array{amount: string, date: string, document_number: string, editable: bool}|null
      */
     public function find(int $customerId): ?array
     {
-        $entry = $this->entries($customerId)->first(['entry_date', 'document_number', 'debit', 'credit']);
+        $entries = $this->entries($customerId)->orderBy('id')->get(['entry_date', 'document_number', 'debit', 'credit']);
+        $first = $entries->first();
+        if ($first === null) {
+            return null;
+        }
 
-        return $entry === null ? null : [
-            'amount' => (string) Decimal::money($entry->debit)->minus(Decimal::money($entry->credit)),
-            'date' => substr((string) $entry->entry_date, 0, 10),
-            'document_number' => $entry->document_number,
+        $amount = $entries->reduce(
+            fn (BigDecimal $total, object $entry): BigDecimal => $total->plus(Decimal::money($entry->debit))->minus(Decimal::money($entry->credit)),
+            BigDecimal::zero(),
+        );
+
+        return [
+            'amount' => (string) Decimal::money($amount),
+            'date' => substr((string) $first->entry_date, 0, 10),
+            'document_number' => $first->document_number,
+            'editable' => $this->isEditable(),
         ];
     }
 
@@ -91,10 +144,15 @@ class CustomerOpeningBalanceService
     /**
      * @return array{type: 'debit'|'credit', document_number: string, amount: string}
      */
-    private function postBalance(Customer $customer, BigDecimal $amount, bool $debit, string $date): array
+    private function postBalance(Customer $customer, BigDecimal $amount, bool $debit, string $date, string $sourceEvent = 'posting'): array
     {
-        $narration = ($debit ? 'Opening balance ' : 'Opening credit balance ').$customer->code;
-        $journal = $this->journals->post($this->journal($customer, $date, $narration, $amount, $debit));
+        $label = match (true) {
+            $sourceEvent !== 'posting' => 'Opening balance adjustment ',
+            $debit => 'Opening balance ',
+            default => 'Opening credit balance ',
+        };
+        $narration = $label.$customer->code;
+        $journal = $this->journals->post($this->journal($customer, $date, $narration, $amount, $debit, $sourceEvent));
 
         $this->ledger->record(
             (int) $customer->id, $date, self::DOCUMENT_TYPE, (int) $journal->id, $journal->entry_number,
@@ -106,7 +164,7 @@ class CustomerOpeningBalanceService
         return ['type' => $debit ? 'debit' : 'credit', 'document_number' => $journal->entry_number, 'amount' => (string) $amount];
     }
 
-    private function journal(Customer $customer, string $date, string $narration, BigDecimal $amount, bool $debit): JournalEntryData
+    private function journal(Customer $customer, string $date, string $narration, BigDecimal $amount, bool $debit, string $sourceEvent): JournalEntryData
     {
         $dims = ['customer_id' => (int) $customer->id];
         $receivables = $this->accounts->idFor(AccountMappingKey::AccountsReceivable);
@@ -122,7 +180,7 @@ class CustomerOpeningBalanceService
                 : [JournalLineData::debit($equity, $amount, $narration), JournalLineData::credit($receivables, $amount, $narration, $dims)],
             sourceType: self::DOCUMENT_TYPE,
             sourceId: (int) $customer->id,
-            sourceEvent: 'posting',
+            sourceEvent: $sourceEvent,
             sourceReference: $customer->code,
         );
     }

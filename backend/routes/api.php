@@ -380,6 +380,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             Route::get('sales/invoices', [SalesInvoiceController::class, 'index'])->middleware('can:sales.invoices.view')->name('sales.invoices.index');
             Route::post('sales/invoices', [SalesInvoiceController::class, 'store'])->middleware(['can:sales.invoices.create', 'idempotent'])->name('sales.invoices.store');
             Route::get('sales/invoices/{salesInvoice}', [SalesInvoiceController::class, 'show'])->middleware('can:sales.invoices.view')->name('sales.invoices.show');
+            Route::put('sales/invoices/{salesInvoice}', [SalesInvoiceController::class, 'update'])->middleware(['can:sales.invoices.edit', 'idempotent'])->name('sales.invoices.update');
             Route::post('sales/invoices/{salesInvoice}/post', [SalesInvoiceController::class, 'post'])->middleware(['can:sales.invoices.post', 'idempotent'])->name('sales.invoices.post');
             Route::post('sales/invoices/{salesInvoice}/cancel', [SalesInvoiceController::class, 'cancel'])->middleware('can:sales.invoices.cancel')->name('sales.invoices.cancel');
             Route::post('sales/invoices/{salesInvoice}/reverse', [SalesInvoiceController::class, 'reverse'])->middleware(['can:sales.invoices.cancel', 'idempotent'])->name('sales.invoices.reverse');

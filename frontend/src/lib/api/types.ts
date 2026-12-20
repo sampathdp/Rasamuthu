@@ -347,6 +347,7 @@ export interface SalesInvoice {
   prices_include_tax: boolean;
   gross_total: string;
   discount_total: string;
+  invoice_discount_amount: string;
   net_total: string;
   tax_total: string;
   grand_total: string;
@@ -359,8 +360,10 @@ export interface SalesInvoice {
     product_id: Ulid | null;
     product_code: string | null;
     product_name: string | null;
+    unit?: { id: Ulid; code: string | null; name: string | null } | null;
     quantity: string;
     unit_price: string;
+    discount_percent: string;
     gross_amount: string;
     discount_amount: string;
     net_amount: string;
@@ -388,7 +391,7 @@ export interface SalesReturn {
 
 /** The part of `GET customers/{id}/transactions` the customer form reads. */
 export interface CustomerTransactions {
-  opening_balance: { amount: string; date: DateString; document_number: string } | null;
+  opening_balance: { amount: string; date: DateString; document_number: string; editable: boolean } | null;
 }
 
 export interface CreditCheck {

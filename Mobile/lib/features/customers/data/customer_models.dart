@@ -160,10 +160,14 @@ class CustomerSummary {
     this.lastReceiptDate,
     this.lastReceiptAmount,
     this.openingBalance,
+    this.openingBalanceEditable = false,
   });
 
   /// Signed amount; null while no opening balance has been entered.
   final String? openingBalance;
+
+  /// Whether the server still allows an entered opening balance to be corrected.
+  final bool openingBalanceEditable;
   final String? outstandingBalance;
   final int invoiceCount;
   final int openInvoiceCount;
@@ -179,6 +183,7 @@ class CustomerSummary {
     final lr = asMap(j['last_receipt']);
     return CustomerSummary(
       openingBalance: asString(asMap(j['opening_balance'])?['amount']),
+      openingBalanceEditable: asMap(j['opening_balance'])?['editable'] == true,
       outstandingBalance: asString(j['outstanding_balance']),
       invoiceCount: asInt(j['invoice_count']) ?? 0,
       openInvoiceCount: asInt(j['open_invoice_count']) ?? 0,

@@ -77,6 +77,7 @@ final class PermissionRegistry
             'sales.invoices.view_all' => 'View invoices of all sales representatives',
             'sales.invoices.create' => 'Create sales invoices',
             'sales.invoices.post' => 'Approve / post sales invoices',
+            'sales.invoices.edit' => 'Edit sales invoices (a posted invoice is reversed and reissued)',
             'sales.invoices.cancel' => 'Cancel draft invoices and reverse posted invoices',
             'sales.credit_limit.override' => 'Post credit sales above the customer credit limit',
             'sales.discounts.override' => 'Apply discounts above the configured discount limits (audited)',
@@ -177,7 +178,7 @@ final class PermissionRegistry
             ],
             'sales_manager' => [
                 'name' => 'Sales Manager',
-                'permissions' => [...array_diff($byPrefix('sales.', 'collections.', 'reports.sales', 'reports.receivables'), ['sales.discounts.override']),
+                'permissions' => [...array_diff($byPrefix('sales.', 'collections.', 'reports.sales', 'reports.receivables'), ['sales.discounts.override', 'sales.invoices.edit']),
                     ...$masterDataViewAll, 'pricing.view', 'master_data.customers.create', 'master_data.customers.update',
                     'inventory.view', 'inventory.view_all', 'inventory.costs.view', 'inventory.transfer', 'gps.view', 'expenses.view', 'expenses.view_all', 'expenses.approve',
                     'distribution.routes.view', 'distribution.routes.manage'],

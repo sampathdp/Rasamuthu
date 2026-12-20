@@ -35,6 +35,8 @@ export function InvoicesView() {
 
   if (view === "new" && can("sales.invoices.create"))
     return <InvoiceEditor key={`new-${id ?? ""}`} presetCustomerId={id} onExit={() => go("")} onSaved={(i) => go(`view/${i.id}`)} />;
+  if (view === "edit" && id && can("sales.invoices.edit"))
+    return <InvoiceEdit key={`edit-${id}`} id={id} onExit={() => go(`view/${id}`)} onSaved={(i) => go(`view/${i.id}`)} />;
   if ((view === "view" || view === "edit") && id) return <InvoiceDetail key={id} id={id} onBack={() => go("")} />;
   return <InvoiceList go={go} mode="all" />;
 }
@@ -42,6 +44,20 @@ export function InvoicesView() {
 function InvoiceDetail({ id, onBack }: { id: string; onBack: () => void }) {
   const invoice = useInvoice(id);
   return <QueryGate query={invoice}>{invoice.data && <InvoiceDocument invoice={invoice.data} onBack={onBack} />}</QueryGate>;
+}
+
+function InvoiceEdit({ id, onExit, onSaved }: { id: string; onExit: () => void; onSaved: (i: SalesInvoice) => void }) {
+  const invoice = useInvoice(id);
+  return (
+    <QueryGate query={invoice}>
+      {invoice.data &&
+        (invoice.data.status === "draft" || invoice.data.status === "posted" ? (
+          <InvoiceEditor invoice={invoice.data} onExit={onExit} onSaved={onSaved} />
+        ) : (
+          <InvoiceDocument invoice={invoice.data} onBack={onExit} />
+        ))}
+    </QueryGate>
+  );
 }
 
 /** Month-to-date posted sales by day, from the sales summary report. */

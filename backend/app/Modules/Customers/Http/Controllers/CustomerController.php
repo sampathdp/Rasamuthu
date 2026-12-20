@@ -127,13 +127,14 @@ class CustomerController extends Controller
     }
 
     /**
-     * Post the customer's opening balance. Accepted once per customer (409 afterwards).
+     * Set the customer's opening balance. A later call corrects it while editing is allowed
+     * ("erp.customer_opening_balance_editable"); otherwise it is accepted once (409 afterwards).
      */
     public function storeOpeningBalance(StoreCustomerOpeningBalanceRequest $request, Customer $customer, CustomerOpeningBalanceService $openingBalances): JsonResponse
     {
         $this->ensureVisible($request, $customer);
 
-        return ApiResponse::success($openingBalances->post(
+        return ApiResponse::success($openingBalances->set(
             $customer,
             (string) $request->validated('amount'),
             $request->validated('date') ?? now()->toDateString(),

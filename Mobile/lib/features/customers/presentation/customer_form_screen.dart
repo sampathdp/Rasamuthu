@@ -75,6 +75,9 @@ class _CustomerFormState extends ConsumerState<_CustomerForm> {
 
   final _openingAmount = TextEditingController();
   bool _weOweCustomer = false;
+
+  /// The signed opening balance the customer already has, once it is filled into the fields.
+  double? _currentOpening;
   final _openingRequestId = Ulid().toString();
 
   /// Set once a new customer exists, so saving again after a later step failed does not add it twice.
@@ -144,11 +147,14 @@ class _CustomerFormState extends ConsumerState<_CustomerForm> {
         (_creditLimit.text.trim() != (c?.creditLimit ?? '') || _creditDays.text.trim() != (c?.creditDays?.toString() ?? ''));
   }
 
-  /// The signed opening balance to post, or null when none was typed.
+  /// The signed opening balance to send, or null when there is nothing to change. Zero is sent
+  /// only to cancel an existing balance.
   String? get _opening {
-    final amount = double.tryParse(_openingAmount.text.trim()) ?? 0;
-    if (amount <= 0) return null;
-    return '${_weOweCustomer ? '-' : ''}${amount.toStringAsFixed(2)}';
+    final amount = double.tryParse(_openingAmount.text.trim());
+    if (amount == null || amount < 0) return null;
+    final signed = _weOweCustomer && amount > 0 ? -amount : amount;
+    if (signed == (_currentOpening ?? 0)) return null;
+    return signed.toStringAsFixed(2);
   }
 
   Future<void> _submit() async {
@@ -181,7 +187,7 @@ class _CustomerFormState extends ConsumerState<_CustomerForm> {
             limit: _creditAllowed ? _creditLimit.text.trim() : null,
             days: _creditAllowed ? int.tryParse(_creditDays.text.trim()) : null);
       }
-      // Last, because it can be posted only once.
+      // Last, because it may be possible to post it only once.
       if (opening != null) await repo.postOpeningBalance(saved.id, opening, requestId: _openingRequestId);
       if (!mounted) return;
       ref.invalidate(customerProvider(saved.id));
@@ -309,16 +315,28 @@ class _CustomerFormState extends ConsumerState<_CustomerForm> {
 
   List<Widget> _openingFields() {
     final id = widget.customer?.id;
-    // On edit the fields appear only after the server has said there is no opening balance yet.
+    var editing = false;
+    // On edit the fields appear only after the server has said what the opening balance is.
     if (id != null) {
       final summary = ref.watch(customerSummaryProvider(id)).valueOrNull;
       if (summary == null) return const [];
-      if (summary.openingBalance != null) {
-        return [Padding(padding: const EdgeInsets.only(bottom: 14), child: Text('Opening balance: LKR ${summary.openingBalance}'))];
+      final existing = summary.openingBalance;
+      if (existing != null) {
+        if (!summary.openingBalanceEditable) {
+          return [Padding(padding: const EdgeInsets.only(bottom: 14), child: Text('Opening balance: LKR $existing'))];
+        }
+        editing = true;
+        // Filled in once, so a later refresh does not overwrite what is being typed.
+        if (_currentOpening == null) {
+          final value = double.tryParse(existing) ?? 0;
+          _currentOpening = value;
+          _weOweCustomer = value < 0;
+          _openingAmount.text = value.abs().toStringAsFixed(2);
+        }
       }
     }
     return [
-      _numberField(_openingAmount, 'customer-opening-field', 'Opening balance (LKR, once only)',
+      _numberField(_openingAmount, 'customer-opening-field', editing ? 'Opening balance (LKR)' : 'Opening balance (LKR, optional)',
           validator: (v) => v.isNotEmpty && (double.tryParse(v) ?? -1) < 0 ? 'Enter the amount without a minus sign' : null),
       SwitchListTile(
         key: const Key('customer-opening-credit-switch'),

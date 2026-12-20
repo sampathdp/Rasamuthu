@@ -59,8 +59,9 @@ class CustomerApiTest extends TestCase
         $this->assertAudited('customer_created', $customer->id);
     }
 
-    public function test_opening_balance_is_accepted_once_and_reported_with_the_transactions(): void
+    public function test_opening_balance_is_accepted_once_when_editing_is_switched_off(): void
     {
+        config(['erp.customer_opening_balance_editable' => false]);
         $this->actingWithPermissions([...self::MANAGE, 'accounting.journals.post']);
         $customer = $this->customer();
         $url = "/api/v1/master-data/customers/{$customer->ulid}";
@@ -72,7 +73,27 @@ class CustomerApiTest extends TestCase
         $this->getJson("{$url}/transactions")->assertOk()
             ->assertJsonPath('data.opening_balance.amount', '-670.00')
             ->assertJsonPath('data.opening_balance.date', '2026-12-14')
+            ->assertJsonPath('data.opening_balance.editable', false)
             ->assertJsonPath('data.outstanding_balance', '-670.00');
+    }
+
+    public function test_opening_balance_can_be_corrected_while_editing_is_allowed(): void
+    {
+        $this->actingWithPermissions([...self::MANAGE, 'accounting.journals.post']);
+        $customer = $this->customer();
+        $url = "/api/v1/master-data/customers/{$customer->ulid}";
+
+        foreach (['-670.00', '100.00', '100.00', '0', '250.50'] as $amount) {
+            $this->postJson("{$url}/opening-balance", ['amount' => $amount, 'date' => '2026-12-14'])->assertCreated();
+        }
+
+        $this->getJson("{$url}/transactions")->assertOk()
+            ->assertJsonPath('data.opening_balance.amount', '250.50')
+            ->assertJsonPath('data.opening_balance.editable', true)
+            ->assertJsonPath('data.outstanding_balance', '250.50');
+        $this->assertSame(4, DB::table('customer_ledger_entries')->where('customer_id', $customer->id)->count());
+        $this->assertReceivablesSubledgerMatchesControlAccount();
+        $this->assertAllJournalsBalanced();
     }
 
     public function test_opening_balance_needs_the_journal_posting_permission(): void

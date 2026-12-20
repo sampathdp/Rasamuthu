@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, Ban, Banknote, Info, Printer, Receipt, RotateCcw, Send } from "lucide-react";
+import { ArrowLeft, Ban, Banknote, Info, Pencil, Printer, Receipt, RotateCcw, Send } from "lucide-react";
 import { useState } from "react";
 import { CancelDialog } from "@/components/erp/cancel-dialog";
 import { DocumentSheet, TotalsTable } from "@/components/erp/document";
@@ -54,6 +54,8 @@ export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; on
   const balance = num(invoice.balance_due);
   const canReverse = posted && can("sales.invoices.cancel") && num(invoice.amount_paid) === 0 && num(invoice.amount_credited) === 0;
   const items = invoice.items ?? [];
+  // The server refuses to replace an invoice that has money or credits against it, other than a cash sale's own receipt.
+  const canEdit = can("sales.invoices.edit") && (draft || (posted && num(invoice.amount_credited) === 0 && (!credit || num(invoice.amount_paid) === 0)));
 
   const run = async (action: "post" | "cancel" | "reverse", body?: object) => {
     setBusy(true);
@@ -85,6 +87,11 @@ export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; on
             {draft && can("sales.invoices.cancel") && (
               <Button variant="ghost" icon={Ban} className="text-danger hover:text-danger" onClick={() => setConfirm("cancel")}>
                 Cancel draft
+              </Button>
+            )}
+            {canEdit && (
+              <Button variant="ghost" icon={Pencil} onClick={() => (window.location.hash = `edit/${invoice.id}`)}>
+                Edit
               </Button>
             )}
             {posted && can("sales.returns.create") && (
@@ -124,12 +131,12 @@ export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; on
         {draft && (
           <Notice tone="warning" icon={Info} title="Draft: stock and customer balance not yet updated">
             Post the invoice to deduct stock from {invoice.warehouse?.name}
-            {credit ? " and add it to the customer's outstanding balance" : ""}. Drafts cannot be edited; cancel this one and create a new invoice to make changes.
+            {credit ? " and add it to the customer's outstanding balance" : ""}. {can("sales.invoices.edit") ? "" : " Only an administrator can edit a draft; otherwise cancel it and create a new invoice."}
           </Notice>
         )}
         {posted && (
           <Notice tone="success" icon={Info} title={`Posted ${dateTime(invoice.posted_at)}`}>
-            Stock was deducted from {invoice.warehouse?.name} and the sale booked to the ledger. Posted invoices are read-only.
+            Stock was deducted from {invoice.warehouse?.name} and the sale booked to the ledger.{canEdit ? " Editing reverses this invoice and posts a corrected one." : " This invoice cannot be edited."}
           </Notice>
         )}
         {invoice.status === "cancelled" && (
@@ -239,7 +246,7 @@ export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; on
         message={
           <>
             <strong className="text-fg">{money(num(invoice.grand_total))}</strong>. Stock will be deducted from {invoice.warehouse?.name}
-            {credit ? " and the total added to the customer's outstanding balance; the credit limit is checked again" : ""}. Posted invoices cannot be edited.
+            {credit ? " and the total added to the customer's outstanding balance; the credit limit is checked again" : ""}. Once posted, only an administrator can change it.
           </>
         }
       />

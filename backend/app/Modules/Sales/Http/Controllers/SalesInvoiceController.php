@@ -80,13 +80,7 @@ class SalesInvoiceController extends Controller
     public function store(StoreSalesInvoiceRequest $request): JsonResponse
     {
         $user = $this->user($request);
-        $data = $this->withOwnRepresentativeScope($user, $request->validated()) + ['origin' => 'web'];
-        $this->stock->assertMaySellFrom($user, (int) $data['warehouse_id']);
-        $data['allow_price_override'] = $user->hasPermission('sales.prices.override');
-        $hasFreeIssue = array_filter($data['items'], fn (array $item): bool => (bool) ($item['is_free_issue'] ?? false)) !== [];
-        if ($hasFreeIssue && ! $user->hasPermission('sales.free_issue.create')) {
-            throw new BusinessRuleException('FREE_ISSUE_NOT_ALLOWED', 'You are not allowed to issue goods free of charge.', status: 403);
-        }
+        $data = $this->preparedData($user, $request->validated()) + ['origin' => 'web'];
         $post = (bool) ($data['post'] ?? false);
         if ($post) {
             Gate::authorize('sales.invoices.post');
@@ -120,12 +114,35 @@ class SalesInvoiceController extends Controller
         return ApiResponse::success(new SalesInvoiceResource($invoice->load(['branch', 'customer', 'salesRepresentative', 'items.product', 'items.taxes', 'warehouse'])), 201);
     }
 
+    /**
+     * Edit a draft or posted invoice. A posted invoice is reversed and reissued under a new
+     * number (a "reason" is then required), so the response may be a different invoice.
+     */
+    public function update(StoreSalesInvoiceRequest $request, SalesInvoice $salesInvoice): SalesInvoiceResource
+    {
+        $this->ensureVisible($request, $salesInvoice);
+        $user = $this->user($request);
+        $reason = $request->validate(['reason' => ['nullable', 'string', 'max:400']])['reason'] ?? null;
+        $data = $this->preparedData($user, $request->validated());
+        $post = (bool) ($data['post'] ?? false);
+        if ($post) {
+            Gate::authorize('sales.invoices.post');
+        }
+        if (($data['returns'] ?? []) !== []) {
+            throw new BusinessRuleException('RETURNS_NOT_EDITABLE', 'Record returned goods from the invoice, not while editing it.');
+        }
+
+        $invoice = $this->invoices->edit($salesInvoice, $data, $post, $reason);
+
+        return new SalesInvoiceResource($invoice->load(['branch', 'customer', 'salesRepresentative', 'items.product', 'items.unit', 'items.taxes', 'warehouse']));
+    }
+
     public function show(Request $request, SalesInvoice $salesInvoice): SalesInvoiceResource
     {
         $this->ensureVisible($request, $salesInvoice);
 
         return new SalesInvoiceResource($salesInvoice->load([
-            'branch', 'customer', 'salesRepresentative', 'items.product', 'items.taxes', 'warehouse',
+            'branch', 'customer', 'salesRepresentative', 'items.product', 'items.unit', 'items.taxes', 'warehouse',
             'receiptAllocations.receipt.payments.paymentMethod', 'receiptAllocations.receipt.payments.cheque',
             'salesReturns.items.product',
         ]));
@@ -188,6 +205,25 @@ class SalesInvoiceController extends Controller
         }
 
         return ['sales_representative_id' => $ownRepresentativeId] + $data;
+    }
+
+    /**
+     * The checks every invoice written from the web passes, for both creating and editing.
+     *
+     * @param  array<string, mixed>  $data
+     * @return array<string, mixed>
+     */
+    private function preparedData(User $user, array $data): array
+    {
+        $data = $this->withOwnRepresentativeScope($user, $data);
+        $this->stock->assertMaySellFrom($user, (int) $data['warehouse_id']);
+        $data['allow_price_override'] = $user->hasPermission('sales.prices.override');
+        $hasFreeIssue = array_filter($data['items'], fn (array $item): bool => (bool) ($item['is_free_issue'] ?? false)) !== [];
+        if ($hasFreeIssue && ! $user->hasPermission('sales.free_issue.create')) {
+            throw new BusinessRuleException('FREE_ISSUE_NOT_ALLOWED', 'You are not allowed to issue goods free of charge.', status: 403);
+        }
+
+        return $data;
     }
 
     private function user(Request $request): User

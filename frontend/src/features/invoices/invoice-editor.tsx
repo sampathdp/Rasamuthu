@@ -32,6 +32,11 @@ interface Line {
   /** Manual selling price; NaN means use the price list price. */
   unitPrice: number;
   discountPct: number;
+  /** Set on lines loaded from an invoice being edited, so they are saved as they were. */
+  unit?: { id: string; code: string | null };
+  isFree?: boolean;
+  /** A flat (not percentage) line discount carried over from the invoice being edited. */
+  discountAmount?: number;
 }
 
 type Condition = "sellable" | "damaged" | "expired";
@@ -55,6 +60,8 @@ interface Draft {
   notes: string;
   lines: Line[];
   returns: ReturnLine[];
+  /** Why a posted invoice is being edited. */
+  reason: string;
 }
 
 type Errors = Record<string, string>;
@@ -63,6 +70,40 @@ let lineSeq = 0;
 const newLine = (): Line => ({ key: `l${++lineSeq}`, productId: "", qty: NaN, unitPrice: NaN, discountPct: 0 });
 const newReturn = (): ReturnLine => ({ key: `r${++lineSeq}`, productId: "", qty: NaN, unitPrice: NaN, condition: "sellable" });
 const decimal = (n: number, places: number) => String(Number(n.toFixed(places)));
+
+/** The editor's form values for an invoice being edited. */
+function draftFrom(invoice: SalesInvoice): Draft {
+  const items = invoice.items ?? [];
+  // An invoice-level discount is spread over the lines, so take each line's share back out.
+  const invoiceDiscount = num(invoice.invoice_discount_amount);
+  const chargeable = items.filter((i) => !i.is_free_issue);
+  const afterDiscounts = chargeable.reduce((a, i) => a + num(i.gross_amount) - num(i.discount_amount), 0);
+  const keep = afterDiscounts > 0 ? afterDiscounts / (afterDiscounts + invoiceDiscount) : 1;
+  return {
+    date: invoice.invoice_date,
+    customerId: invoice.customer?.id ?? "",
+    warehouseId: invoice.warehouse?.id ?? "",
+    repId: invoice.sales_representative?.id ?? "none",
+    saleType: invoice.sale_type,
+    notes: invoice.notes ?? "",
+    returns: [],
+    reason: "",
+    lines: items.map((i) => {
+      const percent = num(i.discount_percent);
+      const flat = Math.round((num(i.gross_amount) - (num(i.gross_amount) - num(i.discount_amount)) / keep) * 100) / 100;
+      return {
+        key: `l${++lineSeq}`,
+        productId: i.product_id ?? "",
+        qty: num(i.quantity),
+        unitPrice: i.is_free_issue ? NaN : num(i.unit_price),
+        discountPct: percent,
+        unit: i.unit ? { id: i.unit.id, code: i.unit.code } : undefined,
+        isFree: i.is_free_issue,
+        discountAmount: !percent && flat > 0 ? flat : undefined,
+      };
+    }),
+  };
+}
 
 /** Price lookups are cached per product, customer and date for the life of the page. */
 const lookupCache = new Map<string, Promise<PriceLookup | null>>();
@@ -122,7 +163,9 @@ function mapServerErrors(fields: Record<string, string>, v: Draft): Errors {
   return out;
 }
 
-export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCustomerId?: string; onExit: () => void; onSaved: (i: SalesInvoice) => void }) {
+export function InvoiceEditor({ presetCustomerId, invoice, onExit, onSaved }: { presetCustomerId?: string; invoice?: SalesInvoice; onExit: () => void; onSaved: (i: SalesInvoice) => void }) {
+  /** Editing a posted invoice reverses it and posts a replacement. */
+  const replacing = invoice?.status === "posted";
   const toast = useToast();
   const today = useToday();
   const { can } = useSession();
@@ -132,7 +175,9 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
   const repsQuery = useReps();
   const balances = useBalances(can("inventory.view"));
 
-  const [v, setV] = useState<Draft>({ date: "", customerId: presetCustomerId ?? "", warehouseId: "", repId: "", saleType: "", notes: "", lines: [newLine()], returns: [] });
+  const [v, setV] = useState<Draft>(() =>
+    invoice ? draftFrom(invoice) : { date: "", customerId: presetCustomerId ?? "", warehouseId: "", repId: "", saleType: "", notes: "", lines: [newLine()], returns: [], reason: "" },
+  );
   const [errors, setErrors] = useState<Errors>({});
   const [submitted, setSubmitted] = useState(false);
   const [confirmPost, setConfirmPost] = useState(false);
@@ -155,7 +200,16 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
   const repId = v.repId === "" ? (customer?.sales_representative?.id ?? "") : v.repId === "none" ? "" : v.repId;
   const current = (): Draft => ({ ...v, date: invoiceDate, warehouseId, saleType, repId });
 
-  const stock = useMemo(() => stockIndex(balances.data, warehouseId), [balances.data, warehouseId]);
+  const stock = useMemo(() => {
+    const index = new Map(stockIndex(balances.data, warehouseId));
+    // Reversing the invoice being replaced puts its goods back before the new one takes them.
+    if (replacing && warehouseId === invoice?.warehouse?.id) {
+      for (const i of invoice.items ?? []) {
+        if (i.product_id) index.set(i.product_id, (index.get(i.product_id) ?? 0) + num(i.quantity));
+      }
+    }
+    return index;
+  }, [balances.data, warehouseId, replacing, invoice]);
   const filled = v.lines.filter((l) => l.productId);
   const returned = v.returns.filter((l) => l.productId);
   const productIds = [...new Set([...filled, ...returned].map((l) => l.productId))].sort();
@@ -180,12 +234,16 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
       const price = linePrice(l);
       if (price == null || !(l.qty > 0)) return acc;
       const gross = price * l.qty;
-      const discount = (gross * (l.discountPct || 0)) / 100;
+      const discount = l.discountAmount ?? (gross * (l.discountPct || 0)) / 100;
       return { gross: acc.gross + gross, discount: acc.discount + discount };
     },
     { gross: 0, discount: 0 },
   );
+  estimate.discount += num(invoice?.invoice_discount_amount);
   const estimatedNet = estimate.gross - estimate.discount;
+  // The invoice being replaced is still in the customer's outstanding balance until it is reversed.
+  const replacedCredit = replacing && invoice.sale_type === "credit" && invoice.customer?.id === v.customerId ? num(invoice.grand_total) : 0;
+  const creditAmount = Math.max(0, estimatedNet - replacedCredit);
   const returnPrice = (l: ReturnLine): number | null => (Number.isFinite(l.unitPrice) ? l.unitPrice : l.productId ? listPriceOf(l.productId) : null);
   const returnValue = returned.reduce((sum, l) => sum + (l.qty > 0 ? (returnPrice(l) ?? 0) * l.qty : 0), 0);
   const netToPay = Math.max(0, estimatedNet - returnValue);
@@ -193,8 +251,8 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
   const unpriced = filled.filter((l) => linePrice(l) == null).length;
 
   const credit = useQuery<CreditCheck>(
-    customer && saleType === "credit" ? `commercial/credit-check:${customer.id}:${estimatedNet.toFixed(2)}` : null,
-    async () => (await api.get<{ data: CreditCheck }>(`commercial/customers/${customer!.id}/credit-check`, { amount: estimatedNet.toFixed(2) })).data,
+    customer && saleType === "credit" ? `commercial/credit-check:${customer.id}:${creditAmount.toFixed(2)}` : null,
+    async () => (await api.get<{ data: CreditCheck }>(`commercial/customers/${customer!.id}/credit-check`, { amount: creditAmount.toFixed(2) })).data,
   );
 
   const update = (next: Draft) => {
@@ -220,6 +278,7 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
       sale_type: draft.saleType,
       invoice_date: draft.date,
       sales_representative_id: draft.repId || null,
+      ...(invoice ? { invoice_discount_amount: invoice.invoice_discount_amount, reason: draft.reason.trim() || null } : {}),
       notes: draft.notes.trim() || null,
       post,
       ...(post && returned.length
@@ -239,18 +298,23 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
         .filter((l) => l.productId)
         .map((l) => ({
           product_id: l.productId,
-          unit_id: products.get(l.productId)?.base_unit?.id,
+          unit_id: l.unit?.id ?? products.get(l.productId)?.base_unit?.id,
           quantity: decimal(l.qty, 4),
           unit_price: Number.isFinite(l.unitPrice) ? decimal(l.unitPrice, 4) : null,
           discount_percent: l.discountPct ? decimal(l.discountPct, 4) : null,
+          ...(l.discountAmount ? { discount_amount: decimal(l.discountAmount, 2) } : {}),
+          ...(l.isFree ? { is_free_issue: true } : {}),
         })),
     };
     setBusy(true);
     try {
-      const saved = (await api.post<{ data: SalesInvoice }>(PATHS.invoices, body)).data;
+      const saved = invoice
+        ? (await api.put<{ data: SalesInvoice }>(`${PATHS.invoices}/${invoice.id}`, body)).data
+        : (await api.post<{ data: SalesInvoice }>(PATHS.invoices, body)).data;
       setDirty(false);
       invalidate(PATHS.invoices, PATHS.reports, ...(post ? [PATHS.balances, PATHS.movements] : []));
-      if (post) toast.success("Invoice posted", `${saved.invoice_number}: ${money(num(saved.grand_total))}`);
+      if (replacing) toast.success("Invoice replaced", `${invoice.invoice_number} reversed, ${saved.invoice_number} posted: ${money(num(saved.grand_total))}`);
+      else if (post) toast.success("Invoice posted", `${saved.invoice_number}: ${money(num(saved.grand_total))}`);
       else toast.success("Invoice saved as draft", `${saved.invoice_number}: ${money(num(saved.grand_total))}`);
       onSaved(saved);
     } catch (err) {
@@ -264,8 +328,9 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
   const check = (then: () => void) => {
     setSubmitted(true);
     const e = validate(current());
+    if (replacing && !v.reason.trim()) e.reason = "Say why this invoice is being edited.";
     v.lines.forEach((l, i) => {
-      const min = l.productId ? minPriceOf(l.productId) : null;
+      const min = l.productId && !l.isFree ? minPriceOf(l.productId) : null;
       if (Number.isFinite(l.unitPrice) && min != null && l.unitPrice < min && !e[`line.${i}.unitPrice`]) e[`line.${i}.unitPrice`] = `Minimum price is ${amount(min)}.`;
     });
     setErrors(e);
@@ -285,9 +350,13 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
   return (
     <>
       <PageHeader
-        crumbs={[{ label: "Sales" }, { label: "Sales Invoices", href: "/sales/invoices" }, { label: "New invoice" }]}
-        title="New sales invoice"
-        description="Prices come from the customer's price list unless you enter a price, which cannot be below the minimum selling price. The server applies discount limits and taxes. Posting deducts stock."
+        crumbs={[{ label: "Sales" }, { label: "Sales Invoices", href: "/sales/invoices" }, { label: invoice ? `Edit ${invoice.invoice_number}` : "New invoice" }]}
+        title={invoice ? `Edit ${invoice.invoice_number}` : "New sales invoice"}
+        description={
+          replacing
+            ? "Saving reverses this invoice and posts a corrected one under a new invoice number."
+            : "Prices come from the customer's price list unless you enter a price, which cannot be below the minimum selling price. The server applies discount limits and taxes. Posting deducts stock."
+        }
         actions={
           <Button icon={ArrowLeft} variant="ghost" onClick={exit}>
             Back
@@ -406,7 +475,7 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
                     const p = products.get(l.productId);
                     const listPrice = l.productId ? listPriceOf(l.productId) : null;
                     const minPrice = l.productId ? minPriceOf(l.productId) : null;
-                    const price = linePrice(l);
+                    const price = l.isFree ? 0 : linePrice(l);
                     const overridden = Number.isFinite(l.unitPrice);
                     const belowMin = overridden && minPrice != null && l.unitPrice < minPrice;
                     const priceErr = errors[`line.${i}.unitPrice`] ?? (belowMin ? `Below minimum ${amount(minPrice)}.` : undefined);
@@ -414,7 +483,7 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
                     const onHand = p ? (stock.get(p.id) ?? 0) : 0;
                     const short = !!p && p.is_stock_tracked && !!balances.data && l.qty > onHand;
                     const gross = price != null && l.qty > 0 ? price * l.qty : 0;
-                    const lineNet = gross - (gross * (l.discountPct || 0)) / 100;
+                    const lineNet = gross - (l.discountAmount ?? (gross * (l.discountPct || 0)) / 100);
                     const qtyErr = errors[`line.${i}.qty`] ?? (short ? `Only ${qty(onHand)} available here.` : undefined);
                     return (
                       <tr key={l.key} className="border-b border-border align-top last:border-0">
@@ -426,7 +495,7 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
                             usedIds={new Set(v.lines.map((x) => x.productId).filter(Boolean))}
                             invalid={!!errors[`line.${i}.productId`]}
                             stockFor={balances.data ? (pp) => stock.get(pp.id) ?? 0 : undefined}
-                            onChange={(pid) => setLine(i, { productId: pid, unitPrice: NaN })}
+                            onChange={(pid) => setLine(i, { productId: pid, unitPrice: NaN, unit: undefined, isFree: false, discountAmount: undefined })}
                           />
                           {errors[`line.${i}.productId`] && <p className="mt-1 text-[12px] text-danger">{errors[`line.${i}.productId`]}</p>}
                           {p && balances.data && (
@@ -434,6 +503,8 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
                               Available {qty(onHand)} {p.base_unit?.code}
                             </p>
                           )}
+                          {l.unit && l.unit.id !== p?.base_unit?.id && <p className="mt-0.5 text-[11px] text-fg-subtle">Quantity in {l.unit.code}</p>}
+                          {l.isFree && <p className="mt-0.5 text-[11px] text-success">Free issue</p>}
                         </td>
                         <td className="px-3 py-2">
                           <NumberInput
@@ -447,7 +518,7 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
                           {qtyErr && <p className={cn("mt-1 text-[12px]", errors[`line.${i}.qty`] ? "text-danger" : "text-warning")}>{qtyErr}</p>}
                         </td>
                         <td className="px-3 py-2">
-                          {l.productId ? (
+                          {l.productId && !l.isFree ? (
                             <>
                               <NumberInput
                                 aria-label={`Unit price for line ${i + 1}`}
@@ -478,12 +549,13 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
                           <NumberInput
                             aria-label={`Discount percent for line ${i + 1}`}
                             value={l.discountPct}
-                            onValueChange={(n) => setLine(i, { discountPct: Number.isFinite(n) ? n : 0 })}
+                            onValueChange={(n) => setLine(i, { discountPct: Number.isFinite(n) ? n : 0, discountAmount: undefined })}
                             invalid={!!errors[`line.${i}.discountPct`]}
                             min={0}
                             max={100}
                             step={0.5}
                           />
+                          {l.discountAmount != null && <p className="mt-1 text-[11px] text-fg-subtle">{amount(l.discountAmount)} off</p>}
                           {errors[`line.${i}.discountPct`] && <p className="mt-1 text-[12px] text-danger">{errors[`line.${i}.discountPct`]}</p>}
                         </td>
                         <td className="px-3 py-3 text-right font-medium tnum">{price != null ? amount(lineNet) : <span className="text-fg-subtle">—</span>}</td>
@@ -509,6 +581,16 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
               </Button>
             </div>
           </Card>
+
+          {replacing && (
+            <Card>
+              <CardHeader title="Reason for editing" description="Kept in the audit log" />
+              <CardBody>
+                <Textarea aria-label="Reason for editing" value={v.reason} maxLength={400} onChange={(e) => set("reason", e.target.value)} />
+                {errors.reason && <p className="mt-1 text-[12px] text-danger">{errors.reason}</p>}
+              </CardBody>
+            </Card>
+          )}
 
           <Card>
             <CardHeader title="Notes" />
@@ -586,7 +668,7 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
             </Card>
           )}
 
-          {can("sales.returns.create") && (
+          {!invoice && can("sales.returns.create") && (
             <Card>
               <CardHeader
                 title="Sales return"
@@ -664,12 +746,12 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
               <div className="mt-4 flex flex-col gap-2">
                 {can("sales.invoices.post") && (
                   <Button variant="primary" icon={Send} loading={busy} disabled={creditBlocked} onClick={() => check(() => setConfirmPost(true))}>
-                    Save and post invoice
+                    {replacing ? "Save changes" : "Save and post invoice"}
                   </Button>
                 )}
-                <Button icon={Save} loading={busy} disabled={returned.length > 0} title={returned.length ? "A sales return is recorded only when the invoice is posted" : undefined} onClick={() => check(() => void save(false))}>
+                {!replacing && <Button icon={Save} loading={busy} disabled={returned.length > 0} title={returned.length ? "A sales return is recorded only when the invoice is posted" : undefined} onClick={() => check(() => void save(false))}>
                   Save as draft
-                </Button>
+                </Button>}
                 <Button variant="ghost" onClick={exit} disabled={busy}>
                   Cancel
                 </Button>
@@ -687,8 +769,8 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
           void save(true);
         }}
         tone={overLimit ? "danger" : "primary"}
-        title={overLimit ? "Post over the credit limit?" : "Post this invoice?"}
-        confirmLabel={overLimit ? "Post with override" : "Post invoice"}
+        title={overLimit ? "Post over the credit limit?" : replacing ? `Replace ${invoice.invoice_number}?` : "Post this invoice?"}
+        confirmLabel={overLimit ? "Post with override" : replacing ? "Save changes" : "Post invoice"}
         message={
           <>
             <p>
@@ -696,7 +778,11 @@ export function InvoiceEditor({ presetCustomerId, onExit, onSaved }: { presetCus
               <strong className="text-fg">{money(estimatedNet)}</strong> before tax. Stock will be deducted from {warehouse?.name}.
               {returned.length > 0 && ` Returned goods worth about ${money(returnValue)} are deducted.`}
             </p>
-            <p className="mt-2">Posted invoices cannot be edited; they can only be reversed.</p>
+            <p className="mt-2">
+              {replacing
+                ? `${invoice.invoice_number} will be reversed and a corrected invoice posted under a new number. Give the customer the new copy.`
+                : "Once posted, only an administrator can change an invoice, by reversing and reissuing it."}
+            </p>
           </>
         }
       />

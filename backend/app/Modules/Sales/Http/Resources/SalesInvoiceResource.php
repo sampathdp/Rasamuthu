@@ -2,6 +2,7 @@
 
 namespace App\Modules\Sales\Http\Resources;
 
+use App\Modules\Core\Http\PublicReference;
 use App\Modules\Core\Support\Decimal;
 use App\Modules\Sales\Models\SalesInvoice;
 use Illuminate\Http\Request;
@@ -48,6 +49,7 @@ class SalesInvoiceResource extends JsonResource
             'prices_include_tax' => $this->prices_include_tax,
             'gross_total' => (string) $this->gross_total,
             'discount_total' => (string) Decimal::money(Decimal::of($this->line_discount_total)->plus($this->invoice_discount_amount)),
+            'invoice_discount_amount' => (string) $this->invoice_discount_amount,
             'net_total' => (string) $this->net_total,
             'tax_total' => (string) $this->tax_total,
             'grand_total' => (string) $this->grand_total,
@@ -69,8 +71,10 @@ class SalesInvoiceResource extends JsonResource
                 'product_id' => $item->product?->ulid,
                 'product_code' => $item->product?->code,
                 'product_name' => $item->product?->name,
+                'unit' => $item->relationLoaded('unit') ? PublicReference::of($item->unit) : null,
                 'quantity' => (string) $item->quantity,
                 'unit_price' => (string) $item->unit_price,
+                'discount_percent' => (string) $item->discount_percent,
                 'gross_amount' => (string) $item->gross_amount,
                 'discount_amount' => (string) $item->discount_amount,
                 'net_amount' => (string) $item->net_amount,

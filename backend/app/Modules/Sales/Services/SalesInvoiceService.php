@@ -82,6 +82,72 @@ class SalesInvoiceService
      */
     public function createDraft(array $data): SalesInvoice
     {
+        return $this->writeDraft($data);
+    }
+
+    /**
+     * Edits an invoice. A draft is rewritten in place and keeps its number. A posted invoice is
+     * never changed: it is reversed and a corrected invoice is posted in its place under a new
+     * number, all in one transaction. The reversal rules apply, so an invoice with receipts,
+     * credit notes or returns against it cannot be edited.
+     *
+     * @param  array<string, mixed>  $data  validated invoice payload (see StoreSalesInvoiceRequest)
+     */
+    public function edit(SalesInvoice $invoice, array $data, bool $post, ?string $reason = null): SalesInvoice
+    {
+        return DB::transaction(function () use ($invoice, $data, $post, $reason): SalesInvoice {
+            /** @var SalesInvoice $locked */
+            $locked = SalesInvoice::query()->with('items')->lockForUpdate()->findOrFail($invoice->id);
+
+            if ($locked->invoice_type !== 'standard' || ! in_array($locked->status, [DocumentStatus::Draft, DocumentStatus::Posted], true)) {
+                throw new BusinessRuleException('DOCUMENT_NOT_EDITABLE', "Invoice {$locked->invoice_number} cannot be edited.", status: 409);
+            }
+            if ((int) $data['branch_id'] !== (int) $locked->branch_id) {
+                throw new BusinessRuleException('BRANCH_MISMATCH', 'An invoice cannot be moved to another branch.');
+            }
+
+            // What the edit screen does not send is carried over from the invoice being edited.
+            foreach (['daily_sales_session_id', 'price_list_id', 'latitude', 'longitude', 'mobile_device_id'] as $field) {
+                $data[$field] ??= $locked->{$field};
+            }
+            $data['origin'] = $locked->origin;
+            foreach ($data['items'] as $key => $item) {
+                $previous = $locked->items->first(fn ($line): bool => (int) $line->product_id === (int) $item['product_id']
+                    && $line->is_free_issue === (bool) ($item['is_free_issue'] ?? false));
+                $data['items'][$key]['batch_id'] ??= $previous?->batch_id;
+                $data['items'][$key]['free_issue_scheme_id'] ??= $previous?->free_issue_scheme_id;
+            }
+            unset($data['invoice_number'], $data['client_reference']);
+
+            if ($locked->status === DocumentStatus::Draft) {
+                $draft = $this->writeDraft($data, $locked);
+                $this->auditLogger->record('sales_invoice_edited', 'sales', $draft,
+                    ['grand_total' => (string) $invoice->grand_total], ['grand_total' => (string) $draft->grand_total], $reason);
+
+                return $post ? $this->post($draft) : $draft;
+            }
+
+            if ($reason === null || trim($reason) === '') {
+                throw new BusinessRuleException('EDIT_REASON_REQUIRED', 'Give the reason for editing a posted invoice.');
+            }
+
+            $this->reverse($locked, "Edited: {$reason}");
+            $replacement = $this->post($this->writeDraft($data));
+            $this->auditLogger->record('sales_invoice_replaced', 'sales', $replacement,
+                ['invoice_number' => $locked->invoice_number, 'grand_total' => (string) $locked->grand_total],
+                ['invoice_number' => $replacement->invoice_number, 'grand_total' => (string) $replacement->grand_total], $reason);
+
+            return $replacement;
+        });
+    }
+
+    /**
+     * Creates a draft, or rewrites $existing (a locked draft) with the same number.
+     *
+     * @param  array<string, mixed>  $data
+     */
+    private function writeDraft(array $data, ?SalesInvoice $existing = null): SalesInvoice
+    {
         if (! empty($data['client_reference'])) {
             $existing = SalesInvoice::query()->where('client_reference', $data['client_reference'])->first();
             if ($existing !== null) {
@@ -89,7 +155,7 @@ class SalesInvoiceService
             }
         }
 
-        return DB::transaction(function () use ($data): SalesInvoice {
+        return DB::transaction(function () use ($data, $existing): SalesInvoice {
             $customer = Customer::query()->findOrFail($data['customer_id']);
             $warehouse = Warehouse::query()->findOrFail($data['warehouse_id']);
             $saleType = SaleType::from($data['sale_type']);
@@ -139,8 +205,7 @@ class SalesInvoiceService
 
             $this->allocateInvoiceDiscount($lines, Decimal::money($data['invoice_discount_amount'] ?? 0));
 
-            $invoice = SalesInvoice::query()->create([
-                'invoice_number' => $data['invoice_number'] ?? $this->numbers->next('sales_invoice', $date, (int) $data['branch_id']),
+            $attributes = [
                 'invoice_type' => 'standard',
                 'sale_type' => $saleType,
                 'branch_id' => $data['branch_id'],
@@ -161,12 +226,23 @@ class SalesInvoiceService
                 'status' => DocumentStatus::Draft,
                 'payment_status' => PaymentStatus::Unpaid,
                 'origin' => $data['origin'] ?? 'web',
-                'client_reference' => $data['client_reference'] ?? null,
                 'mobile_device_id' => $data['mobile_device_id'] ?? null,
                 'latitude' => $data['latitude'] ?? null,
                 'longitude' => $data['longitude'] ?? null,
                 'notes' => $data['notes'] ?? null,
-            ]);
+            ];
+
+            if ($existing === null) {
+                $invoice = SalesInvoice::query()->create($attributes + [
+                    'invoice_number' => $data['invoice_number'] ?? $this->numbers->next('sales_invoice', $date, (int) $data['branch_id']),
+                    'client_reference' => $data['client_reference'] ?? null,
+                ]);
+            } else {
+                $invoice = $existing;
+                $invoice->items()->delete();
+                $invoice->unsetRelation('items');
+                $invoice->update($attributes);
+            }
 
             foreach ($lines as $line) {
                 if (! $line['isFree']) {
@@ -235,12 +311,14 @@ class SalesInvoiceService
                 'balance_due' => (string) Decimal::money($totals['total']),
             ])->save();
 
-            $this->auditLogger->record('sales_invoice_created', 'sales', $invoice, newValues: [
-                'invoice_number' => $invoice->invoice_number,
-                'customer' => $customer->code,
-                'grand_total' => (string) $invoice->grand_total,
-                'origin' => $invoice->origin,
-            ]);
+            if ($existing === null) {
+                $this->auditLogger->record('sales_invoice_created', 'sales', $invoice, newValues: [
+                    'invoice_number' => $invoice->invoice_number,
+                    'customer' => $customer->code,
+                    'grand_total' => (string) $invoice->grand_total,
+                    'origin' => $invoice->origin,
+                ]);
+            }
 
             return $invoice;
         });
@@ -248,7 +326,7 @@ class SalesInvoiceService
 
     /**
      * @param  (\Closure(SalesInvoice): void)|null  $beforeSettlement  runs on the posted invoice before a cash
-     *                                                               sale is collected, so returned goods are deducted first
+     *                                                                 sale is collected, so returned goods are deducted first
      */
     public function post(SalesInvoice $invoice, ?\Closure $beforeSettlement = null): SalesInvoice
     {
