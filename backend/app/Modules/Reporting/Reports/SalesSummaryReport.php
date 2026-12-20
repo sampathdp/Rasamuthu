@@ -2,7 +2,7 @@
 
 namespace App\Modules\Reporting\Reports;
 
-use Illuminate\Database\Query\Builder;
+use App\Modules\Reporting\Analytics\Sales\SalesFacts;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -31,7 +31,7 @@ class SalesSummaryReport
         [$keyColumn, $labelColumn] = self::GROUPS[$filters['group_by']];
 
         $rows = DB::query()
-            ->fromSub($this->invoices()->unionAll($this->returns()), 'd')
+            ->fromSub(SalesFacts::documents(), 'd')
             ->leftJoin('sales_representatives as sr', 'sr.id', '=', 'd.sales_representative_id')
             ->join('customers as c', 'c.id', '=', 'd.customer_id')
             ->leftJoin('sales_routes as r', 'r.id', '=', 'd.sales_route_id')
@@ -54,29 +54,5 @@ class SalesSummaryReport
             ->each(fn (object $row) => $row->invoice_count = (int) $row->invoice_count);
 
         return ['filters' => $filters, 'rows' => $rows];
-    }
-
-    private function invoices(): Builder
-    {
-        return DB::table('sales_invoices as i')
-            ->where('i.status', 'posted')
-            ->selectRaw('i.invoice_date AS doc_date, i.sales_representative_id, i.customer_id, i.sales_route_id, i.branch_id')
-            ->selectRaw('i.origin, i.sale_type, 1 AS invoice_count, i.net_total, i.tax_total, i.grand_total, i.cost_total, i.balance_due')
-            ->selectRaw('0 AS returns_total');
-    }
-
-    /**
-     * Returns as negative amounts, in the same column order as invoices(). They do not change
-     * "outstanding": posting a return already reduces the invoice balance.
-     */
-    private function returns(): Builder
-    {
-        return DB::table('sales_returns as sr_doc')
-            ->leftJoin('sales_invoices as si', 'si.id', '=', 'sr_doc.sales_invoice_id')
-            ->where('sr_doc.status', 'posted')
-            ->selectRaw('sr_doc.return_date AS doc_date, sr_doc.sales_representative_id, sr_doc.customer_id, si.sales_route_id, sr_doc.branch_id')
-            ->selectRaw("COALESCE(si.origin, sr_doc.origin) AS origin, COALESCE(si.sale_type, 'credit') AS sale_type, 0 AS invoice_count")
-            ->selectRaw('-sr_doc.net_total, -sr_doc.tax_total, -sr_doc.grand_total, -sr_doc.cost_total, 0 AS balance_due')
-            ->selectRaw('sr_doc.grand_total AS returns_total');
     }
 }

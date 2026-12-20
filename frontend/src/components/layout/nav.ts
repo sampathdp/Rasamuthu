@@ -42,6 +42,10 @@ export interface NavItem {
   icon: LucideIcon;
   /** Backend permission needed to open the screen; the item is hidden without it. */
   permission?: string;
+  /** Any one of these permissions is enough. */
+  anyOf?: string[];
+  /** Highlighted only on this exact address, not on the pages under it. */
+  exact?: boolean;
 }
 export interface NavSection {
   title: string;
@@ -123,8 +127,16 @@ export const NAV: NavSection[] = [
     ],
   },
   {
-    title: "Reports",
-    items: [{ href: "/reports/sales-summary", label: "Sales Summary", icon: ChartColumn, permission: "reports.sales.view" }],
+    title: "Reports & Analytics",
+    items: [
+      { href: "/reports", label: "Reports Dashboard", icon: LayoutDashboard, exact: true, anyOf: ["reports.sales.view", "reports.receivables.view", "reports.inventory.view", "collections.receipts.view", "accounting.reports.view"] },
+      { href: "/reports/sales", label: "Sales Reports", icon: ChartColumn, permission: "reports.sales.view" },
+      { href: "/reports/collections", label: "Collection Reports", icon: Banknote, permission: "collections.receipts.view" },
+      { href: "/reports/receivables", label: "Receivable Reports", icon: Wallet, permission: "reports.receivables.view" },
+      { href: "/reports/inventory", label: "Inventory Reports", icon: Boxes, permission: "reports.inventory.view" },
+      { href: "/reports/financial", label: "Financial Reports", icon: ScrollText, anyOf: ["accounting.reports.view", "tax.view", "expenses.view"] },
+      { href: "/reports/performance", label: "Rep Performance", icon: UserCheck, anyOf: ["reports.sales.view", "gps.view"] },
+    ],
   },
   {
     title: "Settings",
@@ -138,7 +150,7 @@ export const NAV: NavSection[] = [
   },
 ];
 
-export function isActive(pathname: string, href: string): boolean {
-  if (href === "/") return pathname === "/";
+export function isActive(pathname: string, href: string, exact = false): boolean {
+  if (href === "/" || exact) return pathname === href;
   return pathname === href || pathname.startsWith(href + "/");
 }

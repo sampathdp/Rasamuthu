@@ -17,6 +17,7 @@ import { invalidate, useQuery } from "@/lib/api/query";
 import { PATHS, useBranches, useCustomers, useReps } from "@/lib/api/resources";
 import type { SalesInvoice } from "@/lib/api/types";
 import { date, dateTime, int, label, money, num, round2 } from "@/lib/format";
+import { useHashRoute } from "@/lib/use-hash-route";
 import { useSession } from "@/lib/session";
 import { useToday } from "@/lib/use-today";
 
@@ -96,7 +97,10 @@ export function ReceiptsView() {
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(20);
-  const [viewId, setViewId] = useState<string | null>(null);
+  // The open receipt is in the address, so reports can link straight to it.
+  const [route, go] = useHashRoute();
+  const viewId = route[0] === "view" ? (route[1] ?? null) : null;
+  const setViewId = (id: string | null) => go(id ? `view/${id}` : "");
   const [creating, setCreating] = useState(false);
 
   // Search waits for a pause in typing so every keystroke does not hit the server.

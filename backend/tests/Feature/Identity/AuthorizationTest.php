@@ -47,9 +47,15 @@ class AuthorizationTest extends TestCase
     public function test_every_business_route_declares_a_permission(): void
     {
         $selfService = ['api/v1/auth/login', 'api/v1/auth/logout', 'api/v1/auth/me', 'api/v1/auth/change-password'];
+        // Each report needs its own permissions, so these check them in the controller
+        // (ReportCatalogue::allows). The Reporting tests prove a user without them gets nothing.
+        $authorisedPerReport = [
+            'api/v1/reports/catalog', 'api/v1/reports/filter-options', 'api/v1/reports/dashboard',
+            'api/v1/reports/run/{key}', 'api/v1/reports/export/{key}',
+        ];
 
         $missing = collect(app('router')->getRoutes()->getRoutes())
-            ->filter(fn ($route): bool => str_starts_with($route->uri(), 'api/v1/') && ! in_array($route->uri(), $selfService, true))
+            ->filter(fn ($route): bool => str_starts_with($route->uri(), 'api/v1/') && ! in_array($route->uri(), [...$selfService, ...$authorisedPerReport], true))
             ->reject(fn ($route): bool => collect($route->gatherMiddleware())->contains(fn ($m): bool => is_string($m) && str_starts_with($m, 'can:')))
             ->map(fn ($route): string => $route->uri())
             ->values()

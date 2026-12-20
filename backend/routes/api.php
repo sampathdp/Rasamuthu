@@ -37,6 +37,7 @@ use App\Modules\Purchasing\Http\Controllers\GoodsReceivedNoteController;
 use App\Modules\Purchasing\Http\Controllers\PurchaseInvoiceController;
 use App\Modules\Purchasing\Http\Controllers\SupplierPaymentController;
 use App\Modules\Purchasing\Http\Controllers\SupplierStatementController;
+use App\Modules\Reporting\Http\Controllers\AnalyticsController;
 use App\Modules\Reporting\Http\Controllers\ReportController;
 use App\Modules\Representatives\Http\Controllers\RepresentativeDayOffController;
 use App\Modules\Representatives\Http\Controllers\SalesRepresentativeController;
@@ -452,6 +453,13 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             Route::get('reports/daily-summary', [ReportController::class, 'dailySummary'])->middleware('can:reports.sales.view')->name('reports.daily-summary');
             Route::get('reports/item-sales', [ReportController::class, 'itemSales'])->middleware('can:reports.sales.view')->name('reports.item-sales');
             Route::get('reports/receivables-aging', [ReportController::class, 'receivablesAging'])->middleware('can:reports.receivables.view')->name('reports.receivables-aging');
+
+            // Reports & Analytics: each report authorises itself (see ReportCatalogue).
+            Route::get('reports/catalog', [AnalyticsController::class, 'catalog'])->name('reports.catalog');
+            Route::get('reports/filter-options', [AnalyticsController::class, 'filterOptions'])->name('reports.filter-options');
+            Route::get('reports/dashboard', [AnalyticsController::class, 'dashboard'])->name('reports.dashboard');
+            Route::get('reports/run/{key}', [AnalyticsController::class, 'run'])->name('reports.run');
+            Route::get('reports/export/{key}', [AnalyticsController::class, 'export'])->name('reports.export');
         });
     });
 });

@@ -34,12 +34,12 @@ export function Sidebar({
   const sections = NAV.map((section) => ({
     ...section,
     items: section.items.filter(
-      (item) => !item.permission || can(item.permission),
+      (item) => (!item.permission || can(item.permission)) && (!item.anyOf || item.anyOf.some(can)),
     ),
   })).filter((section) => section.items.length > 0);
   const activeTitle =
     sections.find((section) =>
-      section.items.some((item) => isActive(pathname, item.href)),
+      section.items.some((item) => isActive(pathname, item.href, item.exact)),
     )?.title ?? null;
 
   // Accordion: one section open at a time, defaulting to the one holding the current page.
@@ -164,7 +164,7 @@ export function Sidebar({
                 >
                   <ul className="space-y-0.5 overflow-hidden pb-1">
                     {section.items.map((item) => {
-                      const active = isActive(pathname, item.href);
+                      const active = isActive(pathname, item.href, item.exact);
                       const Icon = item.icon;
                       return (
                         <li key={item.href}>

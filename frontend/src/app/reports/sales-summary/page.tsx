@@ -1,8 +1,6 @@
-import type { Metadata } from "next";
-import { SalesSummaryView } from "@/features/reports/sales-summary-view";
+import { redirect } from "next/navigation";
 
-export const metadata: Metadata = { title: "Sales Summary" };
-
+/** The sales summary moved into Reports & Analytics; old links keep working. */
 export default function Page() {
-  return <SalesSummaryView />;
+  redirect("/reports/sales/sales-summary");
 }

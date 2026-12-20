@@ -7,7 +7,7 @@ import { SESSION_COOKIE, backendUrl, errorResponse, isCrossSiteWrite } from "@/l
  */
 
 const REQUEST_HEADERS = ["content-type", "idempotency-key", "x-request-id"];
-const RESPONSE_HEADERS = ["content-type", "x-request-id", "idempotent-replayed", "retry-after"];
+const RESPONSE_HEADERS = ["content-type", "content-disposition", "x-request-id", "idempotent-replayed", "retry-after"];
 
 async function forward(request: Request, ctx: RouteContext<"/api/v1/[...path]">) {
   const { path } = await ctx.params;
@@ -50,7 +50,8 @@ async function forward(request: Request, ctx: RouteContext<"/api/v1/[...path]">)
     const value = upstream.headers.get(name);
     if (value) out.set(name, value);
   }
-  return new Response(upstream.status === 204 ? null : await upstream.arrayBuffer(), { status: upstream.status, headers: out });
+  // Passed on as it arrives, so a large export is never held whole in memory here.
+  return new Response(upstream.status === 204 ? null : upstream.body, { status: upstream.status, headers: out });
 }
 
 export const GET = forward;
