@@ -36,6 +36,7 @@ final class PermissionRegistry
             'master_data.customers.create' => 'Create customers',
             'master_data.customers.update' => 'Update and activate/deactivate customers',
             'master_data.customers.manage_credit' => 'Change customer credit terms (credit allowed, limit, days, payment term)',
+            'master_data.customers.manage_opening_balance' => 'Enter and correct customer opening balances',
             'master_data.suppliers.view' => 'View suppliers',
             'master_data.suppliers.create' => 'Create suppliers',
             'master_data.suppliers.update' => 'Update and activate/deactivate suppliers',
@@ -157,8 +158,10 @@ final class PermissionRegistry
 
         /*
          * Master-data grants are a proposal awaiting business approval
-         * (docs/PHASE2_1_COMPLETION_REPORT.md "Proposed role-permission mapping"). Credit control
-         * (master_data.customers.manage_credit) is deliberately held by administrators only.
+         * (docs/PHASE2_1_COMPLETION_REPORT.md "Proposed role-permission mapping"). Credit terms
+         * (master_data.customers.manage_credit) and opening balances
+         * (master_data.customers.manage_opening_balance) are held by administrators and, by
+         * business decision, sales representatives, who are limited to their own customers.
          *
          * Phase 2.2 (docs/PHASE2_2_COMPLETION_REPORT.md): price and discount-limit maintenance
          * (pricing.manage, pricing.discounts.manage) and discount overrides
@@ -174,7 +177,7 @@ final class PermissionRegistry
             'accountant' => [
                 'name' => 'Accountant',
                 'permissions' => [...$byPrefix('accounting.', 'tax.', 'expenses.', 'collections.', 'reports.', 'purchasing.', 'production.'),
-                    ...$masterDataViewAll, 'inventory.view', 'inventory.costs.view', 'sales.invoices.view', 'sales.invoices.view_all', 'audit.view', 'pricing.view', 'inventory.view_all'],
+                    ...$masterDataViewAll, 'inventory.view', 'inventory.costs.view', 'sales.invoices.view', 'sales.invoices.view_all', 'audit.view', 'pricing.view', 'inventory.view_all', 'master_data.customers.manage_opening_balance'],
             ],
             'sales_manager' => [
                 'name' => 'Sales Manager',
@@ -186,7 +189,7 @@ final class PermissionRegistry
             'sales_representative' => [
                 'name' => 'Sales Representative',
                 'permissions' => ['master_data.lookups.view', 'master_data.products.view', 'master_data.customers.view',
-                    'master_data.customers.create', 'master_data.customers.update', 'master_data.warehouses.view', 'pricing.view', 'inventory.view', 'inventory.loading_sheets.confirm', 'sales.invoices.view', 'sales.invoices.create',
+                    'master_data.customers.create', 'master_data.customers.update', 'master_data.customers.manage_credit', 'master_data.customers.manage_opening_balance', 'master_data.warehouses.view', 'pricing.view', 'inventory.view', 'inventory.loading_sheets.confirm', 'sales.invoices.view', 'sales.invoices.create',
                     'sales.returns.create', 'collections.receipts.view', 'collections.receipts.create', 'expenses.create',
                     'expenses.view', 'mobile.sync', 'reports.sales.view'],
             ],

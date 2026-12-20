@@ -12,6 +12,14 @@ import '../support/fake_api.dart';
 const _id = '01JCUST0000000000000000001';
 const _branch = {'id': '01JBRANCH00000000000000000', 'code': 'B1', 'name': 'Rasamuthu'};
 
+class _Representative extends SessionController {
+  @override
+  SessionState build() => const SessionState(status: SessionStatus.authenticated, permissions: {
+        'master_data.customers.manage_credit',
+        'master_data.customers.manage_opening_balance',
+      });
+}
+
 class _Administrator extends SessionController {
   @override
   SessionState build() => const SessionState(status: SessionStatus.authenticated, isSuperAdministrator: true);
@@ -68,8 +76,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Wellawaya town').last);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.byKey(const Key('customer-credit-switch')));
-    await tester.tap(find.byKey(const Key('customer-credit-switch')));
+    await tester.ensureVisible(find.byKey(const Key('customer-type-field')));
+    await tester.tap(find.text('Credit customer'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('customer-credit-limit-field')), '5000');
     await tester.enterText(find.byKey(const Key('customer-credit-days-field')), '30');
@@ -82,6 +90,15 @@ void main() {
     expect(api.calls('PUT', 'master-data/customers/$_id/credit').single.json,
         {'is_credit_allowed': true, 'credit_limit': '5000', 'credit_days': 30});
     expect(api.calls('POST', 'master-data/customers/$_id/opening-balance').single.json, {'amount': '-670.00'});
+  });
+
+  testWidgets('a sales representative can choose cash or credit and enter an opening balance', (tester) async {
+    final api = FakeApi();
+    await _open(tester, api, overrides: [sessionProvider.overrideWith(_Representative.new)]);
+
+    expect(find.text('Cash customer'), findsOneWidget);
+    expect(find.text('Credit customer'), findsOneWidget);
+    expect(find.byKey(const Key('customer-opening-field')), findsOneWidget);
   });
 
   testWidgets('an edit sends only the changes and keeps the other addresses',(tester) async {

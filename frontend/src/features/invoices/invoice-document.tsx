@@ -20,6 +20,14 @@ import { printReceipt, receiptHtml } from "./invoice-receipt";
 import { ReceiptFormDialog } from "../collections/receipts-view";
 import { ReturnDialog } from "../returns/return-dialog";
 
+/**
+ * Whether an invoice can be edited. The server refuses to replace one that has money or credits
+ * against it, other than a cash sale's own receipt. Callers check the permission.
+ */
+export function isEditable(i: SalesInvoice): boolean {
+  return i.status === "draft" || (i.status === "posted" && num(i.amount_credited) === 0 && (i.sale_type === "cash" || num(i.amount_paid) === 0));
+}
+
 export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; onBack: () => void }) {
   const toast = useToast();
   const { can } = useSession();
@@ -54,8 +62,7 @@ export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; on
   const balance = num(invoice.balance_due);
   const canReverse = posted && can("sales.invoices.cancel") && num(invoice.amount_paid) === 0 && num(invoice.amount_credited) === 0;
   const items = invoice.items ?? [];
-  // The server refuses to replace an invoice that has money or credits against it, other than a cash sale's own receipt.
-  const canEdit = can("sales.invoices.edit") && (draft || (posted && num(invoice.amount_credited) === 0 && (!credit || num(invoice.amount_paid) === 0)));
+  const canEdit = can("sales.invoices.edit") && isEditable(invoice);
 
   const run = async (action: "post" | "cancel" | "reverse", body?: object) => {
     setBusy(true);

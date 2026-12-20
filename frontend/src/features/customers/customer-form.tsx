@@ -116,7 +116,7 @@ function CustomerForm({ customer, onClose, onSaved }: { customer: Customer | nul
   const existingId = customer?.id ?? createdId;
 
   const canCredit = can("master_data.customers.manage_credit");
-  const canOpening = can("accounting.journals.post");
+  const canOpening = can("master_data.customers.manage_opening_balance");
   const transactions = useQuery(canOpening && customer ? `${PATHS.customers}:${customer.id}:transactions` : null, async () =>
     (await api.get<{ data: CustomerTransactions }>(`${PATHS.customers}/${customer!.id}/transactions`)).data,
   );

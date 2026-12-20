@@ -1,6 +1,6 @@
 "use client";
 
-import { Eye, FileClock, Plus, Receipt, TrendingUp, Wallet } from "lucide-react";
+import { Eye, FileClock, Pencil, Plus, Receipt, TrendingUp, Wallet } from "lucide-react";
 import { useMemo, useState } from "react";
 import { StatusBadge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,7 +18,7 @@ import { amount, date, int, moneyShort, num } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { useToday } from "@/lib/use-today";
 import { useHashRoute } from "@/lib/use-hash-route";
-import { InvoiceDocument } from "./invoice-document";
+import { InvoiceDocument, isEditable } from "./invoice-document";
 import { InvoiceEditor } from "./invoice-editor";
 
 /** At most this many invoices are loaded for one set of filters. */
@@ -152,18 +152,34 @@ export function InvoiceList({ go, mode }: { go: (h: string) => void; mode: "all"
       header: <span className="sr-only">Actions</span>,
       align: "right",
       cell: (i) => (
-        <Button
-          size="sm"
-          variant="ghost"
-          icon={Eye}
-          aria-label={`View ${i.invoice_number}`}
-          onClick={(e) => {
-            e.stopPropagation();
-            go(`view/${i.id}`);
-          }}
-        >
-          <span className="hidden xl:inline">View</span>
-        </Button>
+        <div className="flex justify-end gap-1">
+          {can("sales.invoices.edit") && isEditable(i) && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={Pencil}
+              aria-label={`Edit ${i.invoice_number}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                go(`edit/${i.id}`);
+              }}
+            >
+              <span className="hidden xl:inline">Edit</span>
+            </Button>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={Eye}
+            aria-label={`View ${i.invoice_number}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              go(`view/${i.id}`);
+            }}
+          >
+            <span className="hidden xl:inline">View</span>
+          </Button>
+        </div>
       ),
     },
   ];

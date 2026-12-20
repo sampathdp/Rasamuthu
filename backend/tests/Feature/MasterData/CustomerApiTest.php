@@ -62,7 +62,7 @@ class CustomerApiTest extends TestCase
     public function test_opening_balance_is_accepted_once_when_editing_is_switched_off(): void
     {
         config(['erp.customer_opening_balance_editable' => false]);
-        $this->actingWithPermissions([...self::MANAGE, 'accounting.journals.post']);
+        $this->actingWithPermissions([...self::MANAGE, 'master_data.customers.manage_opening_balance']);
         $customer = $this->customer();
         $url = "/api/v1/master-data/customers/{$customer->ulid}";
 
@@ -79,7 +79,7 @@ class CustomerApiTest extends TestCase
 
     public function test_opening_balance_can_be_corrected_while_editing_is_allowed(): void
     {
-        $this->actingWithPermissions([...self::MANAGE, 'accounting.journals.post']);
+        $this->actingWithPermissions([...self::MANAGE, 'master_data.customers.manage_opening_balance']);
         $customer = $this->customer();
         $url = "/api/v1/master-data/customers/{$customer->ulid}";
 
@@ -96,7 +96,7 @@ class CustomerApiTest extends TestCase
         $this->assertAllJournalsBalanced();
     }
 
-    public function test_opening_balance_needs_the_journal_posting_permission(): void
+    public function test_opening_balance_needs_its_own_permission(): void
     {
         $this->actingWithPermissions(self::MANAGE);
         $customer = $this->customer();

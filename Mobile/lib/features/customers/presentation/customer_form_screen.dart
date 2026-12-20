@@ -298,12 +298,17 @@ class _CustomerFormState extends ConsumerState<_CustomerForm> {
       );
 
   List<Widget> _creditFields() => [
-        SwitchListTile(
-          key: const Key('customer-credit-switch'),
-          contentPadding: EdgeInsets.zero,
-          title: const Text('Allow credit sales'),
-          value: _creditAllowed,
-          onChanged: (v) => setState(() => _creditAllowed = v),
+        Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: SegmentedButton<bool>(
+            key: const Key('customer-type-field'),
+            segments: const [
+              ButtonSegment(value: false, label: Text('Cash customer'), icon: Icon(Icons.payments_outlined)),
+              ButtonSegment(value: true, label: Text('Credit customer'), icon: Icon(Icons.schedule_rounded)),
+            ],
+            selected: {_creditAllowed},
+            onSelectionChanged: (v) => setState(() => _creditAllowed = v.single),
+          ),
         ),
         if (_creditAllowed) ...[
           _numberField(_creditLimit, 'customer-credit-limit-field', 'Credit limit (LKR) *',
@@ -360,7 +365,7 @@ class _CustomerFormState extends ConsumerState<_CustomerForm> {
             _branchField(),
             _routeField(),
             if (ref.watch(sessionProvider).can('master_data.customers.manage_credit')) ..._creditFields(),
-            if (ref.watch(sessionProvider).can('accounting.journals.post')) ..._openingFields(),
+            if (ref.watch(sessionProvider).can('master_data.customers.manage_opening_balance')) ..._openingFields(),
             _field('phone', 'Phone', maxLength: 30, keyboard: TextInputType.phone),
             _field('email', 'Email', maxLength: 150, keyboard: TextInputType.emailAddress,
                 validator: (v) => v.isEmpty || RegExp(r'^[^@\s]+@[^@\s]+$').hasMatch(v) ? null : 'Enter a valid email address'),

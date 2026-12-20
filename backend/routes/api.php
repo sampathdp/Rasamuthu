@@ -217,7 +217,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                 Route::get('customers/{customer}/transactions', [CustomerController::class, 'transactions'])->middleware('can:master_data.customers.view')->name('customers.transactions');
                 Route::patch('customers/{customer}', [CustomerController::class, 'update'])->middleware('can:master_data.customers.update')->name('customers.update');
                 Route::put('customers/{customer}/credit', [CustomerController::class, 'updateCredit'])->middleware('can:master_data.customers.manage_credit')->name('customers.credit');
-                Route::post('customers/{customer}/opening-balance', [CustomerController::class, 'storeOpeningBalance'])->middleware(['can:accounting.journals.post', 'idempotent'])->name('customers.opening-balance');
+                Route::post('customers/{customer}/opening-balance', [CustomerController::class, 'storeOpeningBalance'])->middleware(['can:master_data.customers.manage_opening_balance', 'idempotent'])->name('customers.opening-balance');
                 Route::post('customers/{customer}/activate', [CustomerController::class, 'activate'])->middleware('can:master_data.customers.update')->name('customers.activate');
                 Route::post('customers/{customer}/deactivate', [CustomerController::class, 'deactivate'])->middleware('can:master_data.customers.update')->name('customers.deactivate');
 

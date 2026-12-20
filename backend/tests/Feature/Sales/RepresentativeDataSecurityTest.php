@@ -301,7 +301,13 @@ class RepresentativeDataSecurityTest extends TestCase
 
         $foreign = $this->customer(['default_sales_representative_id' => $other->id]);
         $this->patchJson("/api/v1/master-data/customers/{$foreign->ulid}", ['phone' => '0771234567'])->assertNotFound();
-        $this->putJson("/api/v1/master-data/customers/{$id}/credit", ['is_credit_allowed' => true])->assertForbidden();
+        $terms = ['is_credit_allowed' => true, 'credit_limit' => '5000', 'credit_days' => 14];
+        $this->putJson("/api/v1/master-data/customers/{$id}/credit", $terms)
+            ->assertOk()
+            ->assertJsonPath('data.credit.is_credit_allowed', true);
+        $this->postJson("/api/v1/master-data/customers/{$id}/opening-balance", ['amount' => '250.00'])->assertCreated();
+        $this->putJson("/api/v1/master-data/customers/{$foreign->ulid}/credit", $terms)->assertNotFound();
+        $this->postJson("/api/v1/master-data/customers/{$foreign->ulid}/opening-balance", ['amount' => '250.00'])->assertNotFound();
     }
 
     public function test_a_representative_cannot_set_fields_outside_the_mobile_customer_form(): void

@@ -66,13 +66,30 @@ class MasterDataPermissionsTest extends TestCase
         }
     }
 
-    public function test_default_role_templates_keep_credit_control_with_administrators(): void
+    public function test_existing_roles_gain_customer_credit_and_opening_balance_rights(): void
+    {
+        $codes = ['master_data.customers.manage_credit', 'master_data.customers.manage_opening_balance'];
+        DB::table('permission_role')->whereIn('permission_id', DB::table('permissions')->whereIn('code', $codes)->pluck('id'))->delete();
+
+        $migration = require database_path('migrations/2026_12_29_000100_let_sales_representatives_set_customer_credit_and_opening_balance.php');
+        $migration->up();
+
+        $representative = Role::query()->where('code', 'sales_representative')->firstOrFail()->permissions()->pluck('code')->all();
+        foreach ($codes as $code) {
+            $this->assertContains($code, $representative);
+        }
+        $this->assertNotContains('accounting.journals.post', $representative);
+        $accountant = Role::query()->where('code', 'accountant')->firstOrFail()->permissions()->pluck('code')->all();
+        $this->assertContains('master_data.customers.manage_opening_balance', $accountant);
+    }
+
+    public function test_default_role_templates_keep_credit_control_with_administrators_and_representatives(): void
     {
         $holders = collect(PermissionRegistry::defaultRoles())
             ->filter(fn (array $role): bool => in_array('master_data.customers.manage_credit', $role['permissions'], true))
             ->keys()->all();
 
-        $this->assertSame(['administrator'], $holders);
+        $this->assertSame(['administrator', 'sales_representative'], $holders);
         $this->assertNotContains('master_data.customers.view_all', PermissionRegistry::defaultRoles()['sales_representative']['permissions']);
         $this->assertSame([], array_values(array_diff(
             collect(PermissionRegistry::defaultRoles())->flatMap(fn (array $role) => $role['permissions'])->unique()->all(),
