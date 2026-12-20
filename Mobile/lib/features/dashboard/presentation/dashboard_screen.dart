@@ -327,7 +327,10 @@ class _QuickActions extends StatelessWidget {
       if (session.can(Perm.inventoryView)) (Icons.local_shipping_rounded, 'My stock', AppColors.accent, () => context.push('/stock')),
       (Icons.payments_rounded, 'Collection', AppColors.success, () => context.push('/collections')),
       (Icons.my_location_rounded, 'Tracking', AppColors.info, () => context.go('/location')),
+      if (session.can(Perm.salesReportsView)) (Icons.assessment_rounded, 'Reports', AppColors.danger, () => context.push('/reports')),
     ];
+    // Six do not fit across a phone with readable labels, so they wrap into rows of three.
+    final perRow = shortcuts.length > 5 ? 3 : shortcuts.length;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -394,48 +397,49 @@ class _QuickActions extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 14),
-        Row(
-          children: [
-            for (final (icon, label, color, onTap) in shortcuts)
-              Expanded(
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(14),
-                  onTap: onTap,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(vertical: 6),
-                    child: Column(
-                      children: [
-                        Container(
-                          width: 54,
-                          height: 54,
-                          decoration: BoxDecoration(
-                            color: AppColors.surface,
-                            borderRadius: BorderRadius.circular(16),
-                            border: Border.all(color: AppColors.border),
-                          ),
-                          child: Center(
-                            child: Container(
-                              width: 36,
-                              height: 36,
-                              decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
-                              child: Icon(icon, color: color, size: 20),
+        for (var start = 0; start < shortcuts.length; start += perRow)
+          Row(
+            children: [
+              for (final (icon, label, color, onTap) in shortcuts.skip(start).take(perRow))
+                Expanded(
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(14),
+                    onTap: onTap,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 6),
+                      child: Column(
+                        children: [
+                          Container(
+                            width: 54,
+                            height: 54,
+                            decoration: BoxDecoration(
+                              color: AppColors.surface,
+                              borderRadius: BorderRadius.circular(16),
+                              border: Border.all(color: AppColors.border),
+                            ),
+                            child: Center(
+                              child: Container(
+                                width: 36,
+                                height: 36,
+                                decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(10)),
+                                child: Icon(icon, color: color, size: 20),
+                              ),
                             ),
                           ),
-                        ),
-                        const SizedBox(height: 7),
-                        Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
-                        ),
-                      ],
+                          const SizedBox(height: 7),
+                          Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-          ],
-        ),
+            ],
+          ),
       ],
     );
   }

@@ -7,11 +7,14 @@ use Carbon\CarbonImmutable;
 
 /**
  * Stores GPS points idempotently: (mobile_device_id, client_point_id) is unique, so resent
- * points are ignored, as are points stamped more than 10 minutes in the future. Only coordinates, accuracy, speed, heading and time are kept.
+ * points are ignored, as are points stamped more than 10 minutes in the future, outside tracking hours or on the
+ * representative's day off. Only coordinates, accuracy, speed, heading and time are kept.
  */
 class GpsIngestionService
 {
     public const MAX_FUTURE_MINUTES = 10;
+
+    public function __construct(private readonly TrackingSchedule $schedule) {}
 
     /**
      * @param  list<array<string, mixed>>  $points
@@ -22,6 +25,7 @@ class GpsIngestionService
         // A phone clock running far ahead must not put points in the future of the route history.
         $latest = CarbonImmutable::now('UTC')->addMinutes(self::MAX_FUTURE_MINUTES);
         $points = array_values(array_filter($points, fn (array $point): bool => CarbonImmutable::parse($point['recorded_at'])->lessThanOrEqualTo($latest)));
+        $points = $this->schedule->allowed($points, $salesRepresentativeId);
         if ($points === []) {
             return 0;
         }

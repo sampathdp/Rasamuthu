@@ -32,6 +32,8 @@
         <env name="LOG_API_REQUESTS" value="false"/>
         <env name="REDIS_CLIENT" value="predis"/>
         <env name="DB_URL" value=""/>
+        <env name="ERP_GPS_TRACKING_START" value="00:00"/>
+        <env name="ERP_GPS_TRACKING_END" value="24:00"/>
         <env name="MAIL_MAILER" value="array"/>
         <env name="QUEUE_CONNECTION" value="sync"/>
         <env name="SESSION_DRIVER" value="array"/>

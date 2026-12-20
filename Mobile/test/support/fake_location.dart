@@ -11,6 +11,7 @@ class FakeLocationPlatform implements LocationPlatform {
   int streamsStarted = 0;
   int notificationRequests = 0;
   int foregroundRequests = 0;
+  int batteryRequests = 0;
 
   @override
   Future<LocationAccess> check() async => access;
@@ -27,6 +28,12 @@ class FakeLocationPlatform implements LocationPlatform {
     notificationRequests++;
     return true;
   }
+
+  @override
+  Future<void> requestBackground() async => access = LocationAccess.always;
+
+  @override
+  Future<void> requestBatteryExemption() async => batteryRequests++;
 
   @override
   Future<bool> openAppSettings() async => true;

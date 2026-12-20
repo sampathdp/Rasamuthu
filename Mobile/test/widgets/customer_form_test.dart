@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:rasamuthu_erp_mobile/core/sync/sync_coordinator.dart';
 import 'package:rasamuthu_erp_mobile/core/theme/app_theme.dart';
+import 'package:rasamuthu_erp_mobile/features/authentication/application/session_controller.dart';
 import 'package:rasamuthu_erp_mobile/features/customers/presentation/customer_form_screen.dart';
 
 import '../support/fake_api.dart';
@@ -11,7 +12,12 @@ import '../support/fake_api.dart';
 const _id = '01JCUST0000000000000000001';
 const _branch = {'id': '01JBRANCH00000000000000000', 'code': 'B1', 'name': 'Rasamuthu'};
 
-Future<void> _open(WidgetTester tester, FakeApi api, {String? customerId}) async {
+class _Administrator extends SessionController {
+  @override
+  SessionState build() => const SessionState(status: SessionStatus.authenticated, isSuperAdministrator: true);
+}
+
+Future<void> _open(WidgetTester tester, FakeApi api, {String? customerId, List<Override> overrides = const []}) async {
   final router = GoRouter(initialLocation: '/form', routes: [
     GoRoute(path: '/', builder: (_, _) => const SizedBox(), routes: [
       GoRoute(path: 'form', builder: (_, _) => CustomerFormScreen(customerId: customerId)),
@@ -19,8 +25,9 @@ Future<void> _open(WidgetTester tester, FakeApi api, {String? customerId}) async
     GoRoute(path: '/customers/:id', builder: (_, _) => const Text('detail')),
   ]);
   api.reply('GET', 'master-data/branches', 200, page([_branch]));
+  api.reply('GET', 'master-data/sales-routes', 200, page([customerJson()['sales_route'] as Map<String, dynamic>]));
   await tester.pumpWidget(UncontrolledProviderScope(
-      container: makeContainer(api), child: MaterialApp.router(theme: AppTheme.light(), routerConfig: router)));
+      container: makeContainer(api, overrides: overrides),child: MaterialApp.router(theme: AppTheme.light(), routerConfig: router)));
   await tester.runAsync(() => waitFor(() => api.calls('GET', 'master-data/branches').isNotEmpty));
   await tester.pumpAndSettle();
 }
@@ -49,7 +56,35 @@ void main() {
     expect(find.text('detail'), findsOneWidget);
   });
 
-  testWidgets('an edit sends only the changes and keeps the other addresses', (tester) async {
+  testWidgets('an administrator sets the route, credit and opening balance of a new customer', (tester) async {
+    final api = FakeApi();
+    api.reply('POST', 'master-data/customers', 201, {'data': customerJson(name: 'New Shop')});
+    api.reply('PUT', 'master-data/customers/$_id/credit', 200, {'data': customerJson()});
+    api.reply('POST', 'master-data/customers/$_id/opening-balance', 201, {'data': {}});
+    await _open(tester, api, overrides: [sessionProvider.overrideWith(_Administrator.new)]);
+
+    await tester.enterText(find.byKey(const Key('customer-name-field')), 'New Shop');
+    await tester.tap(find.byKey(const Key('customer-route-field')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Wellawaya town').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('customer-credit-switch')));
+    await tester.tap(find.byKey(const Key('customer-credit-switch')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('customer-credit-limit-field')), '5000');
+    await tester.enterText(find.byKey(const Key('customer-credit-days-field')), '30');
+    await tester.enterText(find.byKey(const Key('customer-opening-field')), '670');
+    await tester.ensureVisible(find.byKey(const Key('customer-opening-credit-switch')));
+    await tester.tap(find.byKey(const Key('customer-opening-credit-switch')));
+    await _save(tester, api, 'POST', 'master-data/customers/$_id/opening-balance');
+
+    expect(api.calls('POST', 'master-data/customers').single.json['sales_route_id'], '01JROUTE000000000000000000');
+    expect(api.calls('PUT', 'master-data/customers/$_id/credit').single.json,
+        {'is_credit_allowed': true, 'credit_limit': '5000', 'credit_days': 30});
+    expect(api.calls('POST', 'master-data/customers/$_id/opening-balance').single.json, {'amount': '-670.00'});
+  });
+
+  testWidgets('an edit sends only the changes and keeps the other addresses',(tester) async {
     final api = FakeApi();
     final customer = customerJson()
       ..['branch'] = _branch

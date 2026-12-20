@@ -3,10 +3,12 @@
 namespace App\Modules\Customers\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Collections\Services\CustomerOpeningBalanceService;
 use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Http\ApiResponse;
 use App\Modules\Core\Http\ListQuery;
 use App\Modules\Core\Services\SpreadsheetImporter;
+use App\Modules\Customers\Http\Requests\StoreCustomerOpeningBalanceRequest;
 use App\Modules\Customers\Http\Requests\StoreCustomerRequest;
 use App\Modules\Customers\Http\Requests\UpdateCustomerCreditRequest;
 use App\Modules\Customers\Http\Requests\UpdateCustomerRequest;
@@ -37,7 +39,7 @@ class CustomerController extends Controller
      * The fields of the mobile customer form. The representative is listed because
      * withOwnRepresentative() already limits its value.
      */
-    private const REPRESENTATIVE_FIELDS = ['name', 'business_name', 'branch_id', 'phone', 'email', 'vat_registration_number', 'notes', 'addresses', 'default_sales_representative_id'];
+    private const REPRESENTATIVE_FIELDS = ['name', 'business_name', 'branch_id', 'phone', 'email', 'vat_registration_number', 'notes', 'addresses', 'default_sales_representative_id', 'sales_route_id'];
 
     public function __construct(
         private readonly CustomerService $customers,
@@ -122,6 +124,20 @@ class CustomerController extends Controller
         $this->ensureVisible($request, $customer);
 
         return new CustomerResource($this->customers->updateCredit($customer, $request->payload())->load(self::RELATIONS));
+    }
+
+    /**
+     * Post the customer's opening balance. Accepted once per customer (409 afterwards).
+     */
+    public function storeOpeningBalance(StoreCustomerOpeningBalanceRequest $request, Customer $customer, CustomerOpeningBalanceService $openingBalances): JsonResponse
+    {
+        $this->ensureVisible($request, $customer);
+
+        return ApiResponse::success($openingBalances->post(
+            $customer,
+            (string) $request->validated('amount'),
+            $request->validated('date') ?? now()->toDateString(),
+        ), 201);
     }
 
     public function activate(Request $request, Customer $customer): CustomerResource

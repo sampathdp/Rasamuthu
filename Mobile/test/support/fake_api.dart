@@ -13,6 +13,8 @@ import 'package:rasamuthu_erp_mobile/core/providers.dart';
 import 'package:rasamuthu_erp_mobile/core/storage/local_db.dart';
 import 'package:rasamuthu_erp_mobile/core/sync/sync_coordinator.dart';
 import 'package:rasamuthu_erp_mobile/features/authentication/application/session_controller.dart';
+import 'package:rasamuthu_erp_mobile/features/location/application/tracking_controller.dart';
+import 'package:rasamuthu_erp_mobile/features/location/domain/tracking_schedule.dart';
 
 /// A recorded request.
 class Recorded {
@@ -91,6 +93,8 @@ ProviderContainer makeContainer(FakeApi api, {MemorySecureStore? store, List<Ove
   final dbPath = '${Directory.systemTemp.path}/rasamuthu_test_${DateTime.now().microsecondsSinceEpoch}_${_dbCounter++}.db';
   final container = ProviderContainer(overrides: [
     secureStoreProvider.overrideWithValue(secure),
+    // Tests run at any hour of the day.
+    defaultTrackingScheduleProvider.overrideWithValue(const TrackingSchedule(startMinute: 0, endMinute: 24 * 60)),
     deviceIdentityProvider.overrideWithValue(FixedDeviceIdentity(testDevice)),
     localDbProvider.overrideWithValue(LocalDb.forTesting(databaseFactoryFfi, dbPath)),
     // No platform channel in tests: the phone reports Wi-Fi and never changes.

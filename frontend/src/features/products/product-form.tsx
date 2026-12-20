@@ -9,7 +9,7 @@ import { Notice } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, api, errorMessage } from "@/lib/api/client";
 import { invalidate } from "@/lib/api/query";
-import { PATHS, useBranches, useCategories, usePriceLists, useTaxCategories, useUnits } from "@/lib/api/resources";
+import { PATHS, useBranches, useCategories, useCurrentPrices, usePriceLists, useTaxCategories, useUnits } from "@/lib/api/resources";
 import type { Product, ProductType } from "@/lib/api/types";
 import { useSession } from "@/lib/session";
 import { useToday } from "@/lib/use-today";
@@ -56,6 +56,8 @@ interface FormValues {
   is_stock_tracked: boolean;
   description: string;
   selling_price: string;
+  /** Start date of a changed price; empty means today. */
+  price_from: string;
 }
 
 function toValues(p: Product | null): FormValues {
@@ -79,6 +81,7 @@ function toValues(p: Product | null): FormValues {
     is_stock_tracked: p?.is_stock_tracked ?? true,
     description: p?.description ?? "",
     selling_price: "",
+    price_from: "",
   };
 }
 
@@ -122,7 +125,11 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
 
   const defaultList = priceLists.data?.find((l) => l.is_default && l.is_active);
   const chooseBranch = (branches.data?.filter((b) => b.is_active).length ?? 0) > 1;
-  const canPrice = !product && can("pricing.manage") && Boolean(defaultList);
+  const canPrice = can("pricing.manage") && Boolean(defaultList);
+  const prices = useCurrentPrices(today, defaultList?.id, canPrice && Boolean(product));
+  const current = prices.data?.find((p) => p.product?.id === product?.id && p.unit?.id === v.base_unit_id);
+  // When editing, wait for the current price so a change keeps its minimum price.
+  const priceReady = !product || prices.data !== undefined;
 
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) => {
     setV((prev) => ({ ...prev, [key]: value }));
@@ -141,6 +148,7 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
       if (v[key] !== "" && !(Number(v[key]) >= 0)) e[key] = "Enter 0 or more.";
     }
     if (canPrice && v.selling_price !== "") {
+      if (v.price_from && today && v.price_from < today) e.price_from = "Choose today or a later date.";
       if (!(Number(v.selling_price) >= 0)) e.selling_price = "Enter 0 or more.";
       else if (v.standard_cost !== "" && Number(v.selling_price) < Number(v.standard_cost)) e.selling_price = "The selling price is below the standard cost.";
     }
@@ -178,13 +186,21 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
 
       if (canPrice && defaultList && today && v.selling_price !== "") {
         try {
-          await api.post("pricing/prices", {
-            price_list_id: defaultList.id,
-            product_id: saved.id,
-            unit_id: v.base_unit_id,
-            price: Number(v.selling_price).toFixed(2),
-            effective_from: today,
-          });
+          const price = Number(v.selling_price).toFixed(2);
+          const from = v.price_from || today;
+          if (current && current.effective_from === from) {
+            // A price that already starts on this date is corrected, not versioned.
+            await api.patch(`pricing/prices/${current.id}`, { price });
+          } else {
+            await api.post("pricing/prices", {
+              price_list_id: defaultList.id,
+              product_id: saved.id,
+              unit_id: v.base_unit_id,
+              price,
+              effective_from: from,
+              ...(current ? { minimum_price: current.minimum_price, supersede: true } : {}),
+            });
+          }
           invalidate("pricing/prices");
         } catch (err) {
           toast.warning("Product saved, price not saved", errorMessage(err));
@@ -314,8 +330,17 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
           {(p) => <Input {...p} type="number" min={0} step="any" inputMode="decimal" value={v.reorder_quantity} onChange={(e) => set("reorder_quantity", e.target.value)} />}
         </Field>
         {canPrice && (
-          <Field label={`Selling price (${defaultList?.name ?? "default list"})`} error={errors.selling_price} hint="Optional. Effective from today.">
-            {(p) => <Input {...p} type="number" min={0} step="0.01" inputMode="decimal" value={v.selling_price} onChange={(e) => set("selling_price", e.target.value)} />}
+          <Field
+            label={`${product ? "New selling price" : "Selling price"} (${defaultList?.name ?? "default list"})`}
+            error={errors.selling_price}
+            hint={!product ? "Optional. Effective from today." : !priceReady ? "Loading current price…" : current ? `Current: ${Number(current.price).toFixed(2)}. Leave empty to keep it.` : "Not priced yet."}
+          >
+            {(p) => <Input {...p} type="number" min={0} step="0.01" inputMode="decimal" disabled={!priceReady} value={v.selling_price} onChange={(e) => set("selling_price", e.target.value)} />}
+          </Field>
+        )}
+        {canPrice && product && (
+          <Field label="Price effective from" error={errors.price_from} hint="Empty means today.">
+            {(p) => <Input {...p} type="date" min={today ?? undefined} value={v.price_from} onChange={(e) => set("price_from", e.target.value)} />}
           </Field>
         )}
         <div className="col-span-full grid grid-cols-1 gap-3 @xl:grid-cols-3">

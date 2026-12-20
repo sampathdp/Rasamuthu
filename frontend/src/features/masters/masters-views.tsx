@@ -24,6 +24,7 @@ import type { GoodsReceivedNote, ProductCategory, SalesRepresentative, Supplier,
 import { amount, date, int, label, money, moneyShort, num } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { useToday } from "@/lib/use-today";
+import { RepresentativeDaysOff } from "./days-off";
 import type { MasterField } from "./master-form";
 import { MasterList } from "./master-list";
 
@@ -466,6 +467,7 @@ export function SalesRepsView() {
               ] as [string, string][])
             : []),
         ],
+        extra: <RepresentativeDaysOff representativeId={r.id} canManage={can("master_data.representatives.manage")} />,
       })}
     />
   );

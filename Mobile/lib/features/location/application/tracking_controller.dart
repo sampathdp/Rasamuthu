@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -6,12 +7,16 @@ import 'package:ulid/ulid.dart';
 
 import '../../../core/config/app_config.dart';
 import '../../../core/errors/api_exception.dart';
+import '../../../core/providers.dart';
+import '../../../core/utils/json.dart';
 import '../../authentication/application/session_controller.dart';
 import '../../authentication/data/auth_models.dart';
 import '../data/gps_store.dart';
 import '../data/location_platform.dart';
+import '../data/tracking_host.dart';
 import '../domain/gps_filter.dart';
 import '../domain/heading_estimator.dart';
+import '../domain/tracking_schedule.dart';
 
 enum TrackingStatus { stopped, starting, tracking }
 
@@ -34,6 +39,7 @@ class TrackingState {
     this.uploadFailed = false,
     this.rejectedFixes = 0,
     this.stationaryFixes = 0,
+    this.schedule = const TrackingSchedule(),
   });
 
   final TrackingStatus status;
@@ -59,6 +65,9 @@ class TrackingState {
   /// Today's counts of fixes that were not route points (counts only, no coordinates).
   final int rejectedFixes;
   final int stationaryFixes;
+
+  /// Working hours and days off.
+  final TrackingSchedule schedule;
 
   bool get isTracking => status == TrackingStatus.tracking;
 
@@ -86,6 +95,7 @@ class TrackingState {
     bool? uploadFailed,
     int? rejectedFixes,
     int? stationaryFixes,
+    TrackingSchedule? schedule,
   }) =>
       TrackingState(
         status: status ?? this.status,
@@ -103,6 +113,7 @@ class TrackingState {
         uploadFailed: uploadFailed ?? this.uploadFailed,
         rejectedFixes: rejectedFixes ?? this.rejectedFixes,
         stationaryFixes: stationaryFixes ?? this.stationaryFixes,
+        schedule: schedule ?? this.schedule,
       );
 }
 
@@ -110,12 +121,20 @@ final locationPlatformProvider = Provider<LocationPlatform>((ref) => GeolocatorP
 
 final trackingProvider = NotifierProvider<TrackingController, TrackingState>(TrackingController.new);
 
-/// Transparent, representative-controlled GPS tracking.
+/// Current UTC time; replaced in tests.
+final trackingClockProvider = Provider<DateTime Function()>((ref) => () => DateTime.now().toUtc());
+
+/// Used until the server's schedule has been read.
+final defaultTrackingScheduleProvider = Provider<TrackingSchedule>((ref) => const TrackingSchedule());
+
+/// Transparent GPS tracking inside working hours.
 ///
-/// - Nothing is collected until the representative presses Start and permission is granted.
+/// - Nothing is collected until permission is granted (asked once, after sign-in).
+/// - Tracking starts and stops by itself with working hours; with "Allow all the time" also
+///   while the app is closed. Nothing is recorded outside those hours or on a day off.
 /// - While tracking, Android shows a persistent notification (foreground service).
 /// - Points are saved locally first, then uploaded; a failed upload never discards them.
-/// - Stop ends collection immediately and tries one last upload of what was already recorded.
+/// - The representative has no off switch; signing out ends it.
 class TrackingController extends Notifier<TrackingState> {
   StreamSubscription<LocationFix>? _sub;
   Timer? _uploadTimer;
@@ -134,25 +153,40 @@ class TrackingController extends Notifier<TrackingState> {
 
   static const _intervalKey = 'gps.interval_seconds';
   static const _diagKey = 'gps.fix_counts';
+  static const _scheduleKey = 'gps.schedule';
+
+  static const _trackingText = 'Your location is shared with the ERP during working hours.';
+
+  Future<void>? _ready;
+
+  DateTime get _now => ref.read(trackingClockProvider)();
 
   LocationPlatform get _platform => ref.read(locationPlatformProvider);
   GpsStore get _store => ref.read(gpsStoreProvider);
+  TrackingHost get _host => ref.read(trackingHostProvider);
 
   @override
   TrackingState build() {
     ref.onDispose(_teardown);
     // Stop tracking when the user signs out.
     ref.listen(sessionProvider.select((s) => s.status), (prev, next) {
-      if (next != SessionStatus.authenticated && state.isTracking) stop();
+      if (next == SessionStatus.authenticated) return;
+      if (state.isTracking) stop();
+      if (prev == SessionStatus.authenticated) _host.disable().ignore();
+      // The next representative on this phone has their own days off.
+      state = state.copyWith(schedule: ref.read(defaultTrackingScheduleProvider));
+      SharedPreferences.getInstance().then((p) => p.remove(_scheduleKey)).ignore();
     });
-    Future.microtask(_init);
-    return const TrackingState();
+    _ready = Future.microtask(_init);
+    return TrackingState(schedule: ref.read(defaultTrackingScheduleProvider));
   }
 
   Future<void> _init() async {
     try {
       final prefs = await SharedPreferences.getInstance();
       final saved = prefs.getInt(_intervalKey);
+      final cached = prefs.getString(_scheduleKey);
+      if (cached != null) state = state.copyWith(schedule: TrackingSchedule.fromJson(asMap(jsonDecode(cached)) ?? const {}));
       final access = await _platform.check();
       final pending = await _store.pendingCount();
       // Read `state` only after every await, so a change made meanwhile (e.g. Start) is kept.
@@ -168,6 +202,71 @@ class TrackingController extends Notifier<TrackingState> {
     } catch (_) {
       // Platform channels are unavailable in some test environments.
     }
+  }
+
+  /// Reads working hours and days off. Offline, the last saved copy stays in use.
+  Future<void> refreshSchedule() async {
+    await _ready;
+    try {
+      final device = await ref.read(deviceIdentityProvider).facts();
+      final data = asMap(await ref.read(apiClientProvider).getData('mobile/tracking-schedule', headers: {'X-Device-Id': device.identifier}));
+      if (data == null) return;
+      state = state.copyWith(schedule: TrackingSchedule.fromJson(data));
+      (await SharedPreferences.getInstance()).setString(_scheduleKey, jsonEncode(data));
+    } catch (_) {}
+  }
+
+  /// Starts or stops tracking to match the schedule. Without "Allow all the time" Android
+  /// only allows a start while the app is on screen ([foreground]).
+  Future<void> applySchedule({bool foreground = true}) async {
+    await _ready;
+    final session = ref.read(sessionProvider);
+    if (session.status != SessionStatus.authenticated) return;
+    if (!session.deviceActive || !session.can(Perm.mobileSync)) {
+      if (state.isTracking) await stop();
+      await _host.stop();
+      return;
+    }
+    final schedule = state.schedule;
+    await _host.setSchedule(schedule.startMinute, schedule.endMinute);
+    if (!schedule.inHours(_now)) {
+      if (state.isTracking) await stop();
+      await _host.stop();
+      return;
+    }
+    final access = await _platform.check();
+    state = state.copyWith(access: access);
+    final canRun = foreground || access == LocationAccess.always;
+    if (schedule.isDayOff(_now)) {
+      if (state.isTracking) await stop();
+      // Stays running so that a cancelled day off takes effect without opening the app.
+      if (canRun) await _host.start('Day off: your location is not recorded.');
+      return;
+    }
+    if (!canRun || state.status == TrackingStatus.starting) return;
+    if (access == LocationAccess.servicesDisabled) {
+      await _host.start('Turn on location (GPS) so your route can be recorded.');
+      return;
+    }
+    if (access != LocationAccess.whileInUse && access != LocationAccess.always) return;
+    if (state.isTracking) {
+      await _host.start(_trackingText);
+    } else {
+      await start();
+    }
+  }
+
+  /// Asks, in the order Android requires, for everything tracking needs to run by itself.
+  Future<void> setUpPermissions() async {
+    var access = await requestPermission();
+    if (access == LocationAccess.whileInUse) {
+      await _platform.requestNotifications();
+      await _platform.requestBackground();
+      access = await _platform.check();
+      state = state.copyWith(access: access);
+    }
+    if (access == LocationAccess.always) await _platform.requestBatteryExemption();
+    await applySchedule();
   }
 
   Future<void> refreshAccess() async {
@@ -214,6 +313,13 @@ class TrackingController extends Notifier<TrackingState> {
       state = state.copyWith(message: 'This device must be approved by an administrator before tracking can start.');
       return false;
     }
+    if (!state.schedule.allows(_now)) {
+      state = state.copyWith(
+          message: state.schedule.isDayOff(_now)
+              ? 'Today is marked as your day off: location is not tracked.'
+              : 'Location is tracked only from ${state.schedule.startLabel} to ${state.schedule.endLabel}.');
+      return false;
+    }
     state = state.copyWith(status: TrackingStatus.starting, clearMessage: true);
     final access = await _platform.check();
     if (access != LocationAccess.whileInUse && access != LocationAccess.always) {
@@ -223,6 +329,7 @@ class TrackingController extends Notifier<TrackingState> {
     // Android 13+: the tracking notification needs notification permission to be visible.
     await _platform.requestNotifications();
     state = state.copyWith(access: access);
+    await _host.start(_trackingText);
     await _seedFilter();
     _startStream();
     _uploadTimer?.cancel();
@@ -268,6 +375,11 @@ class TrackingController extends Notifier<TrackingState> {
 
   Future<void> _onFix(LocationFix fix) async {
     if (!state.isTracking && state.status != TrackingStatus.starting) return;
+    if (!state.schedule.allows(fix.timestamp)) {
+      // The minute timer can be late while the phone sleeps.
+      if (!state.schedule.allows(_now)) await stop();
+      return;
+    }
     // Enforce the sampling interval even if the platform delivers updates faster.
     final last = _lastRecorded;
     final minGap = Duration(seconds: (state.intervalSeconds * 0.8).floor());

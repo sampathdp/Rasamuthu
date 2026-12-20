@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -5,6 +7,9 @@ import 'core/routing/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/sync/sync_coordinator.dart';
 import 'features/authentication/application/session_controller.dart';
+import 'features/location/application/tracking_controller.dart';
+import 'features/location/data/location_platform.dart';
+import 'features/location/data/tracking_host.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -19,6 +24,38 @@ class RasamuthuApp extends ConsumerStatefulWidget {
 }
 
 class _RasamuthuAppState extends ConsumerState<RasamuthuApp> with WidgetsBindingObserver {
+  Timer? _trackingTimer;
+  bool _askedForSetup = false;
+
+  bool get _trackingReady {
+    final s = ref.read(sessionProvider);
+    return s.status == SessionStatus.authenticated && s.deviceActive;
+  }
+
+  /// Keeps location tracking in step with working hours and days off.
+  Future<void> _syncTracking() async {
+    if (!_trackingReady) return;
+    final tracking = ref.read(trackingProvider.notifier);
+    try {
+      // Every time, so a day off added or removed by the office takes effect within a minute.
+      await tracking.refreshSchedule();
+      final onScreen = WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
+      await tracking.applySchedule(foreground: onScreen);
+      _askForSetup(onScreen);
+    } catch (_) {
+      // Location platform unavailable: the Location screen shows why when Start is pressed.
+    }
+  }
+
+  /// Once per app start, takes the representative to the screen that asks for the missing
+  /// permission.
+  void _askForSetup(bool onScreen) {
+    final access = ref.read(trackingProvider).access;
+    if (!onScreen || _askedForSetup || access == LocationAccess.unknown || access == LocationAccess.always) return;
+    _askedForSetup = true;
+    ref.read(routerProvider).go('/location');
+  }
+
   @override
   void initState() {
     super.initState();
@@ -26,11 +63,23 @@ class _RasamuthuAppState extends ConsumerState<RasamuthuApp> with WidgetsBinding
     Future.microtask(() => ref.read(sessionProvider.notifier).restore());
     // Starts watching the network; sends waiting documents on sign-in and reconnect.
     ref.read(syncCoordinatorProvider);
+    ref.listenManual(
+      sessionProvider.select((s) => s.status == SessionStatus.authenticated && s.deviceActive),
+      (_, ready) {
+        if (ready) _syncTracking();
+      },
+    );
+    // Signed out, or the sign-in expired while the app was closed: remove the notification.
+    ref.listenManual(sessionProvider.select((s) => s.status), (_, status) {
+      if (status == SessionStatus.unauthenticated) ref.read(trackingHostProvider).stop();
+    });
+    _trackingTimer = Timer.periodic(const Duration(minutes: 1), (_) => _syncTracking());
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _trackingTimer?.cancel();
     super.dispose();
   }
 
@@ -42,6 +91,7 @@ class _RasamuthuAppState extends ConsumerState<RasamuthuApp> with WidgetsBinding
         ref.read(sessionProvider.notifier).refreshDevice();
         // Re-send invoices and collections the server has not confirmed (same id, same payload).
         ref.read(syncCoordinatorProvider.notifier).syncNow().ignore();
+        _syncTracking();
       }
     }
   }

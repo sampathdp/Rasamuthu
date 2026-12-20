@@ -2,9 +2,10 @@
 
 ## Principles
 
-- Transparent: tracking runs only after the representative presses **Start**, and a persistent notification is visible the whole time.
-- Representative-controlled: **Stop** ends collection immediately. Signing out also stops tracking.
-- No background-location permission: Android's "While using the app" permission is enough because collection runs inside a foreground service started from the app.
+- Transparent: the representative grants permission after an explanation, and a persistent notification is visible whenever the tracking service runs.
+- Automatic: tracking runs 07:30 to 20:30 (server setting) except on days off set by the office. There is no Stop button; signing out ends it.
+- Runs while the app is closed: with "Allow all the time", an alarm starts `TrackingService`, which runs the Dart app without a screen (`TrackingEngine`). It also restarts after a reboot, and every 15 minutes if Android closed it.
+- Limits: force-stopping the app stops alarms until it is opened again. Some phone makers also need the app set to "unrestricted" battery use.
 - No silent loss: points are written to SQLite first and removed only after the server acknowledges them.
 
 ## Backend contract
@@ -42,14 +43,14 @@ Out-of-range optional values are omitted rather than clamped. Up to 200 points a
 
 On Android 13+ the app also requests notification permission when tracking starts, so the tracking notification is visible.
 
-Manifest permissions: `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, `POST_NOTIFICATIONS`, `INTERNET`. `ACCESS_BACKGROUND_LOCATION` is deliberately absent.
+Manifest permissions: `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `ACCESS_BACKGROUND_LOCATION`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_LOCATION`, `POST_NOTIFICATIONS`, `RECEIVE_BOOT_COMPLETED`, `SCHEDULE_EXACT_ALARM` / `USE_EXACT_ALARM`, `WAKE_LOCK`, `REQUEST_IGNORE_BATTERY_OPTIMIZATIONS`, `INTERNET`. Google Play restricts several of these; the app is distributed as an APK.
 
 ## Sampling and battery
 
 - Interval selectable in the app: 30 s, 1 min (default), 2 min, 5 min; stored in shared preferences. Default can be changed at build time with `--dart-define=GPS_INTERVAL_SECONDS=...`.
 - Distance filter 25 m (`GPS_DISTANCE_FILTER_METERS`).
 - The controller drops fixes that arrive sooner than 80 % of the interval, even if the platform delivers faster.
-- No wake lock is requested.
+- A wake lock is held while the tracking service runs, so points are recorded with the screen off.
 - Upload runs every 2 × interval (between 60 s and 10 min) while tracking, plus on Start and once on Stop.
 
 ## Upload and failure handling

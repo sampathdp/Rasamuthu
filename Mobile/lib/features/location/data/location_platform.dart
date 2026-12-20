@@ -29,11 +29,17 @@ abstract class LocationPlatform {
   Future<LocationAccess> check();
   Future<LocationAccess> requestForeground();
   Future<bool> requestNotifications();
+
+  /// "Allow all the time". Android opens the app's location settings for this.
+  Future<void> requestBackground();
+
+  /// Stops battery saving from closing the app during working hours.
+  Future<void> requestBatteryExemption();
   Future<bool> openAppSettings();
   Future<bool> openLocationSettings();
 
-  /// Starts position updates. On Android this runs a foreground service with a visible,
-  /// persistent notification for as long as the stream is listened to.
+  /// Starts position updates. The notification and keeping the app alive are the job of
+  /// `TrackingHost`.
   Stream<LocationFix> positions({required Duration interval, required int distanceFilterMeters});
 }
 
@@ -52,8 +58,24 @@ class GeolocatorPlatformImpl implements LocationPlatform {
 
   @override
   Future<bool> requestNotifications() async {
-    final status = await ph.Permission.notification.request();
-    return status.isGranted || status.isLimited;
+    try {
+      var status = await ph.Permission.notification.status;
+      if (!status.isGranted) status = await ph.Permission.notification.request();
+      return status.isGranted || status.isLimited;
+    } catch (_) {
+      // No screen to ask from (started by the alarm).
+      return false;
+    }
+  }
+
+  @override
+  Future<void> requestBackground() async {
+    await ph.Permission.locationAlways.request();
+  }
+
+  @override
+  Future<void> requestBatteryExemption() async {
+    await ph.Permission.ignoreBatteryOptimizations.request();
   }
 
   @override
@@ -73,13 +95,6 @@ class GeolocatorPlatformImpl implements LocationPlatform {
       // without Play Services) the fused path reports "location service disabled" even
       // though location is on, and tracking never receives a fix.
       forceLocationManager: true,
-      foregroundNotificationConfig: const ForegroundNotificationConfig(
-        notificationTitle: 'Rasamuthu ERP: location tracking on',
-        notificationText: 'Your location is shared with the ERP while tracking is on. Stop it in the app.',
-        notificationChannelName: 'Location tracking',
-        enableWakeLock: false,
-        setOngoing: true,
-      ),
     );
     return Geolocator.getPositionStream(locationSettings: settings).map((p) => LocationFix(
           latitude: p.latitude,

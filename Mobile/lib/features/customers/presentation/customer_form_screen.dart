@@ -9,6 +9,7 @@ import '../../../core/errors/api_exception.dart';
 import '../../../core/offline/snapshot_controller.dart';
 import '../../../core/utils/json.dart';
 import '../../../core/widgets/state_views.dart';
+import '../../authentication/application/session_controller.dart';
 import '../data/customer_models.dart';
 import '../data/customer_repository.dart';
 
@@ -66,6 +67,18 @@ class _CustomerFormState extends ConsumerState<_CustomerForm> {
   };
 
   late String? _branchId = widget.customer?.branch?.id;
+  late String? _routeId = widget.customer?.salesRoute?.id;
+
+  late bool _creditAllowed = widget.customer?.isCreditAllowed ?? false;
+  late final _creditLimit = TextEditingController(text: widget.customer?.creditLimit ?? '');
+  late final _creditDays = TextEditingController(text: widget.customer?.creditDays?.toString() ?? '');
+
+  final _openingAmount = TextEditingController();
+  bool _weOweCustomer = false;
+  final _openingRequestId = Ulid().toString();
+
+  /// Set once a new customer exists, so saving again after a later step failed does not add it twice.
+  Customer? _created;
   bool _busy = false;
   String? _error;
 
@@ -74,6 +87,9 @@ class _CustomerFormState extends ConsumerState<_CustomerForm> {
     for (final c in _fields.values) {
       c.dispose();
     }
+    _creditLimit.dispose();
+    _creditDays.dispose();
+    _openingAmount.dispose();
     super.dispose();
   }
 
@@ -88,6 +104,7 @@ class _CustomerFormState extends ConsumerState<_CustomerForm> {
       for (final key in const ['name', 'business_name', 'phone', 'email', 'vat_registration_number', 'notes'])
         if (customer == null ? _text(key).isNotEmpty : _changed(key)) key: _text(key).isEmpty ? null : _text(key),
       if (_branchId != customer?.branch?.id) 'branch_id': _branchId,
+      if (_routeId != customer?.salesRoute?.id) 'sales_route_id': _routeId,
     };
     if (_changed('line1') || _changed('city')) body['addresses'] = _addresses();
     return body;
@@ -119,12 +136,29 @@ class _CustomerFormState extends ConsumerState<_CustomerForm> {
     ];
   }
 
+  bool get _creditChanged {
+    final c = widget.customer;
+    if (!ref.read(sessionProvider).can('master_data.customers.manage_credit')) return false;
+    if (_creditAllowed != (c?.isCreditAllowed ?? false)) return true;
+    return _creditAllowed &&
+        (_creditLimit.text.trim() != (c?.creditLimit ?? '') || _creditDays.text.trim() != (c?.creditDays?.toString() ?? ''));
+  }
+
+  /// The signed opening balance to post, or null when none was typed.
+  String? get _opening {
+    final amount = double.tryParse(_openingAmount.text.trim()) ?? 0;
+    if (amount <= 0) return null;
+    return '${_weOweCustomer ? '-' : ''}${amount.toStringAsFixed(2)}';
+  }
+
   Future<void> _submit() async {
     if (_busy || !(_form.currentState?.validate() ?? false)) return;
     FocusScope.of(context).unfocus();
     final customer = widget.customer;
     final body = _payload();
-    if (customer != null && body.isEmpty) {
+    final creditChanged = _creditChanged;
+    final opening = _opening;
+    if (customer != null && body.isEmpty && !creditChanged && opening == null) {
       context.pop();
       return;
     }
@@ -134,9 +168,25 @@ class _CustomerFormState extends ConsumerState<_CustomerForm> {
     });
     try {
       final repo = ref.read(customerRepositoryProvider);
-      final saved = customer == null ? await repo.create(body, requestId: _requestId) : await repo.update(customer.id, body);
+      final existing = customer ?? _created;
+      final saved = existing == null
+          ? await repo.create(body, requestId: _requestId)
+          : body.isEmpty
+              ? existing
+              : await repo.update(existing.id, body);
+      if (customer == null) _created = saved;
+      if (creditChanged) {
+        await repo.updateCredit(saved.id,
+            allowed: _creditAllowed,
+            limit: _creditAllowed ? _creditLimit.text.trim() : null,
+            days: _creditAllowed ? int.tryParse(_creditDays.text.trim()) : null);
+      }
+      // Last, because it can be posted only once.
+      if (opening != null) await repo.postOpeningBalance(saved.id, opening, requestId: _openingRequestId);
       if (!mounted) return;
       ref.invalidate(customerProvider(saved.id));
+      ref.invalidate(customerSummaryProvider(saved.id));
+      ref.invalidate(customerCreditProvider(saved.id));
       ref.read(customerRevisionProvider.notifier).state++;
       // So the customer can be billed offline without waiting for tomorrow's download.
       unawaited(ref.read(snapshotControllerProvider.notifier).refresh(force: true));
@@ -205,6 +255,81 @@ class _CustomerFormState extends ConsumerState<_CustomerForm> {
     );
   }
 
+  Widget _routeField() => ref.watch(customerRoutesProvider).when(
+        loading: () => const Padding(padding: EdgeInsets.only(bottom: 14), child: LinearProgressIndicator()),
+        error: (e, _) => ErrorView(error: e, compact: true, onRetry: () => ref.invalidate(customerRoutesProvider)),
+        data: (items) {
+          // The customer's own route stays selectable even when it is no longer active.
+          final current = widget.customer?.salesRoute;
+          final options = <Ref>[...items, if (current != null && !items.any((r) => r.id == current.id)) current];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 14),
+            child: DropdownButtonFormField<String?>(
+              key: const Key('customer-route-field'),
+              initialValue: _routeId,
+              isExpanded: true,
+              decoration: const InputDecoration(labelText: 'Route'),
+              items: [
+                const DropdownMenuItem(value: null, child: Text('Not assigned')),
+                for (final r in options) DropdownMenuItem(value: r.id, child: Text(r.name ?? r.label)),
+              ],
+              onChanged: (v) => _routeId = v,
+            ),
+          );
+        },
+      );
+
+  Widget _numberField(TextEditingController controller, String key, String label, {bool whole = false, String? Function(String)? validator}) =>
+      Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: TextFormField(
+          key: Key(key),
+          controller: controller,
+          keyboardType: TextInputType.numberWithOptions(decimal: !whole),
+          decoration: InputDecoration(labelText: label),
+          validator: validator == null ? null : (v) => validator((v ?? '').trim()),
+        ),
+      );
+
+  List<Widget> _creditFields() => [
+        SwitchListTile(
+          key: const Key('customer-credit-switch'),
+          contentPadding: EdgeInsets.zero,
+          title: const Text('Allow credit sales'),
+          value: _creditAllowed,
+          onChanged: (v) => setState(() => _creditAllowed = v),
+        ),
+        if (_creditAllowed) ...[
+          _numberField(_creditLimit, 'customer-credit-limit-field', 'Credit limit (LKR) *',
+              validator: (v) => (double.tryParse(v) ?? -1) < 0 ? 'Enter a credit limit (0 or more)' : null),
+          _numberField(_creditDays, 'customer-credit-days-field', 'Credit days *',
+              whole: true, validator: (v) => (int.tryParse(v) ?? -1) < 0 ? 'Enter whole days (0 or more)' : null),
+        ],
+      ];
+
+  List<Widget> _openingFields() {
+    final id = widget.customer?.id;
+    // On edit the fields appear only after the server has said there is no opening balance yet.
+    if (id != null) {
+      final summary = ref.watch(customerSummaryProvider(id)).valueOrNull;
+      if (summary == null) return const [];
+      if (summary.openingBalance != null) {
+        return [Padding(padding: const EdgeInsets.only(bottom: 14), child: Text('Opening balance: LKR ${summary.openingBalance}'))];
+      }
+    }
+    return [
+      _numberField(_openingAmount, 'customer-opening-field', 'Opening balance (LKR, once only)',
+          validator: (v) => v.isNotEmpty && (double.tryParse(v) ?? -1) < 0 ? 'Enter the amount without a minus sign' : null),
+      SwitchListTile(
+        key: const Key('customer-opening-credit-switch'),
+        contentPadding: EdgeInsets.zero,
+        title: const Text('We owe the customer this amount'),
+        value: _weOweCustomer,
+        onChanged: (v) => setState(() => _weOweCustomer = v),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) => Form(
         key: _form,
@@ -215,6 +340,9 @@ class _CustomerFormState extends ConsumerState<_CustomerForm> {
             _field('name', 'Customer name *', capitalization: TextCapitalization.words, validator: (v) => v.isEmpty ? 'Enter the customer name' : null),
             _field('business_name', 'Business name', capitalization: TextCapitalization.words),
             _branchField(),
+            _routeField(),
+            if (ref.watch(sessionProvider).can('master_data.customers.manage_credit')) ..._creditFields(),
+            if (ref.watch(sessionProvider).can('accounting.journals.post')) ..._openingFields(),
             _field('phone', 'Phone', maxLength: 30, keyboard: TextInputType.phone),
             _field('email', 'Email', maxLength: 150, keyboard: TextInputType.emailAddress,
                 validator: (v) => v.isEmpty || RegExp(r'^[^@\s]+@[^@\s]+$').hasMatch(v) ? null : 'Enter a valid email address'),

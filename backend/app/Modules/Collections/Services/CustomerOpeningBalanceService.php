@@ -13,6 +13,7 @@ use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Support\Decimal;
 use App\Modules\Customers\Models\Customer;
 use Brick\Math\BigDecimal;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 
 /**
@@ -65,7 +66,26 @@ class CustomerOpeningBalanceService
 
     public function hasOpeningBalance(int $customerId): bool
     {
-        return DB::table('customer_ledger_entries')->where('customer_id', $customerId)->where('document_type', self::DOCUMENT_TYPE)->exists();
+        return $this->entries($customerId)->exists();
+    }
+
+    /**
+     * @return array{amount: string, date: string, document_number: string}|null  amount is signed
+     */
+    public function find(int $customerId): ?array
+    {
+        $entry = $this->entries($customerId)->first(['entry_date', 'document_number', 'debit', 'credit']);
+
+        return $entry === null ? null : [
+            'amount' => (string) Decimal::money($entry->debit)->minus(Decimal::money($entry->credit)),
+            'date' => substr((string) $entry->entry_date, 0, 10),
+            'document_number' => $entry->document_number,
+        ];
+    }
+
+    private function entries(int $customerId): Builder
+    {
+        return DB::table('customer_ledger_entries')->where('customer_id', $customerId)->where('document_type', self::DOCUMENT_TYPE);
     }
 
     /**

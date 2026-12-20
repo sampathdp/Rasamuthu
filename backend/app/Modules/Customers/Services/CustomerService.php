@@ -4,6 +4,7 @@ namespace App\Modules\Customers\Services;
 
 use App\Modules\Audit\Services\AuditLogger;
 use App\Modules\Collections\Services\CustomerLedgerService;
+use App\Modules\Collections\Services\CustomerOpeningBalanceService;
 use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Services\DocumentNumberService;
 use App\Modules\Customers\Models\Customer;
@@ -31,6 +32,7 @@ class CustomerService
         private readonly CustomerLedgerService $ledger,
         private readonly SalesRouteService $routes,
         private readonly DocumentNumberService $numbers,
+        private readonly CustomerOpeningBalanceService $openingBalances,
     ) {}
 
     /**
@@ -145,6 +147,7 @@ class CustomerService
 
         return [
             'outstanding_balance' => $this->ledger->balance((int) $customer->id),
+            'opening_balance' => $this->openingBalances->find((int) $customer->id),
             'invoice_count' => (clone $invoices)->count(),
             'open_invoice_count' => (clone $invoices)->where('status', 'posted')->where('balance_due', '>', 0)->count(),
             'receipt_count' => (clone $receipts)->count(),

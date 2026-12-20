@@ -53,8 +53,9 @@ class GpsMonitoringService
 
         $latest = $this->latestPoints($representatives->pluck('id'));
         $now = CarbonImmutable::now();
+        $dayOff = DB::table('sales_representative_days_off')->where('off_date', $today)->pluck('sales_representative_id')->flip();
 
-        return $representatives->map(function (SalesRepresentative $representative) use ($latest, $schedules, $now, $staleMinutes): array {
+        return $representatives->map(function (SalesRepresentative $representative) use ($latest, $schedules, $now, $staleMinutes, $dayOff): array {
             $point = $latest->get($representative->id);
             $schedule = $schedules->get($representative->id);
             $recordedAt = $point !== null ? CarbonImmutable::parse($point->recorded_at, 'UTC') : null;
@@ -65,7 +66,7 @@ class GpsMonitoringService
                 'latest_point' => $point === null ? null : $this->presentPoint($point),
                 'last_received_at' => $point === null ? null : CarbonImmutable::parse($point->received_at, 'UTC')->toIso8601ZuluString(),
                 'minutes_since_last_point' => $recordedAt === null ? null : (int) floor($recordedAt->diffInMinutes($now, true)),
-                'tracking_status' => $recordedAt === null ? 'no_data' : ($recordedAt->diffInMinutes($now, true) <= $staleMinutes ? 'reporting' : 'stale'),
+                'tracking_status' => $dayOff->has($representative->id) ? 'day_off' : ($recordedAt === null ? 'no_data' : ($recordedAt->diffInMinutes($now, true) <= $staleMinutes ? 'reporting' : 'stale')),
             ];
         })->values()->all();
     }

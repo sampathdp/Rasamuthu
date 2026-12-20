@@ -386,6 +386,11 @@ export interface SalesReturn {
   posted_at: Timestamp | null;
 }
 
+/** The part of `GET customers/{id}/transactions` the customer form reads. */
+export interface CustomerTransactions {
+  opening_balance: { amount: string; date: DateString; document_number: string } | null;
+}
+
 export interface CreditCheck {
   customer: Ref;
   is_credit_allowed: boolean;
@@ -521,7 +526,7 @@ export interface GpsLatestRow {
   latest_point: GpsPoint | null;
   last_received_at: Timestamp | null;
   minutes_since_last_point: number | null;
-  tracking_status: "reporting" | "stale" | "no_data";
+  tracking_status: "reporting" | "stale" | "no_data" | "day_off";
 }
 
 export interface GpsGap {

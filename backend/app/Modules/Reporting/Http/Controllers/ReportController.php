@@ -7,6 +7,7 @@ use App\Modules\Collections\Services\ReceiptVisibility;
 use App\Modules\Core\Http\ApiResponse;
 use App\Modules\Core\Support\BranchAccess;
 use App\Modules\Reporting\Reports\DailySummaryReport;
+use App\Modules\Reporting\Reports\ItemSalesReport;
 use App\Modules\Reporting\Reports\ReceivablesAgingReport;
 use App\Modules\Reporting\Reports\SalesSummaryReport;
 use App\Modules\Sales\Services\InvoiceVisibility;
@@ -26,6 +27,26 @@ class ReportController extends Controller
             'date_from' => ['required', 'date_format:Y-m-d'],
             'date_to' => ['required', 'date_format:Y-m-d', 'after_or_equal:date_from'],
             'group_by' => ['required', 'in:sales_representative,customer,route,origin,day'],
+            'sales_representative_id' => ['nullable', 'integer'],
+            'customer_id' => ['nullable', 'integer'],
+            'branch_id' => ['nullable', 'integer'],
+        ]);
+
+        $validated['branch_id'] = BranchAccess::lockedBranchId() ?? $validated['branch_id'] ?? null;
+
+        $ownId = $this->ownRepresentativeId($request);
+        if ($ownId !== null) {
+            $validated['sales_representative_id'] = $ownId;
+        }
+
+        return ApiResponse::success($report->generate($validated));
+    }
+
+    public function itemSales(Request $request, ItemSalesReport $report): JsonResponse
+    {
+        $validated = $request->validate([
+            'date_from' => ['required', 'date_format:Y-m-d'],
+            'date_to' => ['required', 'date_format:Y-m-d', 'after_or_equal:date_from'],
             'sales_representative_id' => ['nullable', 'integer'],
             'customer_id' => ['nullable', 'integer'],
             'branch_id' => ['nullable', 'integer'],

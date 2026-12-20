@@ -36,6 +36,21 @@ class CustomerRepository {
           'master-data/branches', (j) => Ref.fromJson(j)!, query: {'is_active': true, 'per_page': 100, 'sort': 'name'}))
       .items;
 
+  Future<List<Ref>> salesRoutes() async => (await _api.getPage(
+          'master-data/sales-routes', (j) => Ref.fromJson(j)!, query: {'is_active': true, 'per_page': 100, 'sort': 'name'}))
+      .items;
+
+  /// Needs "master_data.customers.manage_credit".
+  Future<void> updateCredit(String id, {required bool allowed, String? limit, int? days}) async => _api.putData(
+      'master-data/customers/$id/credit',
+      body: {'is_credit_allowed': allowed, 'credit_limit': limit, 'credit_days': days});
+
+  /// Accepted once per customer. [amount] is signed: negative when we owe the customer.
+  Future<void> postOpeningBalance(String id, String amount, {required String requestId}) async => _api.postData(
+      'master-data/customers/$id/opening-balance',
+      body: {'amount': amount},
+      idempotencyKey: requestId);
+
   Future<CustomerSummary> summary(String id) async =>
       CustomerSummary.fromJson(asMap(await _api.getData('master-data/customers/$id/transactions')) ?? const {});
 
@@ -53,6 +68,9 @@ final customerRevisionProvider = StateProvider<int>((ref) => 0);
 
 final customerBranchesProvider =
     FutureProvider.autoDispose<List<Ref>>((ref) => ref.watch(customerRepositoryProvider).branches());
+
+final customerRoutesProvider =
+    FutureProvider.autoDispose<List<Ref>>((ref) => ref.watch(customerRepositoryProvider).salesRoutes());
 
 final customerProvider =FutureProvider.autoDispose.family<Customer, String>(
     (ref, id) => ref.watch(customerRepositoryProvider).get(id));

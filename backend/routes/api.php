@@ -38,6 +38,7 @@ use App\Modules\Purchasing\Http\Controllers\PurchaseInvoiceController;
 use App\Modules\Purchasing\Http\Controllers\SupplierPaymentController;
 use App\Modules\Purchasing\Http\Controllers\SupplierStatementController;
 use App\Modules\Reporting\Http\Controllers\ReportController;
+use App\Modules\Representatives\Http\Controllers\RepresentativeDayOffController;
 use App\Modules\Representatives\Http\Controllers\SalesRepresentativeController;
 use App\Modules\Representatives\Http\Controllers\SalesRouteController;
 use App\Modules\Sales\Http\Controllers\CommercialController;
@@ -216,6 +217,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                 Route::get('customers/{customer}/transactions', [CustomerController::class, 'transactions'])->middleware('can:master_data.customers.view')->name('customers.transactions');
                 Route::patch('customers/{customer}', [CustomerController::class, 'update'])->middleware('can:master_data.customers.update')->name('customers.update');
                 Route::put('customers/{customer}/credit', [CustomerController::class, 'updateCredit'])->middleware('can:master_data.customers.manage_credit')->name('customers.credit');
+                Route::post('customers/{customer}/opening-balance', [CustomerController::class, 'storeOpeningBalance'])->middleware(['can:accounting.journals.post', 'idempotent'])->name('customers.opening-balance');
                 Route::post('customers/{customer}/activate', [CustomerController::class, 'activate'])->middleware('can:master_data.customers.update')->name('customers.activate');
                 Route::post('customers/{customer}/deactivate', [CustomerController::class, 'deactivate'])->middleware('can:master_data.customers.update')->name('customers.deactivate');
 
@@ -237,7 +239,10 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
 
                 Route::get('sales-representatives', [SalesRepresentativeController::class, 'index'])->middleware('can:master_data.representatives.view')->name('representatives.index');
                 Route::get('sales-representatives/{salesRepresentative}', [SalesRepresentativeController::class, 'show'])->middleware('can:master_data.representatives.view')->name('representatives.show');
+                Route::get('sales-representatives/{salesRepresentative}/days-off', [RepresentativeDayOffController::class, 'index'])->middleware('can:master_data.representatives.view')->name('representatives.days-off.index');
                 Route::middleware('can:master_data.representatives.manage')->group(function (): void {
+                    Route::post('sales-representatives/{salesRepresentative}/days-off', [RepresentativeDayOffController::class, 'store'])->name('representatives.days-off.store');
+                    Route::delete('sales-representatives/{salesRepresentative}/days-off/{date}', [RepresentativeDayOffController::class, 'destroy'])->where('date', '\d{4}-\d{2}-\d{2}')->name('representatives.days-off.destroy');
                     Route::post('sales-representatives', [SalesRepresentativeController::class, 'store'])->middleware('idempotent')->name('representatives.store');
                     Route::patch('sales-representatives/{salesRepresentative}', [SalesRepresentativeController::class, 'update'])->name('representatives.update');
                     Route::post('sales-representatives/{salesRepresentative}/activate', [SalesRepresentativeController::class, 'activate'])->name('representatives.activate');
@@ -407,6 +412,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             Route::post('mobile/devices/{device}/block', [MobileSyncController::class, 'block'])->middleware('can:mobile.devices.manage')->name('mobile.devices.block');
             Route::post('mobile/sync', [MobileSyncController::class, 'sync'])->middleware(['can:mobile.sync', 'throttle:sync'])->name('mobile.sync');
             Route::post('mobile/invoice-number-blocks', [MobileSyncController::class, 'numberBlock'])->middleware('can:mobile.sync')->name('mobile.invoice-number-blocks');
+            Route::get('mobile/tracking-schedule', [MobileSyncController::class, 'trackingSchedule'])->middleware('can:mobile.sync')->name('mobile.tracking-schedule');
             Route::get('mobile/snapshot', [MobileSyncController::class, 'snapshot'])->middleware('can:mobile.sync')->name('mobile.snapshot');
             Route::get('mobile/sync/{batch}', [MobileSyncController::class, 'batch'])->middleware('can:mobile.sync')->name('mobile.sync.show');
             Route::get('gps/route-history', [GpsController::class, 'routeHistory'])->middleware('can:gps.view')->name('gps.route-history');
@@ -443,6 +449,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             // Reports
             Route::get('reports/sales-summary', [ReportController::class, 'salesSummary'])->middleware('can:reports.sales.view')->name('reports.sales-summary');
             Route::get('reports/daily-summary', [ReportController::class, 'dailySummary'])->middleware('can:reports.sales.view')->name('reports.daily-summary');
+            Route::get('reports/item-sales', [ReportController::class, 'itemSales'])->middleware('can:reports.sales.view')->name('reports.item-sales');
             Route::get('reports/receivables-aging', [ReportController::class, 'receivablesAging'])->middleware('can:reports.receivables.view')->name('reports.receivables-aging');
         });
     });

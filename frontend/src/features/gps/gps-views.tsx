@@ -25,6 +25,7 @@ const STATUS: Record<GpsLatestRow["tracking_status"], { label: string; tone: Ton
   reporting: { label: "Reporting", tone: "success", color: "#16a34a" },
   stale: { label: "Stale", tone: "warning", color: "#d97706" },
   no_data: { label: "No data", tone: "neutral", color: "#6b7280" },
+  day_off: { label: "Day off", tone: "info", color: "#0284c7" },
 };
 
 const timeOnly = (iso: string) => new Date(iso).toLocaleTimeString("en-LK", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Colombo" });
@@ -164,6 +165,7 @@ export function GpsMonitorView() {
             <option value="reporting">Reporting</option>
             <option value="stale">Stale</option>
             <option value="no_data">No data</option>
+            <option value="day_off">Day off</option>
           </Select>
           <Select aria-label="Stale after" value={stale} onChange={(e) => setStale(e.target.value)}>
             {["5", "15", "30", "60", "240"].map((m) => (

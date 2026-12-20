@@ -1,6 +1,6 @@
 "use client";
 
-import { Contact, CreditCard, Save, StickyNote, UserRound } from "lucide-react";
+import { Contact, CreditCard, Save, StickyNote, UserRound, Wallet } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, FormActions, FormSection, Input, Select, Textarea, Toggle } from "@/components/ui/form";
@@ -8,9 +8,9 @@ import { Dialog } from "@/components/ui/overlay";
 import { Notice } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, api, errorMessage } from "@/lib/api/client";
-import { invalidate } from "@/lib/api/query";
+import { invalidate, useQuery } from "@/lib/api/query";
 import { PATHS, useBranches, useCustomerCategories, usePaymentTerms, usePriceLists, useReps, useSalesRoutes } from "@/lib/api/resources";
-import type { Customer } from "@/lib/api/types";
+import type { Customer, CustomerTransactions } from "@/lib/api/types";
 import { useSession } from "@/lib/session";
 
 interface FormValues {
@@ -32,6 +32,8 @@ interface FormValues {
   credit_limit: string;
   credit_days: string;
   payment_term_id: string;
+  opening_amount: string;
+  opening_type: "debit" | "credit";
 }
 
 function toValues(c: Customer | null): FormValues {
@@ -56,6 +58,8 @@ function toValues(c: Customer | null): FormValues {
     credit_limit: c ? String(Number(c.credit.credit_limit)) : "0",
     credit_days: c ? String(c.credit.credit_days) : "0",
     payment_term_id: c?.credit.payment_term?.id ?? "",
+    opening_amount: "",
+    opening_type: "debit",
   };
 }
 
@@ -107,8 +111,18 @@ function CustomerForm({ customer, onClose, onSaved }: { customer: Customer | nul
   const [errors, setErrors] = useState<Partial<Record<keyof FormValues, string>>>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  // Set once a new customer exists, so saving again after a later step failed does not add it twice.
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const existingId = customer?.id ?? createdId;
 
   const canCredit = can("master_data.customers.manage_credit");
+  const canOpening = can("accounting.journals.post");
+  const transactions = useQuery(canOpening && customer ? `${PATHS.customers}:${customer.id}:transactions` : null, async () =>
+    (await api.get<{ data: CustomerTransactions }>(`${PATHS.customers}/${customer!.id}/transactions`)).data,
+  );
+  const opening = transactions.data?.opening_balance;
+  // On edit the field stays hidden until the server has said there is no opening balance yet.
+  const openingOpen = canOpening && (!customer || opening === null);
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) => {
     setV((prev) => ({ ...prev, [key]: value }));
     if (errors[key]) setErrors((prev) => ({ ...prev, [key]: undefined }));
@@ -123,6 +137,7 @@ function CustomerForm({ customer, onClose, onSaved }: { customer: Customer | nul
       if (!(Number(v.credit_limit) >= 0) || v.credit_limit === "") e.credit_limit = "Enter a credit limit (0 or more).";
       if (!Number.isInteger(Number(v.credit_days)) || Number(v.credit_days) < 0) e.credit_days = "Enter whole days (0 or more).";
     }
+    if (openingOpen && v.opening_amount && !(Number(v.opening_amount) >= 0)) e.opening_amount = "Enter the amount without a minus sign.";
     setErrors(e);
     return Object.keys(e).length === 0;
   };
@@ -146,9 +161,10 @@ function CustomerForm({ customer, onClose, onSaved }: { customer: Customer | nul
       addresses: v.line1.trim() ? [{ address_type: "billing", line1: v.line1.trim(), city: v.city.trim() || null, is_default: true }] : [],
     };
     try {
-      let saved = customer
-        ? (await api.patch<{ data: Customer }>(`${PATHS.customers}/${customer.id}`, body)).data
+      let saved = existingId
+        ? (await api.patch<{ data: Customer }>(`${PATHS.customers}/${existingId}`, body)).data
         : (await api.post<{ data: Customer }>(PATHS.customers, body)).data;
+      if (!customer) setCreatedId(saved.id);
 
       const creditChanged =
         !customer ||
@@ -165,6 +181,12 @@ function CustomerForm({ customer, onClose, onSaved }: { customer: Customer | nul
             ...(v.payment_term_id ? { payment_term_id: v.payment_term_id } : {}),
           })
         ).data;
+      }
+
+      // Last, because it can be posted only once.
+      if (openingOpen && Number(v.opening_amount) > 0) {
+        const amount = Number(v.opening_amount).toFixed(2);
+        await api.post(`${PATHS.customers}/${saved.id}/opening-balance`, { amount: v.opening_type === "credit" ? `-${amount}` : amount });
       }
 
       invalidate(PATHS.customers, PATHS.routes, PATHS.routeCustomers);
@@ -325,6 +347,33 @@ function CustomerForm({ customer, onClose, onSaved }: { customer: Customer | nul
           </>
         )}
       </FormSection>
+
+      {canOpening && (openingOpen || opening) && (
+        <FormSection title="Opening balance" description="Balance brought from the old system. It can be entered only once." icon={Wallet}>
+          {opening ? (
+            <p className="col-span-full text-sm">
+              LKR {Math.abs(Number(opening.amount)).toFixed(2)} {Number(opening.amount) < 0 ? "owed to the customer" : "owed by the customer"} · {opening.date} ·{" "}
+              {opening.document_number}
+            </p>
+          ) : (
+            <>
+              <Field label="Amount (LKR)" error={errors.opening_amount} hint="Leave empty if there is none. It cannot be changed after saving.">
+                {(p) => (
+                  <Input {...p} type="number" min={0} step="0.01" inputMode="decimal" value={v.opening_amount} onChange={(e) => set("opening_amount", e.target.value)} />
+                )}
+              </Field>
+              <Field label="Balance type">
+                {(p) => (
+                  <Select {...p} value={v.opening_type} onChange={(e) => set("opening_type", e.target.value as FormValues["opening_type"])}>
+                    <option value="debit">Customer owes us</option>
+                    <option value="credit">We owe the customer</option>
+                  </Select>
+                )}
+              </Field>
+            </>
+          )}
+        </FormSection>
+      )}
 
       <FormSection title="Notes" icon={StickyNote} columns={1}>
         <Field label="Notes" error={errors.notes}>

@@ -5,6 +5,8 @@ namespace App\Modules\MobileSync\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Http\ApiResponse;
+use App\Modules\Core\Support\BusinessClock;
+use App\Modules\GPS\Services\TrackingSchedule;
 use App\Modules\Identity\Models\User;
 use App\Modules\MobileSync\Enums\DeviceStatus;
 use App\Modules\MobileSync\Models\DeviceAssignment;
@@ -187,6 +189,23 @@ class MobileSyncController extends Controller
         $this->devices->resolveActiveDevice((string) $request->header('X-Device-Id', ''), $user);
 
         return ApiResponse::success($this->snapshots->build($user, $request));
+    }
+
+    /**
+     * Daily tracking window and the signed-in device's representative's days off, so the phone
+     * starts and stops tracking by itself. Requires the X-Device-Id header of an approved device.
+     */
+    public function trackingSchedule(Request $request, TrackingSchedule $schedule): JsonResponse
+    {
+        /** @var User $user */
+        $user = $request->user();
+        $representativeId = $this->devices->resolveActiveDevice((string) $request->header('X-Device-Id', ''), $user)->currentSalesRepresentativeId();
+
+        return ApiResponse::success([
+            'tracking_start' => $schedule->start(),
+            'tracking_end' => $schedule->end(),
+            'days_off' => $representativeId === null ? [] : $schedule->daysOff($representativeId, BusinessClock::todayString())->all(),
+        ]);
     }
 
     /**

@@ -141,6 +141,10 @@ class ApiClient {
     return _unwrap(response);
   }
 
+  /// PUT returning the `data` member.
+  Future<dynamic> putData(String path, {Object? body}) async =>
+      _unwrap(await _send(() => dio.put<dynamic>(path, data: body)));
+
   /// PATCH returning the `data` member.
   Future<dynamic> patchData(String path, {Object? body}) async =>
       _unwrap(await _send(() => dio.patch<dynamic>(path, data: body)));

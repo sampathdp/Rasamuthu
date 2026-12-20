@@ -104,6 +104,10 @@ return [
     'gps' => [
         'retention_days' => (int) env('ERP_GPS_RETENTION_DAYS', 365),
 
+        // Daily tracking window (business timezone, 24 hour HH:MM). Points outside it are not stored.
+        'tracking_start' => env('ERP_GPS_TRACKING_START', '07:30'),
+        'tracking_end' => env('ERP_GPS_TRACKING_END', '20:30'),
+
         // Road matching of recorded points. Provider: none | osrm (self-hosted OSRM, ERP_GPS_MATCH_URL).
         'matching' => [
             'provider' => env('ERP_GPS_MATCH_PROVIDER', 'none'),

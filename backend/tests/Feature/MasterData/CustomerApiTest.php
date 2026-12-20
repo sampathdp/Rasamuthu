@@ -59,6 +59,30 @@ class CustomerApiTest extends TestCase
         $this->assertAudited('customer_created', $customer->id);
     }
 
+    public function test_opening_balance_is_accepted_once_and_reported_with_the_transactions(): void
+    {
+        $this->actingWithPermissions([...self::MANAGE, 'accounting.journals.post']);
+        $customer = $this->customer();
+        $url = "/api/v1/master-data/customers/{$customer->ulid}";
+
+        $this->getJson("{$url}/transactions")->assertOk()->assertJsonPath('data.opening_balance', null);
+        $this->postJson("{$url}/opening-balance", ['amount' => '-670.00', 'date' => '2026-12-14'])
+            ->assertCreated()->assertJsonPath('data.type', 'credit');
+        $this->postJson("{$url}/opening-balance", ['amount' => '100.00', 'date' => '2026-12-14'])->assertStatus(409);
+        $this->getJson("{$url}/transactions")->assertOk()
+            ->assertJsonPath('data.opening_balance.amount', '-670.00')
+            ->assertJsonPath('data.opening_balance.date', '2026-12-14')
+            ->assertJsonPath('data.outstanding_balance', '-670.00');
+    }
+
+    public function test_opening_balance_needs_the_journal_posting_permission(): void
+    {
+        $this->actingWithPermissions(self::MANAGE);
+        $customer = $this->customer();
+
+        $this->postJson("/api/v1/master-data/customers/{$customer->ulid}/opening-balance", ['amount' => '100.00'])->assertForbidden();
+    }
+
     public function test_empty_code_is_assigned_from_the_sequence_and_skips_codes_entered_by_hand(): void
     {
         $this->actingWithPermissions(self::MANAGE);

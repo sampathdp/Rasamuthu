@@ -24,23 +24,15 @@ final todayLocalPointsProvider = FutureProvider.autoDispose<List<GpsPoint>>((ref
 class LocationScreen extends ConsumerWidget {
   const LocationScreen({super.key});
 
-  Future<void> _start(BuildContext context, WidgetRef ref) async {
-    final ctrl = ref.read(trackingProvider.notifier);
-    await ctrl.refreshAccess();
-    final access = ref.read(trackingProvider).access;
-    if (access == LocationAccess.denied || access == LocationAccess.unknown) {
-      if (!context.mounted) return;
-      final agreed = await showModalBottomSheet<bool>(
-        context: context,
-        showDragHandle: true,
-        isScrollControlled: true,
-        builder: (_) => const _PermissionExplainer(),
-      );
-      if (agreed != true) return;
-      await ctrl.requestPermission();
-    }
-    // start() re-checks permission and sets an explanatory message when it is missing.
-    await ctrl.start();
+  Future<void> _setUp(BuildContext context, WidgetRef ref) async {
+    final agreed = await showModalBottomSheet<bool>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (_) => const _PermissionExplainer(),
+    );
+    if (agreed != true) return;
+    await ref.read(trackingProvider.notifier).setUpPermissions();
   }
 
   @override
@@ -64,8 +56,6 @@ class LocationScreen extends ConsumerWidget {
         child: ListView(padding: const EdgeInsets.fromLTRB(16, 4, 16, 32), children: [
           _HeroCard(
             state: t,
-            onStart: () => _start(context, ref),
-            onStop: ctrl.stop,
           ),
           const SizedBox(height: 12),
           if (!session.deviceActive)
@@ -78,6 +68,16 @@ class LocationScreen extends ConsumerWidget {
               ),
             ),
           _AccessNotice(access: t.access, onOpenSettings: ctrl.openSettings),
+          if (t.access == LocationAccess.denied || t.access == LocationAccess.whileInUse)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Notice(
+                tone: NoticeTone.warning,
+                title: 'Finish location setup',
+                message: 'Choose "Allow all the time" so your route is recorded even when the app is closed.',
+                action: TextButton(onPressed: () => _setUp(context, ref), child: const Text('Set up')),
+              ),
+            ),
           if (t.message != null) ...[
             const SizedBox(height: 12),
             Notice(tone: NoticeTone.warning, message: t.message!),
@@ -91,17 +91,18 @@ class LocationScreen extends ConsumerWidget {
           const SizedBox(height: 12),
           const _LocalRouteCard(),
           const SizedBox(height: 16),
-          const Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Padding(
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            const Padding(
               padding: EdgeInsets.only(top: 1),
               child: Icon(Icons.shield_outlined, size: 16, color: AppColors.fgSubtle),
             ),
-            SizedBox(width: 8),
+            const SizedBox(width: 8),
             Expanded(
               child: Text(
-                'Tracking runs only while you have started it. A notification stays visible the whole time. '
+                'Tracking runs from ${t.schedule.startLabel} to ${t.schedule.endLabel}, except on your days off. '
+                'A notification stays visible the whole time. '
                 'Points are stored on this phone until the server confirms them.',
-                style: TextStyle(color: AppColors.fgSubtle, fontSize: 12.5, height: 1.45),
+                style: const TextStyle(color: AppColors.fgSubtle, fontSize: 12.5, height: 1.45),
               ),
             ),
           ]),
@@ -141,15 +142,20 @@ class _ConnectionPill extends StatelessWidget {
 
 /// Gradient status card with the start / stop action.
 class _HeroCard extends StatelessWidget {
-  const _HeroCard({required this.state, required this.onStart, required this.onStop});
+  const _HeroCard({required this.state});
 
   final TrackingState state;
-  final VoidCallback onStart;
-  final VoidCallback onStop;
 
   @override
   Widget build(BuildContext context) {
     final t = state;
+    final now = DateTime.now().toUtc();
+    final hours = '${t.schedule.startLabel} to ${t.schedule.endLabel}';
+    final offText = t.schedule.isDayOff(now)
+        ? 'Day off: location is not tracked today'
+        : t.schedule.allows(now)
+            ? 'Not recording yet: check the notices below'
+            : 'Starts by itself, daily from $hours';
     final (title, subtitle, colors) = switch (t.status) {
       TrackingStatus.tracking => (
           'Tracking is on',
@@ -163,7 +169,7 @@ class _HeroCard extends StatelessWidget {
         ),
       TrackingStatus.stopped => (
           'Tracking is off',
-          'Start tracking when you begin your route',
+          offText,
           const [AppColors.navy2, AppColors.navy],
         ),
     };
@@ -190,27 +196,9 @@ class _HeroCard extends StatelessWidget {
             ]),
           ),
         ]),
-        const SizedBox(height: 20),
-        if (t.status == TrackingStatus.stopped)
-          FilledButton.icon(
-            style: FilledButton.styleFrom(backgroundColor: Colors.white, foregroundColor: AppColors.navy),
-            onPressed: onStart,
-            icon: const Icon(Icons.play_arrow_rounded),
-            label: const Text('Start tracking'),
-          )
-        else
-          FilledButton.icon(
-            style: FilledButton.styleFrom(
-              backgroundColor: Colors.white.withValues(alpha: 0.16),
-              foregroundColor: Colors.white,
-              disabledBackgroundColor: Colors.white.withValues(alpha: 0.1),
-              disabledForegroundColor: Colors.white70,
-              side: BorderSide(color: Colors.white.withValues(alpha: 0.35)),
-            ),
-            onPressed: t.status == TrackingStatus.starting ? null : onStop,
-            icon: const Icon(Icons.stop_rounded),
-            label: Text(t.status == TrackingStatus.starting ? 'Starting…' : 'Stop tracking'),
-          ),
+        const SizedBox(height: 14),
+        Text('Automatic, $hours. It cannot be switched off.',
+            style: TextStyle(color: Colors.white.withValues(alpha: 0.72), fontSize: 12.5)),
       ]),
     );
   }
@@ -672,9 +660,10 @@ class _PermissionExplainer extends StatelessWidget {
             const Text(
               '• While tracking is on, your location is recorded at the interval you choose and sent to the Rasamuthu ERP.\n'
               '• It is used for route records and to stamp invoices with where they were made.\n'
-              '• Tracking starts only when you press Start and stops when you press Stop.\n'
+              '• Tracking starts and stops by itself with working hours, also when the app is closed.\n'
+              '• Nothing is recorded outside working hours or on your days off.\n'
               '• A notification is shown the whole time tracking is on.\n'
-              '• Android will ask for permission "While using the app". Background permission is not requested.',
+              '• Android will ask for location: choose "While using the app", then "Allow all the time", and allow it to run in the background.',
               style: TextStyle(height: 1.5),
             ),
             const SizedBox(height: 16),
