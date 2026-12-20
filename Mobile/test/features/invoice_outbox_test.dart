@@ -203,4 +203,31 @@ void main() {
     expect(found?.id, '01JINV00000000000000000001');
     expect(api.calls('GET', 'sales/invoices').single.query['search'], 'INV-2026-000042');
   });
+
+  test("another user's unsent invoices are not listed or sent, and wait for their owner", () async {
+    var user = 'a';
+    final api = FakeApi();
+    api.on('POST', 'mobile/sync', (r) {
+      // Signing out while the request is on the way must not break the entry being sent.
+      user = 'b';
+      return FakeReply(200, _ack(((r.json['items'] as List).single as Map)['client_transaction_id'] as String, 'processed'));
+    });
+    final c = makeContainer(api);
+    final outbox = InvoiceOutbox(c.read(localDbProvider), c.read(syncClientProvider), owner: () => user);
+    final first = await outbox.enqueue(payload: _payload(), summary: {});
+    await outbox.enqueue(payload: _payload(), summary: {});
+
+    user = 'b';
+    expect(await outbox.list(), isEmpty);
+    expect(await outbox.find(first.clientTransactionId), isNull);
+    expect(await outbox.retryPending(), 0);
+    expect(api.calls('POST', 'mobile/sync'), isEmpty);
+
+    user = 'a';
+    // The first is confirmed; the second stays because the user changed while it was sent.
+    expect(await outbox.retryPending(), 1);
+    expect(api.calls('POST', 'mobile/sync'), hasLength(1));
+    user = 'a';
+    expect(await outbox.list(status: OutboxStatus.pending), hasLength(1));
+  });
 }

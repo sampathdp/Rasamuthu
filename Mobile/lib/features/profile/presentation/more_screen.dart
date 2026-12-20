@@ -12,6 +12,7 @@ import '../../../core/widgets/common.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../authentication/application/session_controller.dart';
 import '../../authentication/data/auth_models.dart';
+import '../../authentication/presentation/sign_out.dart';
 import '../../location/application/tracking_controller.dart';
 import '../../location/data/location_platform.dart';
 
@@ -205,20 +206,8 @@ class MoreScreen extends ConsumerWidget {
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(foregroundColor: AppColors.danger),
           onPressed: () async {
-            final ok = await showDialog<bool>(
-              context: context,
-              builder: (c) => AlertDialog(
-                title: const Text('Sign out?'),
-                content: Text(tracking.isTracking
-                    ? 'Location tracking will stop. Invoices not yet confirmed stay on this phone and are sent after you sign in again.'
-                    : 'Invoices not yet confirmed stay on this phone and are sent after you sign in again.'),
-                actions: [
-                  TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Cancel')),
-                  FilledButton(onPressed: () => Navigator.pop(c, true), child: const Text('Sign out')),
-                ],
-              ),
-            );
-            if (ok == true) {
+            final ok = await confirmSignOut(context, ref, note: tracking.isTracking ? 'Location tracking will stop.' : null);
+            if (ok) {
               await ref.read(trackingProvider.notifier).stop();
               await ref.read(sessionProvider.notifier).logout();
             }

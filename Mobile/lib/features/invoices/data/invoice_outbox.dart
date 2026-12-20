@@ -7,7 +7,8 @@ import '../../../core/errors/api_exception.dart';
 import '../../../core/providers.dart';
 import '../../../core/storage/local_db.dart';
 import '../../../core/sync/sync_client.dart';
-import '../../../core/utils/json.dart';
+import '../../../core/utils/json.dart' hide Ref;
+import '../../authentication/application/session_controller.dart';
 
 /// Outbox entry status. Only [synced] means the server holds the invoice.
 enum OutboxStatus {
@@ -107,11 +108,17 @@ class RetryResult {
 /// 2. Retries resend the same id and the same bytes. The server answers `duplicate` with the
 ///    original invoice if it already applied it, so no second invoice can be created.
 /// 3. Only a `processed`/`duplicate` acknowledgement marks the entry synced.
+///
+/// The server records a document under whoever sends it, so each entry is saved with the user
+/// who made it, and only the signed-in user's entries are listed and sent. Another user's
+/// waiting documents are kept until they sign in on this phone again.
 class InvoiceOutbox {
-  InvoiceOutbox(this._db, this._sync, {this.type = invoiceType, this.noun = 'invoice'});
+  InvoiceOutbox(this._db, this._sync, {this.type = invoiceType, this.noun = 'invoice', String Function()? owner})
+      : _owner = owner ?? (() => '');
 
   final LocalDb _db;
   final SyncClient _sync;
+  final String Function() _owner;
 
   /// The sync item type this outbox sends and lists; each document type keeps its own entries.
   final String type;
@@ -136,22 +143,29 @@ class InvoiceOutbox {
       'client_created_at': now,
       'status': OutboxStatus.pending.name,
       'attempts': 0,
+      'user_id': _owner(),
     }, conflictAlgorithm: ConflictAlgorithm.abort);
-    return (await find(id))!;
+    return _saved(id);
   }
 
   Future<OutboxEntry?> find(String id) async {
     final db = await _db.db;
-    final rows = await db.query(_table, where: 'client_transaction_id = ?', whereArgs: [id], limit: 1);
+    final rows = await db.query(_table, where: 'client_transaction_id = ? AND user_id = ?', whereArgs: [id, _owner()], limit: 1);
     return rows.isEmpty ? null : OutboxEntry.fromRow(rows.first);
+  }
+
+  /// An entry this object has just written, read back even if the user signed out meanwhile.
+  Future<OutboxEntry> _saved(String id) async {
+    final db = await _db.db;
+    return OutboxEntry.fromRow((await db.query(_table, where: 'client_transaction_id = ?', whereArgs: [id], limit: 1)).first);
   }
 
   Future<List<OutboxEntry>> list({OutboxStatus? status}) async {
     final db = await _db.db;
     final rows = await db.query(
       _table,
-      where: status == null ? 'type = ?' : 'type = ? AND status = ?',
-      whereArgs: status == null ? [type] : [type, status.name],
+      where: status == null ? 'type = ? AND user_id = ?' : 'type = ? AND user_id = ? AND status = ?',
+      whereArgs: status == null ? [type, _owner()] : [type, _owner(), status.name],
       orderBy: 'client_created_at DESC',
     );
     return rows.map(OutboxEntry.fromRow).toList();
@@ -202,7 +216,7 @@ class InvoiceOutbox {
           'error_code': 'NO_ACKNOWLEDGEMENT',
           'error_message': 'The server did not acknowledge this $noun. Retry to confirm.',
         });
-        return SubmitOutcome(entry: (await find(id))!);
+        return SubmitOutcome(entry: await _saved(id));
       }
       if (ack.isConfirmed) {
         await _update(db, id, {
@@ -233,7 +247,7 @@ class InvoiceOutbox {
           'error_message': ack.errorMessage ?? 'The server could not process the $noun; retry later.',
         });
       }
-      return SubmitOutcome(entry: (await find(id))!, errorDetails: ack.errorDetails);
+      return SubmitOutcome(entry: await _saved(id), errorDetails: ack.errorDetails);
     } on ApiException catch (e) {
       // No acknowledgement: the outcome is unknown, so the entry stays pending with the same id.
       await _update(db, id, {
@@ -242,7 +256,7 @@ class InvoiceOutbox {
         'error_code': e.code ?? e.kind.name,
         'error_message': e.userMessage,
       });
-      return SubmitOutcome(entry: (await find(id))!, transportError: e);
+      return SubmitOutcome(entry: await _saved(id), transportError: e);
     }
   }
 
@@ -254,8 +268,11 @@ class InvoiceOutbox {
   /// failure would hit every remaining entry, and each attempt costs a timeout.
   Future<RetryResult> retryPendingDetailed() async {
     var confirmed = 0;
+    final owner = _owner();
     final pending = (await list(status: OutboxStatus.pending)).reversed;
     for (final e in pending) {
+      // Signed out or someone else signed in while sending: the rest wait for their owner.
+      if (_owner() != owner) break;
       final outcome = await send(e.clientTransactionId);
       if (outcome.confirmed) confirmed++;
       if (outcome.transportError != null) return RetryResult(confirmed: confirmed, transportError: outcome.transportError);
@@ -285,14 +302,19 @@ class InvoiceOutbox {
 
 final syncClientProvider = Provider<SyncClient>((ref) => SyncClient(ref.watch(apiClientProvider), ref.watch(deviceIdentityProvider)));
 
-final invoiceOutboxProvider = Provider<InvoiceOutbox>((ref) => InvoiceOutbox(ref.watch(localDbProvider), ref.watch(syncClientProvider)));
+/// Who the entries of an outbox belong to.
+String Function() outboxOwner(Ref ref) => () => ref.read(sessionProvider).user?.id ?? '';
+
+final invoiceOutboxProvider = Provider<InvoiceOutbox>(
+  (ref) => InvoiceOutbox(ref.watch(localDbProvider), ref.watch(syncClientProvider), owner: outboxOwner(ref)),
+);
 
 /// Unconfirmed invoices (pending or rejected), refreshed by invalidation.
 final unconfirmedInvoicesProvider = FutureProvider.autoDispose<List<OutboxEntry>>((ref) => ref.watch(invoiceOutboxProvider).unconfirmed());
 
 /// Customer returns waiting in the same exactly-once outbox, under their own type.
 final returnOutboxProvider = Provider<InvoiceOutbox>(
-  (ref) => InvoiceOutbox(ref.watch(localDbProvider), ref.watch(syncClientProvider), type: InvoiceOutbox.returnType, noun: 'return'),
+  (ref) => InvoiceOutbox(ref.watch(localDbProvider), ref.watch(syncClientProvider), type: InvoiceOutbox.returnType, noun: 'return', owner: outboxOwner(ref)),
 );
 
 /// Unconfirmed returns (pending or rejected), refreshed by invalidation.

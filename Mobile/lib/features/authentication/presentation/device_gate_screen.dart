@@ -6,6 +6,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/state_views.dart';
 import '../application/session_controller.dart';
 import '../data/auth_models.dart';
+import 'sign_out.dart';
 
 /// Shown after sign-in while the device is not approved for sending data.
 class DeviceGateScreen extends ConsumerStatefulWidget {
@@ -115,7 +116,9 @@ class _DeviceGateScreenState extends ConsumerState<DeviceGateScreen> {
             style: TextStyle(color: AppColors.fgMuted, fontSize: 12.5),
           ),
           const SizedBox(height: 16),
-          TextButton(onPressed: () => ref.read(sessionProvider.notifier).logout(), child: const Text('Sign out')),
+          TextButton(onPressed: () async {
+              if (await confirmSignOut(context, ref, always: false)) await ref.read(sessionProvider.notifier).logout();
+            }, child: const Text('Sign out')),
         ]),
       ),
     );

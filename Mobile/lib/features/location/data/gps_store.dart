@@ -6,6 +6,7 @@ import '../../../core/errors/api_exception.dart';
 import '../../../core/providers.dart';
 import '../../../core/storage/local_db.dart';
 import '../../../core/sync/sync_client.dart';
+import '../../authentication/application/session_controller.dart';
 import '../../invoices/data/invoice_outbox.dart';
 
 class GpsPoint {
@@ -83,38 +84,44 @@ class GpsUploadResult {
 /// Local queue of recorded points and their upload through `POST /mobile/sync` (`gps_points`).
 /// Points stay on the device until the server acknowledges them; the server ignores a point it
 /// already holds (unique per device + client_point_id), so re-sending after a failure is safe.
+///
+/// The server credits points to whoever uploads them, so each point is saved with the user it
+/// was recorded for, and only the signed-in user's points are counted, shown and sent. Another
+/// user's waiting points are kept until they sign in on this phone again.
 class GpsStore {
-  GpsStore(this._db, this._sync);
+  GpsStore(this._db, this._sync, {String Function()? owner}) : _owner = owner ?? (() => '');
 
   final LocalDb _db;
   final SyncClient _sync;
+  final String Function() _owner;
 
   Future<void> insert(GpsPoint point) async {
     final db = await _db.db;
-    await db.insert('gps_points', point.toRow(), conflictAlgorithm: ConflictAlgorithm.ignore);
+    await db.insert('gps_points', {...point.toRow(), 'user_id': _owner()}, conflictAlgorithm: ConflictAlgorithm.ignore);
   }
 
   Future<int> pendingCount() async {
     final db = await _db.db;
-    return Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM gps_points WHERE uploaded = 0')) ?? 0;
+    return Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM gps_points WHERE uploaded = 0 AND user_id = ?', [_owner()])) ?? 0;
   }
 
   /// Most recently recorded point (any upload state), or null.
   Future<GpsPoint?> lastPoint() async {
     final db = await _db.db;
-    final rows = await db.query('gps_points', orderBy: 'recorded_at DESC', limit: 1);
+    final rows = await db.query('gps_points', where: 'user_id = ?', whereArgs: [_owner()], orderBy: 'recorded_at DESC', limit: 1);
     return rows.isEmpty ? null : GpsPoint.fromRow(rows.first);
   }
 
   /// Points the server refused (they cannot succeed unchanged).
   Future<int> rejectedCount() async {
     final db = await _db.db;
-    return Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM gps_points WHERE uploaded = -1')) ?? 0;
+    return Sqflite.firstIntValue(await db.rawQuery('SELECT COUNT(*) FROM gps_points WHERE uploaded = -1 AND user_id = ?', [_owner()])) ?? 0;
   }
 
   Future<List<GpsPoint>> pending({int limit = AppConfig.gpsPointsPerUpload}) async {
     final db = await _db.db;
-    final rows = await db.query('gps_points', where: 'uploaded = 0', orderBy: 'recorded_at ASC', limit: limit);
+    final rows = await db.query('gps_points',
+        where: 'uploaded = 0 AND user_id = ?', whereArgs: [_owner()], orderBy: 'recorded_at ASC', limit: limit);
     return rows.map(GpsPoint.fromRow).toList();
   }
 
@@ -122,7 +129,7 @@ class GpsStore {
   Future<List<GpsPoint>> since(DateTime since) async {
     final db = await _db.db;
     final rows = await db.query('gps_points',
-        where: 'recorded_at >= ?', whereArgs: [since.toUtc().toIso8601String()], orderBy: 'recorded_at ASC');
+        where: 'recorded_at >= ? AND user_id = ?', whereArgs: [since.toUtc().toIso8601String(), _owner()], orderBy: 'recorded_at ASC');
     return rows.map(GpsPoint.fromRow).toList();
   }
 
@@ -178,4 +185,8 @@ class GpsStore {
   }
 }
 
-final gpsStoreProvider = Provider<GpsStore>((ref) => GpsStore(ref.watch(localDbProvider), ref.watch(syncClientProvider)));
+final gpsStoreProvider = Provider<GpsStore>((ref) => GpsStore(
+      ref.watch(localDbProvider),
+      ref.watch(syncClientProvider),
+      owner: () => ref.read(sessionProvider).user?.id ?? '',
+    ));

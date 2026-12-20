@@ -183,4 +183,47 @@ void main() {
       expect(r.matchedSegments.single.parts.single.first, (6.7, 79.9));
     });
   });
+
+  test("a user's waiting points are not counted or sent for the next user of the phone", () async {
+    sqfliteFfiInit();
+    final path = '${Directory.systemTemp.path}/gps_owner_${DateTime.now().microsecondsSinceEpoch}.db';
+    var user = 'a';
+    final store = GpsStore(LocalDb.forTesting(databaseFactoryFfi, path), _MockSync(), owner: () => user);
+    await store.insert(GpsPoint(clientPointId: '01JTESTPOINT00000000000002', latitude: 6.7, longitude: 81.1, recordedAt: DateTime.utc(2026, 1, 1, 4)));
+
+    user = 'b';
+    expect(await store.pendingCount(), 0);
+    expect(await store.pending(), isEmpty);
+    expect(await store.lastPoint(), isNull);
+
+    user = 'a';
+    expect((await store.pending()).single.clientPointId, '01JTESTPOINT00000000000002');
+  });
+
+  test('points saved before the update are given to the signed-in user', () async {
+    sqfliteFfiInit();
+    final path = '${Directory.systemTemp.path}/gps_upgrade_${DateTime.now().microsecondsSinceEpoch}.db';
+    final old = await databaseFactoryFfi.openDatabase(path,
+        options: OpenDatabaseOptions(
+            version: 3,
+            onCreate: (db, _) async {
+              await db.execute('CREATE TABLE kv (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
+              await db.execute('CREATE TABLE outbox (client_transaction_id TEXT PRIMARY KEY)');
+              await db.execute('CREATE TABLE gps_points (client_point_id TEXT PRIMARY KEY, latitude REAL, longitude REAL, '
+                  'accuracy_meters REAL, speed_mps REAL, heading_degrees INTEGER, event_type TEXT, recorded_at TEXT, '
+                  'uploaded INTEGER NOT NULL DEFAULT 0, uploaded_at TEXT)');
+              await db.insert('kv', {'key': 'session_profile', 'value': '{"user":{"id":"a"}}'});
+              await db.insert('gps_points', {
+                'client_point_id': '01JTESTPOINT00000000000003',
+                'latitude': 6.7,
+                'longitude': 81.1,
+                'event_type': 'track',
+                'recorded_at': '2026-01-01T04:00:00.000Z',
+              });
+            }));
+    await old.close();
+
+    final store = GpsStore(LocalDb.forTesting(databaseFactoryFfi, path), _MockSync(), owner: () => 'a');
+    expect(await store.pendingCount(), 1);
+  });
 }

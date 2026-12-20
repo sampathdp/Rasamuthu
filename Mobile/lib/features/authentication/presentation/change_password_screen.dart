@@ -5,6 +5,7 @@ import '../../../core/errors/api_exception.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/state_views.dart';
 import '../application/session_controller.dart';
+import 'sign_out.dart';
 
 /// Shown after sign-in while the password is still the one an administrator set (new account
 /// or reset). The server refuses every other call until the representative chooses their own.
@@ -139,7 +140,9 @@ class _ChangePasswordScreenState extends ConsumerState<ChangePasswordScreen> {
               label: const Text('Save password and continue'),
             ),
             const SizedBox(height: 16),
-            TextButton(onPressed: () => ref.read(sessionProvider.notifier).logout(), child: const Text('Sign out')),
+            TextButton(onPressed: () async {
+              if (await confirmSignOut(context, ref, always: false)) await ref.read(sessionProvider.notifier).logout();
+            }, child: const Text('Sign out')),
           ]),
         ),
       ),

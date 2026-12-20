@@ -184,6 +184,8 @@ class SessionController extends Notifier<SessionState> {
     }
     await ref.read(tokenStoreProvider).clear();
     await ref.read(snapshotStoreProvider).clear();
+    // Reserved invoice numbers carry this representative's code; the next user must not use them.
+    await ref.read(invoiceNumbersProvider).clear();
     state = const SessionState(status: SessionStatus.unauthenticated);
   }
 

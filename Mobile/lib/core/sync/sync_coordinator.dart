@@ -8,6 +8,7 @@ import '../../features/authentication/data/auth_models.dart';
 import '../../features/collections/data/collection_repository.dart';
 import '../../features/invoices/data/invoice_outbox.dart';
 import '../../features/location/application/tracking_controller.dart';
+import '../../features/location/data/gps_store.dart';
 import '../offline/invoice_numbers.dart';
 import '../providers.dart';
 import '../offline/snapshot_controller.dart';
@@ -141,8 +142,8 @@ class SyncCoordinator extends Notifier<SyncState> {
           networkFailed = networkFailed || result.networkFailure;
         }
       }
-      final tracking = ref.read(trackingProvider);
-      if (tracking.pendingCount > 0 && !networkFailed) {
+      // Asked from the store: the tracking state may still count a previous user's points.
+      if (!networkFailed && await ref.read(gpsStoreProvider).pendingCount() > 0) {
         await ref.read(trackingProvider.notifier).uploadNow();
       }
       // First connection of the day: download customers, prices and stock for offline billing.

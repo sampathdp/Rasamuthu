@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
@@ -21,7 +23,7 @@ class LocalDb {
   final String? _path;
   Database? _db;
 
-  static const _version = 3;
+  static const _version = 5;
 
   Future<Database> get db async {
     if (_db != null) return _db!;
@@ -48,7 +50,8 @@ class LocalDb {
         server_id TEXT,
         server_reference TEXT,
         error_code TEXT,
-        error_message TEXT
+        error_message TEXT,
+        user_id TEXT
       )
     ''');
     await db.execute('''
@@ -62,7 +65,8 @@ class LocalDb {
         event_type TEXT NOT NULL,
         recorded_at TEXT NOT NULL,
         uploaded INTEGER NOT NULL DEFAULT 0,
-        uploaded_at TEXT
+        uploaded_at TEXT,
+        user_id TEXT
       )
     ''');
     await db.execute('CREATE INDEX gps_points_uploaded ON gps_points(uploaded, recorded_at)');
@@ -73,6 +77,19 @@ class LocalDb {
   static Future<void> _upgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) await _createOfflineTables(db);
     if (oldVersion < 3) await _createNumberTables(db);
+    if (oldVersion < 4) await _addOwner(db, 'gps_points');
+    if (oldVersion < 5) await _addOwner(db, 'outbox');
+  }
+
+  /// Rows saved before the update belong to whoever is signed in now. When nobody is, the
+  /// owner is unknown: they stay on the phone and are never sent under another name.
+  static Future<void> _addOwner(Database db, String table) async {
+    await db.execute('ALTER TABLE $table ADD COLUMN user_id TEXT');
+    final rows = await db.query('kv', where: 'key = ?', whereArgs: ['session_profile'], limit: 1);
+    if (rows.isEmpty) return;
+    final user = (jsonDecode(rows.first['value'] as String) as Map)['user'];
+    final id = user is Map ? user['id'] : null;
+    if (id != null) await db.update(table, {'user_id': '$id'});
   }
 
   /// `number_blocks`: invoice numbers reserved by the server for this phone. `next_number` moves
