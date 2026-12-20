@@ -33,6 +33,10 @@ on:
         description: "First install: also create this super administrator (generated password is printed once in the log)"
         type: string
         default: ""
+      full_upload:
+        description: "Re-upload every file (use if files on the server were changed or removed by hand)"
+        type: boolean
+        default: false
       build_mobile:
         description: "Build and publish the Android app even if Mobile/ did not change"
         type: boolean
@@ -48,6 +52,7 @@ env:
   REMOTE_WEB_DIR: ${{ vars.REMOTE_WEB_DIR || '/public_html' }}
   REMOTE_APP_DIR: ${{ vars.REMOTE_APP_DIR || '/rasamuthu' }}
   BACKEND_PATH: backend
+  FULL_UPLOAD: ${{ inputs.full_upload || false }}
 
 jobs:
   # Test gate: nothing is deployed unless the backend test suite and the frontend checks pass.
@@ -223,10 +228,9 @@ jobs:
           set ftp:passive-mode true
           EOF
 
-      # Excluding the *contents* of storage/framework/{cache,sessions,views} means lftp never
-      # creates those directories; the explicit mkdir calls create the empty shells first
-      # (-f ignores "already exists"). ops.php?action=fix-storage repeats this server-side.
-      - name: Deploy Laravel app via lftp
+      # Only changed files are uploaded (see .github/scripts/ftp-sync.sh). The storage/framework
+      # folders are empty, so they are created here; ops.php?action=fix-storage repeats this.
+      - name: Deploy Laravel app and public folder (changed files only)
         env:
           FTP_HOST: ${{ secrets.FTP_HOST }}
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
@@ -239,21 +243,10 @@ jobs:
             mkdir -p -f $app/storage/framework/sessions;
             mkdir -p -f $app/storage/framework/views;
             mkdir -p -f $app/storage/logs;
-            mirror -R --parallel=8 --only-newer --no-perms --exclude-glob '.env*' ./deploy/laravel $app;
             bye;
           "
-
-      - name: Deploy Laravel public folder via lftp
-        env:
-          FTP_HOST: ${{ secrets.FTP_HOST }}
-          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
-          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
-        run: |
-          lftp -c "
-            open -u \"$FTP_USERNAME\",\"$FTP_PASSWORD\" \"$FTP_HOST\";
-            mirror -R --parallel=8 --only-newer --no-perms ./deploy/public ${REMOTE_WEB_DIR}/${BACKEND_PATH};
-            bye;
-          "
+          bash .github/scripts/ftp-sync.sh deploy/laravel "$app" "${REMOTE_APP_DIR}/.deploy/laravel.sha256"
+          bash .github/scripts/ftp-sync.sh deploy/public "${REMOTE_WEB_DIR}/${BACKEND_PATH}" "${REMOTE_APP_DIR}/.deploy/public.sha256"
 
       # ops.php authenticates on the X-Ops-Token *header* only.
       - name: Create storage directories and clear caches
@@ -388,13 +381,12 @@ jobs:
       - name: Assemble standalone bundle
         run: |
           [ -f frontend/.next/standalone/server.js ] || { echo "::error::frontend/.next/standalone/server.js missing (is output: 'standalone' set?)"; exit 1; }
-          mkdir -p deploy/frontend/app deploy/frontend/tmp
+          mkdir -p deploy/frontend/app
           cp -r frontend/.next/standalone/. deploy/frontend/app/
           mkdir -p deploy/frontend/app/.next
           cp -r frontend/.next/static deploy/frontend/app/.next/static
           if [ -d frontend/public ]; then cp -r frontend/public deploy/frontend/app/public; fi
           cp frontend/scripts/cpanel-start.js deploy/frontend/start.js
-          date -u +%Y-%m-%dT%H:%M:%SZ > deploy/frontend/tmp/restart.txt
 
       - name: Install lftp
         run: sudo apt-get update && sudo apt-get install -y lftp
@@ -412,22 +404,21 @@ jobs:
           set ftp:passive-mode true
           EOF
 
-      # app/.next is mirrored with --delete so old build chunks do not pile up. restart.txt is
-      # uploaded last: Passenger restarts the Node.js app when it changes.
-      - name: Deploy frontend via lftp and restart the Node.js app
+      # Only changed files are uploaded, and build chunks that no longer exist are deleted.
+      # restart.txt is uploaded last: Passenger restarts the Node.js app when it changes.
+      - name: Deploy frontend (changed files only) and restart the Node.js app
         env:
           FTP_HOST: ${{ secrets.FTP_HOST }}
           FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
         run: |
           dir="${REMOTE_APP_DIR}/frontend"
+          bash .github/scripts/ftp-sync.sh deploy/frontend "$dir" "${REMOTE_APP_DIR}/.deploy/frontend.sha256"
+          date -u +%Y-%m-%dT%H:%M:%SZ > restart.txt
           lftp -c "
             open -u \"$FTP_USERNAME\",\"$FTP_PASSWORD\" \"$FTP_HOST\";
             mkdir -p -f $dir/tmp;
-            mirror -R --parallel=8 --only-newer --no-perms --exclude-glob '.next/' --exclude-glob '.next/**' ./deploy/frontend/app $dir/app;
-            mirror -R --parallel=8 --delete --no-perms ./deploy/frontend/app/.next $dir/app/.next;
-            put -O $dir ./deploy/frontend/start.js;
-            put -O $dir/tmp ./deploy/frontend/tmp/restart.txt;
+            put -O $dir/tmp ./restart.txt;
             bye;
           "
 
