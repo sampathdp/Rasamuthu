@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/session";
+import { reportHref, useCatalogue } from "@/features/reports/analytics/shared";
 import { NAV, isActive } from "./nav";
 
 const DESKTOP_QUERY = "(min-width: 64rem)"; // Tailwind `lg`
@@ -16,6 +17,40 @@ function subscribeDesktop(onChange: () => void) {
 }
 function getIsDesktop() {
   return window.matchMedia(DESKTOP_QUERY).matches;
+}
+
+/** The reports of one group, listed under its sidebar entry. Shares the catalogue the report pages load. */
+function ReportSubItems({ group, pathname, onNavigate }: { group: string; pathname: string; onNavigate: () => void }) {
+  const catalogue = useCatalogue();
+  const reports = catalogue.data?.reports.filter((r) => r.group === group) ?? [];
+  if (reports.length === 0) return null;
+
+  return (
+    <ul className="ml-[21px] mt-0.5 space-y-0.5 border-l border-sidebar-border pl-2.5">
+      {reports.map((report) => {
+        const href = reportHref(report);
+        const active = pathname === href;
+        return (
+          <li key={report.key}>
+            <Link
+              href={href}
+              onClick={onNavigate}
+              aria-current={active ? "page" : undefined}
+              title={report.title}
+              className={cn(
+                "flex h-8 items-center rounded-md px-2.5 text-[12.5px] transition-colors focus-visible:outline-2 focus-visible:outline-sidebar-active",
+                active
+                  ? "bg-sidebar-2 font-medium text-white"
+                  : "text-sidebar-muted hover:bg-sidebar-2/70 hover:text-sidebar-fg",
+              )}
+            >
+              <span className="truncate">{report.title}</span>
+            </Link>
+          </li>
+        );
+      })}
+    </ul>
+  );
 }
 
 export function Sidebar({
@@ -58,6 +93,9 @@ export function Sidebar({
     () => false,
   );
   const collapsedDesktop = collapsed && isDesktop;
+
+  // Report groups open by themselves while one of their pages is shown; the chevron overrides that.
+  const [toggledGroups, setToggledGroups] = useState<Record<string, boolean>>({});
 
   return (
     <>
@@ -166,8 +204,10 @@ export function Sidebar({
                     {section.items.map((item) => {
                       const active = isActive(pathname, item.href, item.exact);
                       const Icon = item.icon;
+                      const group = item.reportGroup;
+                      const groupOpen = !!group && !collapsedDesktop && (toggledGroups[item.href] ?? active);
                       return (
-                        <li key={item.href}>
+                        <li key={item.href} className="relative">
                           <Link
                             href={item.href}
                             onClick={onCloseMobile}
@@ -180,6 +220,7 @@ export function Sidebar({
                                 ? "bg-sidebar-2 font-medium text-white"
                                 : "text-sidebar-muted hover:bg-sidebar-2/70 hover:text-sidebar-fg",
                               collapsed && "lg:justify-center lg:px-0",
+                              group && !collapsedDesktop && "pr-9",
                             )}
                           >
                             {active && (
@@ -206,6 +247,23 @@ export function Sidebar({
                               {item.label}
                             </span>
                           </Link>
+                          {group && !collapsedDesktop && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => setToggledGroups((current) => ({ ...current, [item.href]: !groupOpen }))}
+                                aria-expanded={groupOpen}
+                                aria-label={`${groupOpen ? "Hide" : "Show"} ${item.label}`}
+                                className="absolute right-1.5 top-1.5 grid size-6 place-items-center rounded-md text-sidebar-muted hover:bg-sidebar-2 hover:text-sidebar-fg focus-visible:outline-2 focus-visible:outline-sidebar-active"
+                              >
+                                <ChevronDown
+                                  className={cn("size-3.5 transition-transform duration-200", groupOpen ? "rotate-0" : "-rotate-90")}
+                                  aria-hidden
+                                />
+                              </button>
+                              {groupOpen && <ReportSubItems group={group} pathname={pathname} onNavigate={onCloseMobile} />}
+                            </>
+                          )}
                         </li>
                       );
                     })}

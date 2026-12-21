@@ -44,6 +44,8 @@ export interface NavItem {
   permission?: string;
   /** Any one of these permissions is enough. */
   anyOf?: string[];
+  /** Report group (e.g. "collections"): the sidebar lists that group's reports as sub-items. */
+  reportGroup?: string;
   /** Highlighted only on this exact address, not on the pages under it. */
   exact?: boolean;
 }
@@ -130,12 +132,12 @@ export const NAV: NavSection[] = [
     title: "Reports & Analytics",
     items: [
       { href: "/reports", label: "Reports Dashboard", icon: LayoutDashboard, exact: true, anyOf: ["reports.sales.view", "reports.receivables.view", "reports.inventory.view", "collections.receipts.view", "accounting.reports.view"] },
-      { href: "/reports/sales", label: "Sales Reports", icon: ChartColumn, permission: "reports.sales.view" },
-      { href: "/reports/collections", label: "Collection Reports", icon: Banknote, permission: "collections.receipts.view" },
-      { href: "/reports/receivables", label: "Receivable Reports", icon: Wallet, permission: "reports.receivables.view" },
-      { href: "/reports/inventory", label: "Inventory Reports", icon: Boxes, permission: "reports.inventory.view" },
-      { href: "/reports/financial", label: "Financial Reports", icon: ScrollText, anyOf: ["accounting.reports.view", "tax.view", "expenses.view"] },
-      { href: "/reports/performance", label: "Rep Performance", icon: UserCheck, anyOf: ["reports.sales.view", "gps.view"] },
+      { href: "/reports/sales", label: "Sales Reports", icon: ChartColumn, permission: "reports.sales.view", reportGroup: "sales" },
+      { href: "/reports/collections", label: "Collection Reports", icon: Banknote, permission: "collections.receipts.view", reportGroup: "collections" },
+      { href: "/reports/receivables", label: "Receivable Reports", icon: Wallet, permission: "reports.receivables.view", reportGroup: "receivables" },
+      { href: "/reports/inventory", label: "Inventory Reports", icon: Boxes, permission: "reports.inventory.view", reportGroup: "inventory" },
+      { href: "/reports/financial", label: "Financial Reports", icon: ScrollText, anyOf: ["accounting.reports.view", "tax.view", "expenses.view"], reportGroup: "financial" },
+      { href: "/reports/performance", label: "Rep Performance", icon: UserCheck, anyOf: ["reports.sales.view", "gps.view"], reportGroup: "performance" },
     ],
   },
   {
