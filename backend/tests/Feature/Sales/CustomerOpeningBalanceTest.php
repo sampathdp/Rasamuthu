@@ -2,11 +2,13 @@
 
 namespace Tests\Feature\Sales;
 
+use App\Modules\Collections\Models\CustomerReceipt;
+use App\Modules\Collections\Services\CustomerLedgerService;
 use App\Modules\Collections\Services\CustomerOpeningBalanceService;
 use App\Modules\Collections\Services\CustomerReceiptService;
 use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Customers\Models\Customer;
-use App\Modules\Collections\Services\CustomerLedgerService;
+use App\Modules\Reporting\Reports\ReceivablesAgingReport;
 use App\Modules\Sales\Models\SalesInvoice;
 use Tests\Concerns\BuildsErpFixtures;
 use Tests\Concerns\BuildsSalesFixtures;
@@ -87,5 +89,84 @@ class CustomerOpeningBalanceTest extends TestCase
         $this->assertSame('1247.00', $this->ledgerBalance('1200'));
         $this->assertSame(0, SalesInvoice::query()->count());
         $this->assertReceivablesSubledgerMatchesControlAccount();
+    }
+
+    public function test_receipts_pay_the_opening_balance_down_to_zero_without_new_journals(): void
+    {
+        $openings = app(CustomerOpeningBalanceService::class);
+        $openings->post($this->customer, '1000', '2026-12-14');
+
+        $first = $this->receipt('400');
+        $journals = \DB::table('journal_entries')->count();
+        app(CustomerReceiptService::class)->allocateToOpeningBalance($first, '400');
+
+        $this->assertSame($journals, \DB::table('journal_entries')->count());
+        $this->assertSame('600.00', $openings->outstanding((int) $this->customer->id));
+        $this->assertSame('400.00', $openings->find((int) $this->customer->id)['paid']);
+        $this->assertSame('0.00', $first->fresh()->unallocated_amount);
+        $this->assertSame('600.00', $this->ledgerBalance('1200'));
+
+        $row = app(ReceivablesAgingReport::class)->generate('2026-12-31')['rows']->firstWhere('customer_id', $this->customer->ulid);
+        $this->assertSame('600.00', $row->opening_balance);
+        $this->assertSame('600.00', $row->total_due);
+
+        $second = $this->receipt('700');
+        try {
+            app(CustomerReceiptService::class)->allocateToOpeningBalance($second, '700');
+            $this->fail('Paid more than what was still open.');
+        } catch (BusinessRuleException $exception) {
+            $this->assertSame('OPENING_BALANCE_EXCEEDED', $exception->errorCode);
+        }
+
+        app(CustomerReceiptService::class)->autoAllocate($second);
+        $this->assertSame('0.00', $openings->outstanding((int) $this->customer->id));
+        $this->assertSame('100.00', $second->fresh()->unallocated_amount);
+        $this->assertSame('-100.00', $this->ledgerBalance('1200'));
+
+        $row = app(ReceivablesAgingReport::class)->generate('2026-12-31')['rows']->firstWhere('customer_id', $this->customer->ulid);
+        $this->assertSame('0.00', $row->opening_balance);
+
+        app(CustomerReceiptService::class)->reverse($first, 'wrong customer');
+        $this->assertSame('400.00', $openings->outstanding((int) $this->customer->id));
+        $this->assertReceivablesSubledgerMatchesControlAccount();
+        $this->assertAllJournalsBalanced();
+    }
+
+    public function test_the_opening_balance_can_be_corrected_once_and_not_below_what_was_paid(): void
+    {
+        $openings = app(CustomerOpeningBalanceService::class);
+        $openings->post($this->customer, '1000', '2026-12-14');
+        app(CustomerReceiptService::class)->allocateToOpeningBalance($this->receipt('300'), '300');
+
+        try {
+            $openings->set($this->customer, '200', '2026-12-15');
+            $this->fail('Lowered the balance below what was paid.');
+        } catch (BusinessRuleException $exception) {
+            $this->assertSame('OPENING_BALANCE_BELOW_PAID', $exception->errorCode);
+        }
+
+        $openings->set($this->customer, '900', '2026-12-15');
+        $this->assertSame('600.00', $openings->outstanding((int) $this->customer->id));
+        $this->assertFalse($openings->find((int) $this->customer->id)['editable']);
+
+        try {
+            $openings->set($this->customer, '800', '2026-12-16');
+            $this->fail('A second correction was accepted.');
+        } catch (BusinessRuleException $exception) {
+            $this->assertSame('OPENING_BALANCE_ALREADY_CORRECTED', $exception->errorCode);
+        }
+        $this->assertReceivablesSubledgerMatchesControlAccount();
+    }
+
+    private function receipt(string $amount): CustomerReceipt
+    {
+        $service = app(CustomerReceiptService::class);
+
+        return $service->post($service->create([
+            'branch_id' => $this->branch->id,
+            'customer_id' => $this->customer->id,
+            'receipt_date' => '2026-12-15',
+            'payments' => [['payment_method_id' => $this->paymentMethodId(), 'cash_bank_account_id' => $this->cashAccountId(), 'amount' => $amount]],
+        ]));
     }
 }

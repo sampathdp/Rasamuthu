@@ -3,6 +3,7 @@
 namespace Tests\Feature\Sales;
 
 use App\Modules\Collections\Models\CustomerReceipt;
+use App\Modules\Collections\Services\CustomerOpeningBalanceService;
 use App\Modules\Collections\Services\CustomerReceiptService;
 use App\Modules\Customers\Models\Customer;
 use App\Modules\Representatives\Models\SalesRepresentative;
@@ -59,6 +60,40 @@ class CustomerReceiptApiTest extends TestCase
             'sales_representative_id' => $representative?->id,
             'payments' => [['payment_method_id' => $this->paymentMethodId(), 'cash_bank_account_id' => $this->cashAccountId(), 'amount' => $amount]],
         ]));
+    }
+
+    public function test_a_receipt_can_pay_the_old_outstanding_balance_and_the_invoice_together(): void
+    {
+        $customer = $this->creditCustomer();
+        $invoice = $this->postedCreditInvoice($customer);
+        app(CustomerOpeningBalanceService::class)->post($customer, '1000', '2026-12-01');
+        $this->actingWithPermissions([...self::OFFICE, 'master_data.customers.view']);
+        $account = DB::table('cash_bank_accounts')->where('id', $this->cashAccountId())->value('ulid');
+        $pay = fn (array $extra) => $this->postJson('/api/v1/collections/receipts', $extra + [
+            'branch_id' => $this->branch->ulid,
+            'customer_id' => $customer->ulid,
+            'receipt_date' => '2026-12-06',
+            'payments' => [['payment_method_id' => 'CASH', 'cash_bank_account_id' => $account, 'amount' => '1100.00']],
+        ]);
+
+        $pay(['opening_balance_amount' => '1500.00'])->assertStatus(422)->assertJsonPath('error.code', 'OPENING_BALANCE_EXCEEDED');
+
+        $pay(['opening_balance_amount' => '600.00', 'allocations' => [['sales_invoice_id' => $invoice->ulid, 'amount' => '200.00']]])
+            ->assertCreated()
+            ->assertJsonPath('data.opening_balance_amount', '600.00')
+            ->assertJsonPath('data.allocated_amount', '200.00')
+            ->assertJsonPath('data.unallocated_amount', '300.00');
+
+        $this->getJson("/api/v1/master-data/customers/{$customer->ulid}/transactions")->assertOk()
+            ->assertJsonPath('data.opening_balance.amount', '1000.00')
+            ->assertJsonPath('data.opening_balance.paid', '600.00')
+            ->assertJsonPath('data.opening_balance.outstanding', '400.00');
+
+        $pay(['auto_allocate' => true, 'payments' => [['payment_method_id' => 'CASH', 'cash_bank_account_id' => $account, 'amount' => '400.00']]])
+            ->assertCreated()->assertJsonPath('data.opening_balance_amount', '400.00');
+        $this->getJson("/api/v1/master-data/customers/{$customer->ulid}/transactions")
+            ->assertJsonPath('data.opening_balance.outstanding', '0.00');
+        $this->assertReceivablesSubledgerMatchesControlAccount();
     }
 
     public function test_a_receipt_created_with_public_ids_reduces_the_invoice_balance_and_reversal_restores_it(): void

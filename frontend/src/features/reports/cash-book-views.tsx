@@ -1,10 +1,12 @@
 "use client";
 
+import { ArrowDownLeft, ArrowUpRight, Landmark, Wallet } from "lucide-react";
 import { useState } from "react";
+import { KpiCard, KpiGrid, ReportToolbar } from "@/components/erp/report-kit";
 import { PeriodFilter, ReportActions, ReportTable, type Period, type ReportColumn } from "@/components/erp/report";
 import { Card } from "@/components/ui/card";
 import { DateInput, Select } from "@/components/ui/form";
-import { PageHeader, StatCard, Toolbar } from "@/components/ui/page";
+import { PageHeader } from "@/components/ui/page";
 import { QueryGate } from "@/components/ui/query-gate";
 import { PageSkeleton } from "@/components/ui/states";
 import { api, fetchAll } from "@/lib/api/client";
@@ -78,16 +80,16 @@ export function CashBookView({ kind }: { kind: "cash" | "bank" }) {
         actions={<ReportActions filename={`${kind}-book-${period.from}-${period.to}`} columns={columns} rows={rows} />}
       />
       {data && (
-        <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatCard label="Opening balance" value={amount(num(data.opening_balance))} tone="info" />
-          <StatCard label="Receipts" value={amount(num(data.total_receipts))} tone="success" />
-          <StatCard label="Payments" value={amount(num(data.total_payments))} tone="warning" />
-          <StatCard label="Closing balance" value={amount(num(data.closing_balance))} tone="accent" />
-        </div>
+        <KpiGrid columns={4}>
+          <KpiCard label="Opening balance" value={amount(num(data.opening_balance))} icon={Landmark} tone="info" />
+          <KpiCard label="Receipts" value={amount(num(data.total_receipts))} icon={ArrowDownLeft} tone="success" />
+          <KpiCard label="Payments" value={amount(num(data.total_payments))} icon={ArrowUpRight} tone="warning" />
+          <KpiCard label="Closing balance" value={amount(num(data.closing_balance))} icon={Wallet} tone="accent" />
+        </KpiGrid>
       )}
-      <Card>
+      <Card className="overflow-hidden">
         <div className="no-print">
-          <Toolbar right={<span className="tnum">{data?.pagination.total ?? 0} lines</span>}>
+          <ReportToolbar right={<span className="tnum">{data?.pagination.total ?? 0} lines</span>}>
             <Select aria-label={kind === "bank" ? "Bank account" : "Cash account"} value={accountId} onChange={(e) => setChosen(e.target.value)} className="sm:w-64">
               {list.map((a) => (
                 <option key={a.id} value={a.id}>
@@ -96,7 +98,7 @@ export function CashBookView({ kind }: { kind: "cash" | "bank" }) {
               ))}
             </Select>
             <PeriodFilter value={period} onChange={setPicked} />
-          </Toolbar>
+          </ReportToolbar>
         </div>
         {!complete ? (
           <p className="p-4 text-[13px] text-fg-muted">Choose a from date that is not after the to date.</p>
@@ -148,11 +150,11 @@ export function DailyCashSummaryView() {
         description="Opening, receipts, payments and closing of every cash, float and bank account for one day."
         actions={<ReportActions filename={`daily-cash-summary-${day}`} columns={columns} rows={rows} />}
       />
-      <Card>
+      <Card className="overflow-hidden">
         <div className="no-print">
-          <Toolbar>
+          <ReportToolbar>
             <DateInput aria-label="Date" value={day} max={today ?? undefined} onChange={(e) => e.target.value && setPicked(e.target.value)} className="sm:w-40" />
-          </Toolbar>
+          </ReportToolbar>
         </div>
         <QueryGate query={summary}>
           <ReportTable title="Daily cash summary" period={period} columns={columns} rows={rows} rowKey={(a) => a.cash_bank_account.id} />

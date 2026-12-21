@@ -59,7 +59,7 @@ export function Topbar({ onOpenMobile }: { onOpenMobile: () => void }) {
   const role = user?.roles?.map(label).join(", ") ?? "";
 
   return (
-    <header className="no-print sticky top-0 z-30 flex h-14 items-center gap-3 border-b border-border bg-surface/85 px-4 backdrop-blur supports-[backdrop-filter]:bg-surface/75 sm:px-6">
+    <header className="no-print sticky top-0 z-30 flex h-16 items-center gap-3 border-b border-border bg-surface/85 px-4 backdrop-blur supports-[backdrop-filter]:bg-surface/75 sm:px-6">
       <button
         type="button"
         onClick={onOpenMobile}
@@ -90,7 +90,7 @@ export function Topbar({ onOpenMobile }: { onOpenMobile: () => void }) {
         <button
           type="button"
           onClick={toggleTheme}
-          className="grid size-9 place-items-center rounded-lg text-fg-muted hover:bg-surface-2 hover:text-fg"
+          className="grid size-9 place-items-center rounded-lg border border-border bg-surface text-fg-muted shadow-xs hover:bg-surface-2 hover:text-fg"
           aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
           title={theme === "dark" ? "Light theme" : "Dark theme"}
         >
@@ -103,7 +103,7 @@ export function Topbar({ onOpenMobile }: { onOpenMobile: () => void }) {
             onClick={() => setMenuOpen((o) => !o)}
             aria-haspopup="menu"
             aria-expanded={menuOpen}
-            className="flex h-9 items-center gap-2 rounded-lg pl-1 pr-2 hover:bg-surface-2"
+            className="flex h-9 items-center gap-2 rounded-full border border-border bg-surface pl-1 pr-2.5 shadow-xs hover:bg-surface-2"
           >
             <span className="grid size-7 place-items-center rounded-full bg-accent text-[12px] font-semibold text-on-accent">
               {name ? initials(name) : ""}

@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
+import { ReportToolbar } from "@/components/erp/report-kit";
 import { PeriodFilter, ReportActions, ReportTable, type Period, type ReportColumn } from "@/components/erp/report";
 import { Card } from "@/components/ui/card";
 import { Select } from "@/components/ui/form";
-import { PageHeader, Toolbar } from "@/components/ui/page";
+import { PageHeader } from "@/components/ui/page";
 import { QueryGate } from "@/components/ui/query-gate";
 import { PageSkeleton } from "@/components/ui/states";
 import { api } from "@/lib/api/client";
@@ -71,9 +72,9 @@ export function SalesSummaryView() {
         description="Posted invoices less posted returns, in LKR. A return counts on its return date."
         actions={<ReportActions filename={`sales-summary-${period.from}-${period.to}`} columns={columns} rows={rows} />}
       />
-      <Card>
+      <Card className="overflow-hidden">
         <div className="no-print">
-          <Toolbar right={<span className="tnum">{rows.length} rows</span>}>
+          <ReportToolbar right={<span className="tnum">{rows.length} rows</span>}>
             <PeriodFilter value={period} onChange={setPicked} />
             <Select aria-label="Group by" value={groupBy} onChange={(e) => setGroupBy(e.target.value as GroupBy)} className="sm:w-56">
               {Object.entries(GROUPS).map(([value, name]) => (
@@ -82,7 +83,7 @@ export function SalesSummaryView() {
                 </option>
               ))}
             </Select>
-          </Toolbar>
+          </ReportToolbar>
         </div>
         {complete ? (
           <QueryGate query={summary}>

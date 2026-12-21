@@ -2,6 +2,7 @@
 
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronLeft, ChevronRight } from "lucide-react";
 import { useId, useMemo, useState, type ReactNode } from "react";
+import { reportTable } from "@/components/erp/report-kit";
 import { cn } from "@/lib/cn";
 import { EmptyState } from "./states";
 
@@ -37,6 +38,7 @@ export function DataTable<T>({
   dense,
   caption,
   paginate = true,
+  report,
 }: {
   rows: T[];
   columns: Column<T>[];
@@ -50,6 +52,8 @@ export function DataTable<T>({
   caption?: string;
   /** Set false when the rows are already one server page; hides the built-in pager. */
   paginate?: boolean;
+  /** The report look: sticky header, hover rows and a pinned footer. */
+  report?: boolean;
 }) {
   const [sort, setSort] = useState(initialSort ?? null);
   const [page, setPage] = useState(1);
@@ -81,11 +85,11 @@ export function DataTable<T>({
 
   return (
     <div>
-      <div className="scrollbar-thin relative overflow-x-auto">
-        <table className="w-full border-collapse text-[13px]">
+      <div className={report ? reportTable.scroll : "scrollbar-thin relative overflow-x-auto"}>
+        <table className={report ? reportTable.table : "w-full border-collapse text-[13px]"}>
           {caption && <caption className="sr-only">{caption}</caption>}
           <thead>
-            <tr className="border-b border-border bg-surface-2/70">
+            <tr className={report ? undefined : "border-b border-border bg-surface-2/70"}>
               {columns.map((c) => {
                 const active = sort?.key === c.key;
                 const sortable = !!c.sortValue;
@@ -97,8 +101,9 @@ export function DataTable<T>({
                     style={c.width ? { width: c.width } : undefined}
                     aria-sort={active ? (sort!.dir === "asc" ? "ascending" : "descending") : undefined}
                     className={cn(
-                      "whitespace-nowrap text-[11px] font-semibold uppercase tracking-wider text-fg-subtle",
-                      dense ? "px-3 py-2" : "px-4 py-2.5",
+                      report ? reportTable.head : "text-[11px] font-semibold uppercase tracking-wider text-fg-subtle",
+                      "whitespace-nowrap",
+                      !report && (dense ? "px-3 py-2" : "px-4 py-2.5"),
                       c.align === "right" ? "text-right" : c.align === "center" ? "text-center" : "text-left",
                       c.hideBelow && HIDE[c.hideBelow],
                     )}
@@ -135,7 +140,7 @@ export function DataTable<T>({
                   key={rowKey(r)}
                   onClick={onRowClick ? () => onRowClick(r) : undefined}
                   className={cn(
-                    "border-b border-border last:border-b-0 transition-colors",
+                    report ? reportTable.row : "border-b border-border last:border-b-0 transition-colors",
                     onRowClick && "cursor-pointer hover:bg-surface-2",
                   )}
                 >
@@ -143,8 +148,7 @@ export function DataTable<T>({
                     <td
                       key={c.key}
                       className={cn(
-                        pad,
-                        "align-middle text-fg",
+                        report ? reportTable.cell : cn(pad, "align-middle text-fg"),
                         c.align === "right" ? "text-right tnum" : c.align === "center" ? "text-center" : "text-left",
                         c.hideBelow && HIDE[c.hideBelow],
                         c.className,

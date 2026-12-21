@@ -77,21 +77,24 @@ class CustomerApiTest extends TestCase
             ->assertJsonPath('data.outstanding_balance', '-670.00');
     }
 
-    public function test_opening_balance_can_be_corrected_while_editing_is_allowed(): void
+    public function test_opening_balance_can_be_corrected_once_while_editing_is_allowed(): void
     {
         $this->actingWithPermissions([...self::MANAGE, 'master_data.customers.manage_opening_balance']);
         $customer = $this->customer();
         $url = "/api/v1/master-data/customers/{$customer->ulid}";
 
-        foreach (['-670.00', '100.00', '100.00', '0', '250.50'] as $amount) {
+        foreach (['-670.00', '100.00', '100.00'] as $amount) {
             $this->postJson("{$url}/opening-balance", ['amount' => $amount, 'date' => '2026-12-14'])->assertCreated();
         }
+        $this->postJson("{$url}/opening-balance", ['amount' => '250.50', 'date' => '2026-12-14'])
+            ->assertStatus(409)->assertJsonPath('error.code', 'OPENING_BALANCE_ALREADY_CORRECTED');
 
         $this->getJson("{$url}/transactions")->assertOk()
-            ->assertJsonPath('data.opening_balance.amount', '250.50')
-            ->assertJsonPath('data.opening_balance.editable', true)
-            ->assertJsonPath('data.outstanding_balance', '250.50');
-        $this->assertSame(4, DB::table('customer_ledger_entries')->where('customer_id', $customer->id)->count());
+            ->assertJsonPath('data.opening_balance.amount', '100.00')
+            ->assertJsonPath('data.opening_balance.outstanding', '100.00')
+            ->assertJsonPath('data.opening_balance.editable', false)
+            ->assertJsonPath('data.outstanding_balance', '100.00');
+        $this->assertSame(2, DB::table('customer_ledger_entries')->where('customer_id', $customer->id)->count());
         $this->assertReceivablesSubledgerMatchesControlAccount();
         $this->assertAllJournalsBalanced();
     }

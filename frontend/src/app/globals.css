@@ -34,9 +34,9 @@
   --info: oklch(0.5 0.12 230);
   --info-soft: oklch(0.6 0.12 230 / 0.12);
 
-  --sidebar: oklch(0.21 0.035 262);
-  --sidebar-2: oklch(0.255 0.04 262);
-  --sidebar-border: oklch(0.3 0.035 262);
+  --sidebar: oklch(0.165 0.03 262);
+  --sidebar-2: oklch(0.225 0.035 262);
+  --sidebar-border: oklch(0.26 0.03 262);
   --sidebar-fg: oklch(0.93 0.01 260);
   --sidebar-muted: oklch(0.72 0.02 260);
   --sidebar-active: oklch(0.66 0.17 256);

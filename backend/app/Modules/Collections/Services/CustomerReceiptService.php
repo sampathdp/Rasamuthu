@@ -16,6 +16,7 @@ use App\Modules\Collections\Models\CustomerReceiptAllocation;
 use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Services\DocumentNumberService;
 use App\Modules\Core\Support\Decimal;
+use App\Modules\Customers\Models\Customer;
 use App\Modules\MasterData\Models\CashBankAccount;
 use App\Modules\MasterData\Models\PaymentMethod;
 use App\Modules\Sales\Enums\DocumentStatus;
@@ -34,6 +35,11 @@ use Illuminate\Support\Facades\DB;
  *                 order, so concurrent allocations can never over-allocate.
  *  - Reversal:    reverses the journal, voids allocations and restores invoice balances.
  * Unallocated money remains a credit on the customer's account (advance).
+ *
+ * A receipt can also pay the customer's opening balance (the old outstanding brought from the
+ * previous system). That needs no journal: the posting journal already credited receivables. The
+ * amount is kept in opening_allocated_amount, which lowers what is still open of the opening
+ * balance until it reaches zero.
  */
 class CustomerReceiptService
 {
@@ -42,6 +48,7 @@ class CustomerReceiptService
         private readonly AccountResolver $accounts,
         private readonly JournalPostingService $journals,
         private readonly CustomerLedgerService $customerLedger,
+        private readonly CustomerOpeningBalanceService $openingBalances,
         private readonly ChequeRegistrar $cheques,
         private readonly AuditLogger $auditLogger,
     ) {}
@@ -75,6 +82,7 @@ class CustomerReceiptService
                 'currency_code' => config('erp.base_currency'),
                 'total_amount' => (string) $total,
                 'allocated_amount' => '0',
+                'opening_allocated_amount' => '0',
                 'unallocated_amount' => (string) $total,
                 'status' => DocumentStatus::Draft,
                 'origin' => $data['origin'] ?? 'web',
@@ -240,10 +248,61 @@ class CustomerReceiptService
     }
 
     /**
-     * Allocates the unallocated amount to the customer's oldest open invoices (FIFO by due date).
+     * Uses part of a posted receipt to pay the customer's opening balance.
+     */
+    public function allocateToOpeningBalance(CustomerReceipt $receipt, string $amount): CustomerReceipt
+    {
+        $value = Decimal::money($amount);
+        if ($value->isZero()) {
+            return $receipt;
+        }
+
+        return DB::transaction(function () use ($receipt, $value): CustomerReceipt {
+            /** @var CustomerReceipt $locked */
+            $locked = CustomerReceipt::query()->lockForUpdate()->findOrFail($receipt->id);
+            if ($locked->status !== DocumentStatus::Posted) {
+                throw new BusinessRuleException('RECEIPT_NOT_POSTED', 'Only posted receipts can be allocated.');
+            }
+            if (! $value->isPositive()) {
+                throw new BusinessRuleException('ALLOCATION_AMOUNT_INVALID', 'Allocation amounts must be greater than zero.');
+            }
+
+            // Two receipts of one customer must not both pay the same open amount.
+            Customer::query()->lockForUpdate()->findOrFail($locked->customer_id);
+            $open = Decimal::money($this->openingBalances->outstanding((int) $locked->customer_id));
+            if ($value->isGreaterThan($open)) {
+                throw new BusinessRuleException('OPENING_BALANCE_EXCEEDED', "The payment of {$value} is more than the {$open} still open of the opening balance.");
+            }
+            if ($value->isGreaterThan($locked->unallocated_amount)) {
+                throw new BusinessRuleException('ALLOCATION_EXCEEDS_RECEIPT', "Allocations ({$value}) exceed the unallocated receipt amount ({$locked->unallocated_amount}).");
+            }
+
+            $locked->forceFill([
+                'opening_allocated_amount' => (string) Decimal::money(Decimal::of($locked->opening_allocated_amount)->plus($value)),
+                'unallocated_amount' => (string) Decimal::money(Decimal::of($locked->unallocated_amount)->minus($value)),
+            ])->save();
+
+            $this->auditLogger->record('customer_receipt_opening_balance_paid', 'collections', $locked, newValues: [
+                'amount' => (string) $value, 'opening_balance_still_open' => (string) $open->minus($value),
+            ]);
+
+            return $locked;
+        });
+    }
+
+    /**
+     * Allocates the unallocated amount to what the customer owes, oldest first: the opening
+     * balance brought from the previous system, then open invoices by due date.
      */
     public function autoAllocate(CustomerReceipt $receipt): CustomerReceipt
     {
+        $fresh = $receipt->fresh();
+        $open = Decimal::of($this->openingBalances->outstanding((int) $receipt->customer_id));
+        $unallocated = Decimal::of($fresh?->unallocated_amount);
+        if ($open->isPositive() && $unallocated->isPositive()) {
+            $receipt = $this->allocateToOpeningBalance($receipt, (string) ($unallocated->isLessThan($open) ? $unallocated : $open));
+        }
+
         $remaining = Decimal::of($receipt->fresh()?->unallocated_amount);
         $plan = [];
 
@@ -306,6 +365,7 @@ class CustomerReceiptService
             $locked->forceFill([
                 'status' => DocumentStatus::Reversed,
                 'allocated_amount' => '0',
+                'opening_allocated_amount' => '0',
                 'unallocated_amount' => (string) $locked->total_amount,
                 'reversed_at' => now(),
                 'reversed_by' => Auth::id(),
@@ -351,9 +411,13 @@ class CustomerReceiptService
             $fromAllocations = $fromAllocations->plus($take);
         }
 
+        // What the invoices could not give back was paid to the opening balance, which opens again.
+        $fromOpening = $remaining->isLessThan($locked->opening_allocated_amount) ? $remaining : Decimal::of($locked->opening_allocated_amount);
+
         $locked->forceFill([
             'unallocated_amount' => (string) Decimal::money(Decimal::of($locked->unallocated_amount)->minus($fromUnallocated)),
             'allocated_amount' => (string) Decimal::money(Decimal::of($locked->allocated_amount)->minus($fromAllocations)),
+            'opening_allocated_amount' => (string) Decimal::money(Decimal::of($locked->opening_allocated_amount)->minus($fromOpening)),
         ])->save();
     }
 

@@ -176,6 +176,17 @@ class FinanceAnalyticsTest extends TestCase
         $this->assertSame('7.50', $this->report('credit-utilization')['rows'][0]['utilization']);
     }
 
+    public function test_the_ageing_names_unallocated_receipts_by_customer_so_clients_can_deduct_them(): void
+    {
+        $this->actAsAccountant();
+
+        $data = $this->getJson('/api/v1/reports/receivables-aging?as_of=2026-12-20')->assertOk()->json('data');
+
+        $this->assertSame([$this->customer->ulid => '50.00'], $data['unallocated_receipts_by_customer_id']);
+        $this->assertSame($this->customer->ulid, $data['rows'][0]['customer_id']);
+        $this->assertSame('800.00', $data['rows'][0]['total_due']);
+    }
+
     public function test_stock_reports_and_the_cost_permission(): void
     {
         $this->actAsAccountant();

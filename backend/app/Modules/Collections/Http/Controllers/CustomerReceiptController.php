@@ -136,6 +136,7 @@ class CustomerReceiptController extends Controller
             'payments.*.bank_id' => ['nullable', 'integer', 'exists:banks,id'],
             'payments.*.drawer_name' => ['nullable', 'string', 'max:150'],
             'auto_allocate' => ['nullable', 'boolean'],
+            'opening_balance_amount' => ['nullable', 'decimal:0,2', 'gt:0'],
             'allocations' => ['nullable', 'array', 'max:200'],
             'allocations.*.sales_invoice_id' => ['required', 'string', 'exists:sales_invoices,ulid'],
             'allocations.*.amount' => ['required', 'decimal:0,2', 'gt:0'],
@@ -145,6 +146,10 @@ class CustomerReceiptController extends Controller
 
         $receipt = DB::transaction(function () use ($validated): CustomerReceipt {
             $receipt = $this->receipts->post($this->receipts->create($validated + ['origin' => 'web']));
+
+            if (! empty($validated['opening_balance_amount'])) {
+                $receipt = $this->receipts->allocateToOpeningBalance($receipt, $validated['opening_balance_amount']);
+            }
 
             if (! empty($validated['allocations'])) {
                 $ids = SalesInvoice::query()->whereIn('ulid', array_column($validated['allocations'], 'sales_invoice_id'))->pluck('id', 'ulid');
@@ -291,6 +296,7 @@ class CustomerReceiptController extends Controller
             'origin' => $receipt->origin,
             'total_amount' => (string) $receipt->total_amount,
             'allocated_amount' => (string) $receipt->allocated_amount,
+            'opening_balance_amount' => (string) $receipt->opening_allocated_amount,
             'unallocated_amount' => (string) $receipt->unallocated_amount,
         ];
     }

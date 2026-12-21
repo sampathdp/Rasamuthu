@@ -6,14 +6,15 @@
  * totalling is done by the server.
  */
 
-import { ArrowDown, ArrowUp, ArrowUpDown, Download, Printer } from "lucide-react";
+import { AlertCircle, ArrowDown, ArrowUp, ArrowUpDown, Banknote, BarChart3, Download, Hash, Percent, Printer, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Pagination } from "@/components/ui/data-table";
-import { PageHeader, StatCard } from "@/components/ui/page";
+import { KpiCard, KpiGrid, reportTable } from "@/components/erp/report-kit";
+import { PageHeader } from "@/components/ui/page";
 import { QueryGate } from "@/components/ui/query-gate";
 import { Notice } from "@/components/ui/states";
 import { api, buildPath, errorMessage } from "@/lib/api/client";
@@ -28,11 +29,15 @@ import {
   isNumeric,
   useCatalogue,
   useFilterOptions,
+  type ReportCardDef,
   type ReportColumnDef,
   type ReportDefinition,
   type ReportResult,
   type ReportRow,
 } from "./shared";
+
+const KPI_ICON: Partial<Record<ReportCardDef["type"], LucideIcon>> = { money: Banknote, int: Hash, qty: Hash, percent: Percent, text: AlertCircle };
+const KPI_TONES = ["accent", "info", "warning", "success", "danger"] as const;
 
 /** The server's largest page, and so the longest report that can be printed. */
 const PRINT_LIMIT = 5000;
@@ -93,20 +98,20 @@ function ReportScreen({ definition }: { definition: ReportDefinition }) {
       {printed && <PrintCopy title={definition.title} company={issuer.name} result={printed} />}
 
       {res && res.data.summary.length > 0 && (
-        <div className="no-print mb-3 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-5">
-          {res.data.summary.map((c) => (
-            <StatCard key={c.label} label={c.label} value={formatValue(c.type, c.value)} note={c.note} />
+        <KpiGrid>
+          {res.data.summary.map((c, i) => (
+            <KpiCard key={c.label} label={c.label} value={formatValue(c.type, c.value)} note={c.note} icon={KPI_ICON[c.type] ?? BarChart3} tone={KPI_TONES[i % KPI_TONES.length]} />
           ))}
-        </div>
+        </KpiGrid>
       )}
 
-      <Card className="print:hidden">
+      <Card className="overflow-hidden print:hidden">
         <FilterBar key={query} definition={definition} options={options.data} applied={applied} onApply={(v) => go({ ...v, page: "" })} onReset={() => go({})} />
         <QueryGate query={result}>
           {res && (
             <>
-              <div className="flex flex-wrap items-center gap-2 border-b border-border px-3 py-2 text-[12px] text-fg-muted">
-                <span className="font-medium">Showing:</span>
+              <div className="flex flex-wrap items-center gap-2 border-y border-border bg-surface-2/40 px-5 py-2.5 text-[12px] text-fg-muted">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">Showing</span>
                 {res.data.filters.length === 0 && <span>everything</span>}
                 {res.data.filters.map((f) => (
                   <span key={f.name} className="rounded-full border border-border bg-surface-2 px-2 py-0.5">
@@ -173,7 +178,7 @@ function Actions({
     <a
       href={buildPath(`reports/export/${definition.key}`, { ...applied, format })}
       download
-      className="inline-flex h-9 items-center gap-2 rounded-lg border border-border-strong bg-surface px-3.5 text-sm font-medium text-fg hover:bg-surface-2"
+      className="inline-flex h-9 items-center gap-2 rounded-lg border border-border-strong bg-surface px-3.5 text-sm font-medium text-fg shadow-xs hover:bg-surface-2"
     >
       <Download className="size-4" aria-hidden />
       {text}
@@ -231,10 +236,10 @@ function ResultTable({
   const totalled = columns.some((c) => totals[c.key] !== undefined);
 
   return (
-    <div className="scrollbar-thin overflow-x-auto print:overflow-visible">
-      <table className="w-full border-collapse text-[13px] print:text-[9px]">
+    <div className={reportTable.scroll}>
+      <table className={reportTable.table}>
         <thead>
-          <tr className="border-b border-border bg-surface-2/70">
+          <tr>
             {columns.map((c) => {
               const active = sort === c.key || sort === `-${c.key}`;
               const Arrow = !active ? ArrowUpDown : sort === c.key ? ArrowUp : ArrowDown;
@@ -243,7 +248,7 @@ function ResultTable({
                   key={c.key}
                   scope="col"
                   aria-sort={active ? (sort === c.key ? "ascending" : "descending") : undefined}
-                  className={cn("whitespace-nowrap px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle print:whitespace-normal print:px-1", align(c))}
+                  className={cn(reportTable.head, "whitespace-nowrap print:whitespace-normal", align(c))}
                 >
                   {onSort && c.sortable ? (
                     <button type="button" onClick={() => onSort(c.key)} className={cn("inline-flex items-center gap-1 rounded uppercase tracking-wider hover:text-fg", active && "text-fg")}>
@@ -260,9 +265,9 @@ function ResultTable({
         </thead>
         <tbody>
           {rows.map((row, i) => (
-            <tr key={i} className="border-b border-border">
+            <tr key={i} className={reportTable.row}>
               {columns.map((c) => (
-                <td key={c.key} className={cn("px-3 py-2 print:px-1 print:py-1", align(c))}>
+                <td key={c.key} className={cn(reportTable.cell, align(c))}>
                   <Cell column={c} row={row} />
                 </td>
               ))}
@@ -270,7 +275,7 @@ function ResultTable({
           ))}
           {rows.length === 0 && (
             <tr>
-              <td colSpan={columns.length} className="px-3 py-8 text-center text-fg-muted">
+              <td colSpan={columns.length} className="px-3 py-12 text-center text-fg-muted">
                 Nothing to report for these filters.
               </td>
             </tr>
@@ -278,9 +283,9 @@ function ResultTable({
         </tbody>
         {totalled && rows.length > 0 && (
           <tfoot>
-            <tr className="border-t-2 border-border font-semibold">
+            <tr>
               {columns.map((c, i) => (
-                <td key={c.key} className={cn("px-3 py-2 print:px-1", align(c))}>
+                <td key={c.key} className={cn(reportTable.foot, align(c))}>
                   {totals[c.key] !== undefined ? formatValue(c.type, totals[c.key]) : i === 0 ? "Total" : ""}
                 </td>
               ))}

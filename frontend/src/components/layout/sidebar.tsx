@@ -40,7 +40,7 @@ function ReportSubItems({ group, pathname, onNavigate }: { group: string; pathna
               className={cn(
                 "flex h-8 items-center rounded-md px-2.5 text-[12.5px] transition-colors focus-visible:outline-2 focus-visible:outline-sidebar-active",
                 active
-                  ? "bg-sidebar-2 font-medium text-white"
+                  ? "bg-sidebar-active/15 font-medium text-white ring-1 ring-inset ring-sidebar-active/60"
                   : "text-sidebar-muted hover:bg-sidebar-2/70 hover:text-sidebar-fg",
               )}
             >
@@ -118,11 +118,11 @@ export function Sidebar({
         {/* Brand */}
         <div
           className={cn(
-            "flex h-14 shrink-0 items-center gap-3 border-b border-sidebar-border px-4",
+            "flex h-16 shrink-0 items-center gap-3 border-b border-sidebar-border px-4",
             collapsed && "lg:justify-center lg:px-0",
           )}
         >
-          <div className="grid size-8 shrink-0 place-items-center rounded-lg bg-sidebar-active font-display text-[15px] font-bold text-white">
+          <div className="grid size-8 shrink-0 place-items-center rounded-xl bg-sidebar-active font-display text-[15px] font-bold text-white shadow-sm">
             R
           </div>
           <div
@@ -167,7 +167,7 @@ export function Sidebar({
                   aria-expanded={open}
                   aria-controls={sectionId}
                   className={cn(
-                    "flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-[10.5px] font-semibold uppercase tracking-[0.09em] transition-colors",
+                    "mt-1 flex h-8 w-full items-center gap-2 rounded-md px-2.5 text-[10.5px] font-semibold uppercase tracking-[0.12em] transition-colors",
                     "hover:bg-sidebar-2/60 focus-visible:outline-2 focus-visible:outline-sidebar-active",
                     hasActive
                       ? "text-sidebar-fg"
@@ -217,18 +217,12 @@ export function Sidebar({
                               "group relative flex h-9 items-center gap-3 rounded-lg px-2.5 text-[13.5px] transition-colors",
                               "focus-visible:outline-2 focus-visible:outline-sidebar-active",
                               active
-                                ? "bg-sidebar-2 font-medium text-white"
+                                ? "bg-sidebar-active/15 font-medium text-white ring-1 ring-inset ring-sidebar-active/60"
                                 : "text-sidebar-muted hover:bg-sidebar-2/70 hover:text-sidebar-fg",
                               collapsed && "lg:justify-center lg:px-0",
                               group && !collapsedDesktop && "pr-9",
                             )}
                           >
-                            {active && (
-                              <span
-                                className="absolute inset-y-1.5 left-0 w-[3px] rounded-r bg-sidebar-active"
-                                aria-hidden
-                              />
-                            )}
                             <Icon
                               className={cn(
                                 "size-[18px] shrink-0",

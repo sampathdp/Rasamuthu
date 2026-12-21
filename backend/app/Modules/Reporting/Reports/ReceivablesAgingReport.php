@@ -10,7 +10,8 @@ use Illuminate\Support\Facades\DB;
  * bucketed by days past due at the given date. Unallocated receipts appear as credits.
  *
  * Customer opening balances have no invoice, so they are not aged: each row carries them in
- * "opening_balance", and "total_due" is the aged invoice balance plus the opening balance.
+ * "opening_balance" (one record, less what receipts have paid of it), and "total_due" is the
+ * aged invoice balance plus the opening balance.
  */
 class ReceivablesAgingReport
 {
@@ -50,12 +51,25 @@ class ReceivablesAgingReport
             ->get()
             ->keyBy('customer_id');
 
-        $rows = $invoiceRows->keys()->merge($openingRows->keys())->unique()->map(function (string $customerId) use ($invoiceRows, $openingRows): object {
+        // What receipts paid of the opening balance by this date; the rest is the one open record.
+        $openingPaid = DB::table('customer_receipts as r')
+            ->join('customers as c', 'c.id', '=', 'r.customer_id')
+            ->where('r.status', 'posted')
+            ->where('r.opening_allocated_amount', '>', 0)
+            ->where('r.receipt_date', '<=', $asOf)
+            ->groupBy('c.ulid')
+            ->selectRaw('c.ulid AS customer_ulid, SUM(r.opening_allocated_amount) AS paid')
+            ->pluck('paid', 'customer_ulid');
+
+        $rows = $invoiceRows->keys()->merge($openingRows->keys())->unique()->map(function (string $customerId) use ($invoiceRows, $openingRows, $openingPaid): object {
             $invoice = $invoiceRows->get($customerId);
             $opening = $openingRows->get($customerId);
             $base = $invoice ?? $opening;
             $invoiceDue = (float) ($invoice->invoice_due ?? 0);
             $openingBalance = (float) ($opening->opening_balance ?? 0);
+            if ($openingBalance > 0) {
+                $openingBalance = max($openingBalance - (float) ($openingPaid[$customerId] ?? 0), 0);
+            }
 
             return (object) [
                 'customer_id' => $customerId,
@@ -72,16 +86,18 @@ class ReceivablesAgingReport
             ];
         })->sortBy('code')->values();
 
-        $advances = DB::table('customer_receipts')
-            ->where('status', 'posted')
-            ->when($branchId !== null, fn ($q) => $q->where('branch_id', $branchId))
-            ->where('unallocated_amount', '>', 0)
-            ->where('receipt_date', '<=', $asOf)
+        // Keyed by customer ulid, like the rows, so a client can match them to a row.
+        $advances = DB::table('customer_receipts as r')
+            ->join('customers as c', 'c.id', '=', 'r.customer_id')
+            ->where('r.status', 'posted')
+            ->when($branchId !== null, fn ($q) => $q->where('r.branch_id', $branchId))
+            ->where('r.unallocated_amount', '>', 0)
+            ->where('r.receipt_date', '<=', $asOf)
             // A representative must not learn about advances of customers outside their report.
-            ->when($salesRepresentativeId !== null, fn ($q) => $q->whereIn('customer_id', DB::table('customers')->whereIn('ulid', $rows->pluck('customer_id'))->select('id')))
-            ->groupBy('customer_id')
-            ->selectRaw('customer_id, SUM(unallocated_amount) AS unallocated')
-            ->pluck('unallocated', 'customer_id');
+            ->when($salesRepresentativeId !== null, fn ($q) => $q->whereIn('c.ulid', $rows->pluck('customer_id')))
+            ->groupBy('c.ulid')
+            ->selectRaw('c.ulid AS customer_ulid, SUM(r.unallocated_amount) AS unallocated')
+            ->pluck('unallocated', 'customer_ulid');
 
         return ['as_of' => $asOf, 'rows' => $rows, 'unallocated_receipts_by_customer_id' => $advances];
     }

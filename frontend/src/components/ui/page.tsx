@@ -1,4 +1,4 @@
-import { ChevronRight, type LucideIcon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
@@ -10,11 +10,11 @@ export interface Crumb {
 
 export function Breadcrumbs({ items }: { items: Crumb[] }) {
   return (
-    <nav aria-label="Breadcrumb" className="mb-1">
-      <ol className="flex flex-wrap items-center gap-1 text-[12px] text-fg-subtle">
+    <nav aria-label="Breadcrumb" className="mb-1.5">
+      <ol className="flex flex-wrap items-center gap-1.5 text-[11px] font-medium uppercase tracking-[0.1em] text-fg-subtle">
         {items.map((c, i) => (
           <li key={i} className="flex items-center gap-1">
-            {i > 0 && <ChevronRight className="size-3" aria-hidden />}
+            {i > 0 && <span aria-hidden className="text-border-strong">/</span>}
             {c.href ? (
               <Link href={c.href} className="hover:text-fg hover:underline">
                 {c.label}
@@ -43,11 +43,11 @@ export function PageHeader({
   className?: string;
 }) {
   return (
-    <div className={cn("no-print mb-5 flex flex-wrap items-end justify-between gap-x-4 gap-y-3", className)}>
+    <div className={cn("no-print mb-6 flex flex-wrap items-end justify-between gap-x-4 gap-y-3", className)}>
       <div className="min-w-0">
         {crumbs && <Breadcrumbs items={crumbs} />}
-        <h1 className="font-display text-xl font-semibold tracking-tight text-fg sm:text-[22px]">{title}</h1>
-        {description && <p className="mt-0.5 text-[13px] text-fg-muted">{description}</p>}
+        <h1 className="font-display text-2xl font-bold tracking-tight text-fg sm:text-[28px] sm:leading-9">{title}</h1>
+        {description && <p className="mt-1 max-w-3xl text-[13px] text-fg-muted">{description}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>

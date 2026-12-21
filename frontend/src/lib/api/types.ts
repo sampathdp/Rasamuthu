@@ -391,7 +391,8 @@ export interface SalesReturn {
 
 /** The part of `GET customers/{id}/transactions` the customer form reads. */
 export interface CustomerTransactions {
-  opening_balance: { amount: string; date: DateString; document_number: string; editable: boolean } | null;
+  /** `outstanding` is what is still open of the opening balance: the amount less what receipts have paid of it. */
+  opening_balance: { amount: string; paid: string; outstanding: string; date: DateString; document_number: string; editable: boolean } | null;
 }
 
 export interface CreditCheck {

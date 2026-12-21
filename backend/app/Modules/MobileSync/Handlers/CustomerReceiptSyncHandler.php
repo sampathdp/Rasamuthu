@@ -42,6 +42,7 @@ class CustomerReceiptSyncHandler implements SyncHandler
             'receipt_date' => ['required', 'date_format:Y-m-d'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'payments' => ['required', 'array', 'min:1', 'max:10'],
+            'opening_balance_amount' => ['nullable', 'decimal:0,2', 'gt:0'],
             'allocations' => ['nullable', 'array', 'max:100'],
             'allocations.*.invoice' => ['required', 'string', 'size:26'],
             'allocations.*.amount' => ['required', 'decimal:0,2', 'gt:0'],
@@ -82,6 +83,10 @@ class CustomerReceiptSyncHandler implements SyncHandler
                 $allocations[(int) $invoiceId] = $allocation['amount'];
             }
             $receipt = $this->receipts->allocate($receipt, $allocations);
+
+            if (! empty($payload['opening_balance_amount'])) {
+                $receipt = $this->receipts->allocateToOpeningBalance($receipt, $payload['opening_balance_amount']);
+            }
         }
 
         return new SyncResult('customer_receipt', (int) $receipt->id, $receipt->receipt_number, $receipt->ulid);

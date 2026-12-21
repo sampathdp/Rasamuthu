@@ -2,10 +2,11 @@
 
 /* The filters of one report. They take effect only on Apply, which writes them to the address. */
 
-import { X } from "lucide-react";
+import { Filter, X } from "lucide-react";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { CustomerPicker } from "@/components/erp/customer-picker";
 import { ProductPicker } from "@/components/erp/product-picker";
+import { FilterPanel, FilterSection } from "@/components/erp/report-kit";
 import { Button, IconButton } from "@/components/ui/button";
 import { DateInput, Field, Input, Select } from "@/components/ui/form";
 import { useCustomers, useProducts } from "@/lib/api/resources";
@@ -104,29 +105,42 @@ export function FilterBar({
   };
 
   const groupings = Object.entries(definition.groupings);
+  const isDate = (name: string) => name === "period" || name === "as_of";
+  const others = definition.filters.filter((n) => !isDate(n)).map(control).filter(Boolean);
+  const dates = definition.filters.filter(isDate).map(control);
+  const hasOthers = others.length > 0 || groupings.length > 0 || definition.searchable;
 
   return (
-    <form onSubmit={submit} className="no-print border-b border-border p-3">
-      <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
-        {definition.filters.map(control)}
-        {groupings.length > 0 &&
-          select(
-            "group_by",
-            "Group by",
-            groupings.map(([value, label]) => ({ value, label })),
-            null,
+    <FilterPanel
+      onSubmit={submit}
+      actions={
+        <>
+          <Button type="submit" variant="primary" icon={Filter} className="rounded-full px-4">
+            Apply filters
+          </Button>
+          <Button variant="ghost" onClick={onReset}>
+            Clear all
+          </Button>
+        </>
+      }
+    >
+      {hasOthers && (
+        <FilterSection title="Filters">
+          {others}
+          {groupings.length > 0 &&
+            select(
+              "group_by",
+              "Group by",
+              groupings.map(([value, label]) => ({ value, label })),
+              null,
+            )}
+          {definition.searchable && (
+            <Field label="Search">{(props) => <Input {...props} type="search" maxLength={60} value={draft.search ?? ""} onChange={(e) => set("search", e.target.value)} />}</Field>
           )}
-        {definition.searchable && (
-          <Field label="Search">{(props) => <Input {...props} type="search" maxLength={60} value={draft.search ?? ""} onChange={(e) => set("search", e.target.value)} />}</Field>
-        )}
-      </div>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <Button type="submit" variant="primary">
-          Apply filters
-        </Button>
-        <Button onClick={onReset}>Reset filters</Button>
-      </div>
-    </form>
+        </FilterSection>
+      )}
+      {dates.length > 0 && <FilterSection title="Date range">{dates}</FilterSection>}
+    </FilterPanel>
   );
 }
 

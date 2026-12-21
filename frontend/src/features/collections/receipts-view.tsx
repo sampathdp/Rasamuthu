@@ -15,7 +15,7 @@ import { useToast } from "@/components/ui/toast";
 import { ApiError, api, errorMessage, fetchAll } from "@/lib/api/client";
 import { invalidate, useQuery } from "@/lib/api/query";
 import { PATHS, useBranches, useCustomers, useReps } from "@/lib/api/resources";
-import type { SalesInvoice } from "@/lib/api/types";
+import type { CustomerTransactions, SalesInvoice } from "@/lib/api/types";
 import { date, dateTime, int, label, money, num, round2 } from "@/lib/format";
 import { useHashRoute } from "@/lib/use-hash-route";
 import { useSession } from "@/lib/session";
@@ -35,6 +35,8 @@ export interface ReceiptSummary {
   origin: string;
   total_amount: string;
   allocated_amount: string;
+  /** The part of the receipt that paid the customer's old outstanding (opening) balance. */
+  opening_balance_amount?: string;
   unallocated_amount: string;
 }
 
@@ -257,6 +259,7 @@ function ReceiptDrawer({ id, onClose }: { id: string | null; onClose: () => void
                   ["Customer", `${r.customer.name} (${r.customer.code})`],
                   ["Amount", money(num(r.total_amount))],
                   ["Allocated", money(num(r.allocated_amount))],
+                  ...(num(r.opening_balance_amount ?? "0") > 0 ? ([["Paid towards old balance", money(num(r.opening_balance_amount ?? "0"))]] as [string, string][]) : []),
                   ["Unallocated", money(num(r.unallocated_amount))],
                   ["Representative", r.sales_representative ? `${r.sales_representative.name} (${r.sales_representative.code})` : "—"],
                   ["Branch", r.branch.name],
@@ -398,6 +401,7 @@ export function ReceiptFormDialog({ invoice, onClose, onCreated }: { invoice?: S
   const [notes, setNotes] = useState("");
   const [lines, setLines] = useState<PaymentLine[]>([{ ...blankLine(1), amount: invoice ? num(invoice.balance_due).toFixed(2) : "" }]);
   const [allocations, setAllocations] = useState<Record<string, string>>({});
+  const [openingPay, setOpeningPay] = useState("");
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   // One key per dialog: a double click or a retry after a timeout cannot record the receipt twice.
@@ -405,16 +409,23 @@ export function ReceiptFormDialog({ invoice, onClose, onCreated }: { invoice?: S
 
   const open = useOpenInvoices(invoice ? "" : customerId);
   const customer = (customers.data ?? []).find((c) => c.id === customerId);
+  // The old outstanding balance brought from the previous system; a receipt can pay it down to zero.
+  const transactions = useQuery<CustomerTransactions>(customerId && !invoice ? `${PATHS.customers}:${customerId}:transactions` : null, async () =>
+    (await api.get<{ data: CustomerTransactions }>(`${PATHS.customers}/${customerId}/transactions`)).data,
+  );
+  const openingOutstanding = round2(num(transactions.data?.opening_balance?.outstanding ?? "0"));
   const total = round2(lines.reduce((s, l) => s + (num(l.amount) || 0), 0));
   // A payment opened from an invoice goes to that invoice only.
   const plan: Record<string, string> = invoice ? (total > 0 ? { [invoice.id]: total.toFixed(2) } : {}) : allocations;
-  const allocated = round2(Object.values(plan).reduce((s, a) => s + (num(a) || 0), 0));
+  const openingPaying = invoice ? 0 : round2(num(openingPay) || 0);
+  const allocated = round2(Object.values(plan).reduce((s, a) => s + (num(a) || 0), 0) + openingPaying);
   const dateValue = receiptDate || today || "";
   const effectiveBranch = branchId || user?.default_branch?.id || branches.data?.find((b) => b.is_head_office)?.id || "";
 
   const chooseCustomer = (id: string) => {
     setCustomerId(id);
     setAllocations({});
+    setOpeningPay("");
     const c = (customers.data ?? []).find((x) => x.id === id);
     if (c?.branch?.id) setBranchId(c.branch.id);
     if (officeUser && c?.sales_representative?.id) setRepId(c.sales_representative.id);
@@ -472,6 +483,7 @@ export function ReceiptFormDialog({ invoice, onClose, onCreated }: { invoice?: S
       if (!(num(l.amount) > 0)) e[`payments.${i}.amount`] = "Enter an amount above zero.";
       if (method?.requires_reference && !l.reference.trim()) e[`payments.${i}.reference`] = `Enter the ${method.name.toLowerCase()} reference.`;
     });
+    if (openingPaying > openingOutstanding) e.opening_balance_amount = `The old balance still open is ${money(openingOutstanding)}.`;
     if (allocated > total) e.allocations = `Allocations (${money(allocated)}) are more than the receipt total (${money(total)}).`;
     if (invoice && total > num(invoice.balance_due)) e.allocations = `The payment is more than the balance due (${money(num(invoice.balance_due))}).`;
     for (const inv of open.data ?? []) {
@@ -497,6 +509,9 @@ export function ReceiptFormDialog({ invoice, onClose, onCreated }: { invoice?: S
             ? { cheque_date: l.chequeDate || undefined, bank_id: l.bankId ? Number(l.bankId) : undefined }
             : {}),
         })),
+        // With nothing picked, the money settles the oldest open invoices; whatever is left stays as a credit.
+        ...(Object.keys(plan).length === 0 && openingPaying <= 0 && !invoice ? { auto_allocate: true } : {}),
+        ...(openingPaying > 0 ? { opening_balance_amount: openingPaying.toFixed(2) } : {}),
         allocations: Object.entries(plan)
           .filter(([, a]) => num(a) > 0)
           .map(([sales_invoice_id, amount]) => ({ sales_invoice_id, amount: num(amount).toFixed(2) })),
@@ -505,6 +520,7 @@ export function ReceiptFormDialog({ invoice, onClose, onCreated }: { invoice?: S
       invalidate(RECEIPTS);
       invalidate(PATHS.invoices);
       invalidate(PATHS.reports);
+      invalidate(PATHS.customers);
       toast.success("Receipt recorded", `${res.data.receipt_number}: ${money(num(res.data.total_amount))} from ${res.data.customer.name}.`);
       onCreated?.(res.data.id);
       onClose();
@@ -525,7 +541,7 @@ export function ReceiptFormDialog({ invoice, onClose, onCreated }: { invoice?: S
       description={
         invoice
           ? `Balance due ${money(num(invoice.balance_due))}. Enter the full amount or a part of it.`
-          : "The receipt is posted at once. Allocate it to the invoices it pays; anything left stays as a credit on the customer's account."
+          : "The receipt is posted at once. Allocate it to the old balance and the invoices it pays; anything left stays as a credit on the customer's account."
       }
       footer={
         <>
@@ -670,6 +686,25 @@ export function ReceiptFormDialog({ invoice, onClose, onCreated }: { invoice?: S
             </div>
           </FormSection>
 
+          {!invoice && openingOutstanding > 0 && (
+            <FormSection title="Old outstanding balance" icon={Receipt} columns={1}>
+              <div className="space-y-3">
+                <p className="tnum text-[13px] text-fg-muted">
+                  {customer?.name ?? "This customer"} still owes {money(openingOutstanding)} from before the system started
+                  {num(transactions.data?.opening_balance?.paid ?? "0") > 0 ? ` (${money(num(transactions.data?.opening_balance?.paid ?? "0"))} of ${money(num(transactions.data?.opening_balance?.amount ?? "0"))} already paid)` : ""}. Enter how much of this receipt pays it.
+                </p>
+                <div className="flex flex-wrap items-end gap-2">
+                  <Field label="Pay towards old balance" error={errors.opening_balance_amount} className="w-48">
+                    {(p) => <Input {...p} inputMode="decimal" value={openingPay} className="tnum text-right" onChange={(e) => setOpeningPay(e.target.value)} />}
+                  </Field>
+                  <Button size="sm" icon={Wand2} disabled={total <= 0} onClick={() => setOpeningPay(Math.min(total, openingOutstanding).toFixed(2))}>
+                    Pay as much as possible
+                  </Button>
+                </div>
+              </div>
+            </FormSection>
+          )}
+
           <FormSection title="Invoices settled" icon={Receipt} columns={1}>
             {invoice ? (
               <div className="space-y-2">
@@ -691,7 +726,7 @@ export function ReceiptFormDialog({ invoice, onClose, onCreated }: { invoice?: S
                 ) : (
                   <div className="space-y-3">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <p className="text-[13px] text-fg-muted">Enter how much of the receipt pays each invoice.</p>
+                      <p className="text-[13px] text-fg-muted">Enter how much of the receipt pays each invoice. If you leave this and the old balance empty, the old balance and then the oldest invoices are paid first.</p>
                       <Button size="sm" icon={Wand2} disabled={total <= 0} onClick={allocateOldestFirst}>
                         Oldest first
                       </Button>

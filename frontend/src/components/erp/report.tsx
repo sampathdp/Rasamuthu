@@ -4,6 +4,7 @@
 
 import { Download, Printer } from "lucide-react";
 import type { ReactNode } from "react";
+import { reportTable } from "@/components/erp/report-kit";
 import { Button } from "@/components/ui/button";
 import { DateInput } from "@/components/ui/form";
 import { downloadCsv } from "@/lib/csv";
@@ -62,13 +63,13 @@ export function ReportTable<T>({ title, period, columns, rows, rowKey }: { title
           {title}: {date(period.from)} to {date(period.to)}
         </div>
       </div>
-      <div className="scrollbar-thin overflow-x-auto print:overflow-visible">
-        <table className="w-full border-collapse text-[13px] print:text-[10px]">
+      <div className={reportTable.scroll}>
+        <table className={reportTable.table}>
           <caption className="sr-only">{title}</caption>
           <thead>
-            <tr className="border-b border-border bg-surface-2/70">
+            <tr>
               {columns.map((c) => (
-                <th key={c.header} scope="col" className={`whitespace-nowrap px-3 py-2 text-[11px] font-semibold uppercase tracking-wider text-fg-subtle print:px-1 print:text-[9px] ${align(c)}`}>
+                <th key={c.header} scope="col" className={`${reportTable.head} whitespace-nowrap ${align(c)}`}>
                   {c.header}
                 </th>
               ))}
@@ -76,9 +77,9 @@ export function ReportTable<T>({ title, period, columns, rows, rowKey }: { title
           </thead>
           <tbody>
             {rows.map((r) => (
-              <tr key={rowKey(r)} className="border-b border-border">
+              <tr key={rowKey(r)} className={reportTable.row}>
                 {columns.map((c) => (
-                  <td key={c.header} className={`px-3 py-2 print:px-1 print:py-1 ${align(c)}`}>
+                  <td key={c.header} className={`${reportTable.cell} ${align(c)}`}>
                     {c.cell(r)}
                   </td>
                 ))}
@@ -86,7 +87,7 @@ export function ReportTable<T>({ title, period, columns, rows, rowKey }: { title
             ))}
             {rows.length === 0 && (
               <tr>
-                <td colSpan={columns.length} className="px-3 py-8 text-center text-fg-muted">
+                <td colSpan={columns.length} className="px-3 py-12 text-center text-fg-muted">
                   Nothing to report for this period.
                 </td>
               </tr>
@@ -94,9 +95,9 @@ export function ReportTable<T>({ title, period, columns, rows, rowKey }: { title
           </tbody>
           {rows.length > 0 && (
             <tfoot>
-              <tr className="border-t-2 border-border font-semibold">
+              <tr>
                 {columns.map((c) => (
-                  <td key={c.header} className={`px-3 py-2 print:px-1 ${align(c)}`}>
+                  <td key={c.header} className={`${reportTable.foot} ${align(c)}`}>
                     {c.total}
                   </td>
                 ))}

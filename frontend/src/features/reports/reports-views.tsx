@@ -9,7 +9,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { DateInput, SearchInput, Select } from "@/components/ui/form";
-import { PageHeader, StatCard, Toolbar } from "@/components/ui/page";
+import { KpiCard, KpiGrid, ReportToolbar, reportTable } from "@/components/erp/report-kit";
+import { PageHeader } from "@/components/ui/page";
 import { QueryGate } from "@/components/ui/query-gate";
 import { EmptyState, Notice, PageSkeleton } from "@/components/ui/states";
 import { api, fetchAll } from "@/lib/api/client";
@@ -95,8 +96,8 @@ export function PurchaseHistoryView() {
       <QueryGate query={grns}>
         <div className="mb-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
           <div className="grid grid-cols-2 gap-3 xl:col-span-1 xl:grid-cols-1">
-            <StatCard label="Purchases in view" value={moneyShort(total)} icon={ShoppingCart} tone="info" note={`${int(rows.length)} posted GRNs`} />
-            <StatCard label="Average GRN value" value={moneyShort(rows.length ? total / rows.length : 0)} icon={ClipboardList} note="At cost, excluding tax" />
+            <KpiCard label="Purchases in view" value={moneyShort(total)} icon={ShoppingCart} tone="info" note={`${int(rows.length)} posted GRNs`} />
+            <KpiCard label="Average GRN value" value={moneyShort(rows.length ? total / rows.length : 0)} icon={ClipboardList} note="At cost, excluding tax" />
           </div>
           <Card className="xl:col-span-2">
             <CardHeader title="Purchases by supplier" description="For the current filters" />
@@ -120,8 +121,8 @@ export function PurchaseHistoryView() {
           </Card>
         </div>
       </QueryGate>
-      <Card>
-        <Toolbar right={<span className="tnum">{rows.length} GRNs</span>}>
+      <Card className="overflow-hidden">
+        <ReportToolbar right={<span className="tnum">{rows.length} GRNs</span>}>
           <SearchInput value={q} onChange={setQ} placeholder="GRN no., supplier, reference…" className="sm:w-64" label="Search purchase history" />
           <Select aria-label="Filter by supplier" value={supplier} onChange={(e) => setSupplier(e.target.value)} className="sm:w-52">
             <option value="">All suppliers</option>
@@ -150,8 +151,9 @@ export function PurchaseHistoryView() {
               Clear filters
             </Button>
           )}
-        </Toolbar>
+        </ReportToolbar>
         <DataTable
+            report
           rows={rows}
           columns={columns}
           rowKey={(g) => g.id}
@@ -178,10 +180,12 @@ interface OutstandingRow {
   d61_90: number;
   d90p: number;
   opening: number;
+  /** Receipts not yet applied to an invoice: already paid, so deducted from the total. */
+  unallocated: number;
   total: number;
 }
 
-const toRow = (r: AgingRow, creditDays: number | null): OutstandingRow => ({
+const toRow = (r: AgingRow, creditDays: number | null, unallocated: number): OutstandingRow => ({
   customerId: r.customer_id,
   code: r.code,
   name: r.name,
@@ -193,10 +197,11 @@ const toRow = (r: AgingRow, creditDays: number | null): OutstandingRow => ({
   d61_90: num(r.days_61_90),
   d90p: num(r.days_over_90),
   opening: num(r.opening_balance),
-  total: num(r.total_due),
+  unallocated,
+  total: Math.round((num(r.total_due) - unallocated) * 100) / 100,
 });
 
-type Bucket = "opening" | "notDue" | "d1_30" | "d31_60" | "d61_90" | "d90p" | "total";
+type Bucket = "opening" | "notDue" | "d1_30" | "d31_60" | "d61_90" | "d90p" | "unallocated" | "total";
 
 export function OutstandingView() {
   const today = useToday();
@@ -209,7 +214,8 @@ export function OutstandingView() {
 
   const report = useMemo(() => {
     const days = new Map((customers.data ?? []).map((c) => [c.id, c.credit.credit_days]));
-    return (aging.data?.rows ?? []).map((r) => toRow(r, days.get(r.customer_id) ?? null)).filter((r) => r.total !== 0);
+    const advances = aging.data?.unallocated_receipts_by_customer_id ?? {};
+    return (aging.data?.rows ?? []).map((r) => toRow(r, days.get(r.customer_id) ?? null, num(advances[r.customer_id]))).filter((r) => r.total !== 0 || r.unallocated !== 0);
   }, [aging.data, customers.data]);
 
   const overdueOf = (r: OutstandingRow) => r.d1_30 + r.d31_60 + r.d61_90 + r.d90p;
@@ -249,6 +255,7 @@ export function OutstandingView() {
     { key: "d31", header: "31–60", align: "right", sortValue: (r) => r.d31_60, cell: (r) => amt(r.d31_60, "danger"), hideBelow: "lg" },
     { key: "d61", header: "61–90", align: "right", sortValue: (r) => r.d61_90, cell: (r) => amt(r.d61_90, "danger"), hideBelow: "xl" },
     { key: "d90", header: "90+", align: "right", sortValue: (r) => r.d90p, cell: (r) => amt(r.d90p, "danger"), hideBelow: "lg" },
+    { key: "unallocated", header: "Unallocated receipts", align: "right", sortValue: (r) => r.unallocated, cell: (r) => amt(r.unallocated), hideBelow: "lg" },
     { key: "total", header: "Outstanding", align: "right", sortValue: (r) => r.total, cell: (r) => <span className="font-semibold">{amount(r.total)}</span> },
     {
       key: "limit",
@@ -297,8 +304,8 @@ export function OutstandingView() {
               onClick={() =>
                 downloadCsv(
                   `customer-outstanding-${date_}.csv`,
-                  ["Code", "Customer", "Opening balance", "Not yet due", "1-30", "31-60", "61-90", "90+", "Outstanding", "Credit limit"],
-                  rows.map((r) => [r.code, r.name, r.opening.toFixed(2), r.notDue.toFixed(2), r.d1_30.toFixed(2), r.d31_60.toFixed(2), r.d61_90.toFixed(2), r.d90p.toFixed(2), r.total.toFixed(2), r.creditLimit.toFixed(2)]),
+                  ["Code", "Customer", "Opening balance", "Not yet due", "1-30", "31-60", "61-90", "90+", "Unallocated receipts", "Outstanding", "Credit limit"],
+                  rows.map((r) => [r.code, r.name, r.opening.toFixed(2), r.notDue.toFixed(2), r.d1_30.toFixed(2), r.d31_60.toFixed(2), r.d61_90.toFixed(2), r.d90p.toFixed(2), r.unallocated.toFixed(2), r.total.toFixed(2), r.creditLimit.toFixed(2)]),
                 )
               }
             >
@@ -308,18 +315,18 @@ export function OutstandingView() {
         }
       />
       <QueryGate query={aging}>
-        <div className="mb-5 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatCard label="Total outstanding" value={moneyShort(total)} icon={Wallet} note={`${report.length} customers with a balance`} />
-          <StatCard label="Not yet due" value={moneyShort(sum("notDue"))} icon={TrendingUp} tone="success" note={pct((sum("notDue") / Math.max(1, total)) * 100) + " of balance"} />
-          <StatCard label="Overdue" value={moneyShort(overdue)} icon={AlertTriangle} tone="warning" note={pct((overdue / Math.max(1, total)) * 100) + " of balance"} />
-          <StatCard
+        <KpiGrid columns={4}>
+          <KpiCard label="Total outstanding" value={moneyShort(total)} icon={Wallet} note={`${report.length} customers with a balance`} />
+          <KpiCard label="Not yet due" value={moneyShort(sum("notDue"))} icon={TrendingUp} tone="success" note={pct((sum("notDue") / Math.max(1, total)) * 100) + " of balance"} />
+          <KpiCard label="Overdue" value={moneyShort(overdue)} icon={AlertTriangle} tone="warning" note={pct((overdue / Math.max(1, total)) * 100) + " of balance"} />
+          <KpiCard
             label="Over credit limit"
             value={int(over.length)}
             icon={AlertTriangle}
             tone={over.length ? "danger" : "success"}
             note={over.map((r) => r.name).slice(0, 2).join(", ") || "None"}
           />
-        </div>
+        </KpiGrid>
         <Card className="mb-4">
           <CardHeader title="Ageing profile" description="Share of outstanding balance by days past due" />
           <CardBody>
@@ -334,15 +341,16 @@ export function OutstandingView() {
           </CardBody>
         </Card>
         <Card>
-          <Toolbar right={<span className="tnum">{rows.length} customers</span>}>
+          <ReportToolbar right={<span className="tnum">{rows.length} customers</span>}>
             <SearchInput value={q} onChange={setQ} placeholder="Search customer…" className="sm:w-64" label="Search outstanding" />
             <Select aria-label="Show" value={only} onChange={(e) => setOnly(e.target.value)} className="sm:w-48">
               <option value="">All with a balance</option>
               <option value="overdue">Overdue only</option>
               <option value="over">Over credit limit</option>
             </Select>
-          </Toolbar>
+          </ReportToolbar>
           <DataTable
+            report
             rows={rows}
             columns={columns}
             rowKey={(r) => r.customerId}
@@ -350,23 +358,24 @@ export function OutstandingView() {
             caption="Customer outstanding"
             empty={<EmptyState icon={Wallet} title="No outstanding balances match" />}
             footer={
-              <tr className="border-t-2 border-border bg-surface-2/70 font-semibold">
-                <td className="px-4 py-2.5">Total ({rows.length})</td>
-                <td className="hidden px-4 py-2.5 text-right tnum md:table-cell">{amount(sum("opening", rows))}</td>
-                <td className="hidden px-4 py-2.5 text-right tnum md:table-cell">{amount(sum("notDue", rows))}</td>
-                <td className="hidden px-4 py-2.5 text-right tnum lg:table-cell">{amount(sum("d1_30", rows))}</td>
-                <td className="hidden px-4 py-2.5 text-right tnum lg:table-cell">{amount(sum("d31_60", rows))}</td>
-                <td className="hidden px-4 py-2.5 text-right tnum xl:table-cell">{amount(sum("d61_90", rows))}</td>
-                <td className="hidden px-4 py-2.5 text-right tnum lg:table-cell">{amount(sum("d90p", rows))}</td>
-                <td className="px-4 py-2.5 text-right tnum">{amount(sum("total", rows))}</td>
-                <td className="hidden sm:table-cell" />
+              <tr>
+                <td className={reportTable.foot}>Total ({rows.length})</td>
+                <td className={`${reportTable.foot} hidden text-right tnum md:table-cell`}>{amount(sum("opening", rows))}</td>
+                <td className={`${reportTable.foot} hidden text-right tnum md:table-cell`}>{amount(sum("notDue", rows))}</td>
+                <td className={`${reportTable.foot} hidden text-right tnum lg:table-cell`}>{amount(sum("d1_30", rows))}</td>
+                <td className={`${reportTable.foot} hidden text-right tnum lg:table-cell`}>{amount(sum("d31_60", rows))}</td>
+                <td className={`${reportTable.foot} hidden text-right tnum xl:table-cell`}>{amount(sum("d61_90", rows))}</td>
+                <td className={`${reportTable.foot} hidden text-right tnum lg:table-cell`}>{amount(sum("d90p", rows))}</td>
+                <td className={`${reportTable.foot} hidden text-right tnum lg:table-cell`}>{amount(sum("unallocated", rows))}</td>
+                <td className={`${reportTable.foot} text-right tnum`}>{amount(sum("total", rows))}</td>
+                <td className={`${reportTable.foot} hidden sm:table-cell`} />
               </tr>
             }
           />
         </Card>
       </QueryGate>
       <Notice tone="info" icon={Info} className="mt-3">
-        Balances come from the opening balance brought forward plus posted invoices less allocated receipts and credit notes. Opening balances are not aged. Unallocated customer receipts are not deducted here. Open a customer
+        Balances come from the opening balance brought forward plus posted invoices less allocated receipts and credit notes. Opening balances are not aged. Receipts not yet applied to an invoice are deducted from the outstanding total. Open a customer
         from{" "}
         <Link href="/customers" className="font-medium text-accent hover:underline">
           Customers
@@ -489,18 +498,18 @@ export function FinancialOverviewView() {
         description="Trading figures for the last 12 months from posted invoices and GRNs. For statutory figures use the ledger reports."
       />
       <QueryGate query={data}>
-        <div className="mb-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
-          <StatCard label="Net sales (12 months)" value={moneyShort(totals.net)} icon={TrendingUp} note="Excluding tax" />
-          {seesCost && <StatCard label="Gross margin" value={moneyShort(totals.margin)} icon={Percent} tone="success" note={`${pct(marginPct(totals), 1)} of net sales`} />}
-          {hasPurchases && <StatCard label="Purchases (12 months)" value={moneyShort(totals.purchases)} icon={ShoppingCart} tone="info" note="Posted GRNs at cost" />}
-          <StatCard
+        <KpiGrid columns={4}>
+          <KpiCard label="Net sales (12 months)" value={moneyShort(totals.net)} icon={TrendingUp} note="Excluding tax" />
+          {seesCost && <KpiCard label="Gross margin" value={moneyShort(totals.margin)} icon={Percent} tone="success" note={`${pct(marginPct(totals), 1)} of net sales`} />}
+          {hasPurchases && <KpiCard label="Purchases (12 months)" value={moneyShort(totals.purchases)} icon={ShoppingCart} tone="info" note="Posted GRNs at cost" />}
+          <KpiCard
             label="Cash vs credit sales"
             value={`${pct((totals.cash / Math.max(1, totals.cash + totals.credit)) * 100)} cash`}
             icon={Wallet}
             tone="accent"
             note={`${moneyShort(totals.cash)} cash · ${moneyShort(totals.credit)} credit`}
           />
-        </div>
+        </KpiGrid>
         <Card className="mb-4">
           <CardHeader
             title="Monthly trading"
@@ -530,7 +539,7 @@ export function FinancialOverviewView() {
         <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
           <Card className="xl:col-span-2">
             <CardHeader title="Month by month" />
-            <DataTable rows={rows} columns={columns} rowKey={(r) => r.key} initialSort={{ key: "label", dir: "desc" }} pageSize={20} caption="Monthly trading summary" />
+            <DataTable report rows={rows} columns={columns} rowKey={(r) => r.key} initialSort={{ key: "label", dir: "desc" }} pageSize={20} caption="Monthly trading summary" />
           </Card>
           <Card>
             <CardHeader title="Tax and payment mix" description="Output tax on posted invoices" />

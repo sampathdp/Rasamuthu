@@ -126,7 +126,8 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
     if (errors.isNotEmpty) return;
 
     setState(() => _busy = true);
-    final allocations = allocateOldestFirst(amount!, openInvoices);
+    final openingShare = _openingShare(amount!);
+    final allocations = allocateOldestFirst(amount - openingShare, openInvoices);
     final outbox = ref.read(receiptOutboxProvider);
     try {
       final entry = await outbox.enqueue(
@@ -140,6 +141,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
           chequeDate: method.methodType == 'cheque' && _chequeDate != null ? _isoDate(_chequeDate!) : null,
           notes: _notes.text,
           allocations: allocations,
+          openingAmount: openingShare,
         ),
         summary: {
           'customer_name': _customer!.name,
@@ -171,6 +173,20 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+  }
+
+  /// What is still open of the customer's old (opening) balance. A payment opened from one invoice never touches it.
+  Dec get _openingOutstanding {
+    final id = _customer?.id;
+    if (id == null || widget.invoice != null) return Dec.zero;
+    return Dec.tryParse(ref.read(customerSummaryProvider(id)).valueOrNull?.openingOutstanding ?? '') ?? Dec.zero;
+  }
+
+  /// The old balance is the oldest debt, so it is paid first; the rest goes to the invoices.
+  Dec _openingShare(Dec amount) {
+    final open = _openingOutstanding;
+    if (open <= Dec.zero) return Dec.zero;
+    return amount < open ? amount : open;
   }
 
   void _invalidate() {
@@ -207,11 +223,14 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
     final method = setup.methods.where((m) => m.code == _methodCode).firstOrNull;
     final allowed = method == null ? const <CollectionAccount>[] : accountsFor(method, setup.accounts);
     final amount = _amountValue;
-    final allocations = amount == null ? const <Allocation>[] : allocateOldestFirst(amount, openInvoices);
+    final openingOutstanding = _openingOutstanding;
+    final openingShare = amount == null ? Dec.zero : _openingShare(amount);
+    final allocations = amount == null ? const <Allocation>[] : allocateOldestFirst(amount - openingShare, openInvoices);
     var allocated = Dec.zero;
     for (final a in allocations) {
       allocated = allocated + a.amount;
     }
+    allocated = allocated + openingShare;
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
@@ -332,6 +351,24 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
             ],
           ),
         ),
+        if (customer != null && openingOutstanding > Dec.zero) ...[
+          const SizedBox(height: 12),
+          SectionCard(
+            title: 'Old balance',
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                const Text('Brought forward from before the app. It is paid first.', style: TextStyle(color: AppColors.fgMuted, fontSize: 13)),
+                const SizedBox(height: 8),
+                InfoRow('Still open', moneyDec(openingOutstanding)),
+                if (openingShare > Dec.zero) ...[
+                  InfoRow('Paid by this collection', moneyDec(openingShare), emphasize: true),
+                  InfoRow('Left after this payment', moneyDec(openingOutstanding - openingShare)),
+                ],
+              ],
+            ),
+          ),
+        ],
         if (customer != null) ...[
           const SizedBox(height: 12),
           SectionCard(

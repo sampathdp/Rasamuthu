@@ -18,6 +18,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon $receipt_date
  * @property string $total_amount
  * @property string $allocated_amount
+ * @property string $opening_allocated_amount
  * @property string $unallocated_amount
  * @property DocumentStatus $status
  * @property Carbon|null $posted_at
@@ -41,6 +42,7 @@ class CustomerReceipt extends Model
             'receipt_date' => 'date',
             'total_amount' => 'decimal:2',
             'allocated_amount' => 'decimal:2',
+            'opening_allocated_amount' => 'decimal:2',
             'unallocated_amount' => 'decimal:2',
             'status' => DocumentStatus::class,
             'posted_at' => 'datetime',

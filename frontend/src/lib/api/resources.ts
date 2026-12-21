@@ -127,8 +127,8 @@ export function byId<T extends { id: string }>(rows: T[] | undefined): Map<strin
 
 /** Receivables ageing as of a date (needs reports.receivables.view). */
 export function useAging(asOf: string, enabled = true) {
-  return useQuery<{ as_of: string; rows: AgingRow[] }>(enabled ? `${PATHS.reports}:aging:${asOf}` : null, async () => {
-    const res = await api.get<{ data: { as_of: string; rows: AgingRow[] } }>("reports/receivables-aging", { as_of: asOf });
+  return useQuery<{ as_of: string; rows: AgingRow[]; unallocated_receipts_by_customer_id?: Record<string, string> }>(enabled ? `${PATHS.reports}:aging:${asOf}` : null, async () => {
+    const res = await api.get<{ data: { as_of: string; rows: AgingRow[]; unallocated_receipts_by_customer_id?: Record<string, string> } }>("reports/receivables-aging", { as_of: asOf });
     return res.data;
   });
 }

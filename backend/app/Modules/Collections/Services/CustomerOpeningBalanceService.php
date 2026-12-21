@@ -26,8 +26,13 @@ use Illuminate\Support\Facades\DB;
  *   Credit balance (we owe customer):  Dr Opening balance equity   Cr Accounts receivable
  *
  * A customer has one opening balance, so re-running an import never doubles it. While
- * "erp.customer_opening_balance_editable" is on, it can be corrected: posted journals are never
- * changed, the difference is posted as one more journal and customer-ledger row.
+ * "erp.customer_opening_balance_editable" is on, it can be corrected once: posted journals are
+ * never changed, the difference is posted as one more journal and customer-ledger row, so the
+ * customer ledger and the receivables control account stay equal.
+ *
+ * Receipts pay the opening balance (customer_receipts.opening_allocated_amount). What is still
+ * open is the opening balance less those payments; it reaches zero when fully paid. Reports
+ * show it as one record per customer.
  */
 class CustomerOpeningBalanceService
 {
@@ -84,6 +89,16 @@ class CustomerOpeningBalanceService
             }
 
             $value = Decimal::money($amount);
+            if ($value->isEqualTo($current['amount'])) {
+                return ['type' => $value->isNegative() ? 'credit' : 'debit', 'document_number' => $current['document_number'], 'amount' => (string) $value->abs()];
+            }
+            if ($this->entries((int) $locked->id)->count() > 1) {
+                throw new BusinessRuleException('OPENING_BALANCE_ALREADY_CORRECTED', "The opening balance of customer {$locked->code} was already corrected once and cannot be changed again.", status: 409);
+            }
+            $paid = Decimal::money($current['paid']);
+            if ($paid->isPositive() && $value->isLessThan($paid)) {
+                throw new BusinessRuleException('OPENING_BALANCE_BELOW_PAID', "Customer {$locked->code} has already paid {$paid} of the opening balance, so it cannot be set below that.", status: 422);
+            }
             $difference = $value->minus(Decimal::money($current['amount']));
             if (! $difference->isZero()) {
                 $adjustment = $this->entries((int) $locked->id)->count();
@@ -105,15 +120,37 @@ class CustomerOpeningBalanceService
         return (bool) config('erp.customer_opening_balance_editable');
     }
 
+    /**
+     * What posted receipts have paid of the customer's opening balance.
+     */
+    public function paid(int $customerId): string
+    {
+        $paid = DB::table('customer_receipts')
+            ->where('customer_id', $customerId)
+            ->where('status', 'posted')
+            ->sum('opening_allocated_amount');
+
+        return (string) Decimal::money($paid);
+    }
+
+    /**
+     * What is still owed of the opening balance: zero for a credit balance or once fully paid.
+     */
+    public function outstanding(int $customerId): string
+    {
+        return $this->find($customerId)['outstanding'] ?? '0.00';
+    }
+
     public function hasOpeningBalance(int $customerId): bool
     {
         return $this->entries($customerId)->exists();
     }
 
     /**
-     * The amount is signed and includes every correction; date and number are those of the first entry.
+     * The amount is signed and includes every correction; date and number are those of the first
+     * entry. "paid" is what receipts settled, "outstanding" what is still open (never negative).
      *
-     * @return array{amount: string, date: string, document_number: string, editable: bool}|null
+     * @return array{amount: string, paid: string, outstanding: string, date: string, document_number: string, editable: bool}|null
      */
     public function find(int $customerId): ?array
     {
@@ -128,11 +165,16 @@ class CustomerOpeningBalanceService
             BigDecimal::zero(),
         );
 
+        $paid = Decimal::money($this->paid($customerId));
+        $open = $amount->minus($paid);
+
         return [
             'amount' => (string) Decimal::money($amount),
+            'paid' => (string) $paid,
+            'outstanding' => (string) Decimal::money($open->isPositive() ? $open : BigDecimal::zero()),
             'date' => substr((string) $first->entry_date, 0, 10),
             'document_number' => $first->document_number,
-            'editable' => $this->isEditable(),
+            'editable' => $this->isEditable() && $entries->count() === 1,
         ];
     }
 

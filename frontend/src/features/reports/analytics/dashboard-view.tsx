@@ -2,11 +2,13 @@
 
 /* The reports dashboard and the list of reports of one group. */
 
+import { Banknote, BarChart3, Hash, Percent, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { ColumnChart, Donut, Legend, Meter } from "@/components/charts/charts";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { PageHeader, StatCard } from "@/components/ui/page";
+import { KpiCard } from "@/components/erp/report-kit";
+import { PageHeader } from "@/components/ui/page";
 import { QueryGate } from "@/components/ui/query-gate";
 import { EmptyState, Notice } from "@/components/ui/states";
 import { api, data } from "@/lib/api/client";
@@ -30,6 +32,8 @@ interface Dashboard {
   charts: Chart[];
 }
 
+const KPI_ICON: Partial<Record<ReportCardDef["type"], LucideIcon>> = { money: Banknote, int: Hash, qty: Hash, percent: Percent };
+const KPI_TONES = ["accent", "info", "warning", "success", "danger"] as const;
 const COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)", "var(--chart-4)", "var(--chart-5)"];
 
 /** "2026-12" -> "Dec 26", "2026-12-05" -> "05/12". Anything else is left as it is. */
@@ -68,7 +72,7 @@ export function ReportsDashboardView() {
         title="Reports Dashboard"
         description="Every figure comes from the report it links to. Amounts in LKR; outstanding and ageing are as at today. Refreshed at most once a minute."
       />
-      <Card className="mb-3">
+      <Card className="mb-4 overflow-hidden">
         <FilterBar
           key={query}
           definition={{ filters: ["period", "branch_id", "sales_representative_id"], groupings: {}, searchable: false }}
@@ -86,8 +90,8 @@ export function ReportsDashboardView() {
           </Card>
         )}
         <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-          {view?.cards.map((c) => {
-            const card = <StatCard label={c.label} value={formatValue(c.type, c.value)} note={c.note} />;
+          {view?.cards.map((c, i) => {
+            const card = <KpiCard label={c.label} value={formatValue(c.type, c.value)} note={c.note} icon={KPI_ICON[c.type] ?? BarChart3} tone={KPI_TONES[i % KPI_TONES.length]} />;
             const to = c.report ? href(c.report) : null;
             return to ? (
               <Link key={c.label} href={to} className="block rounded-xl focus-visible:outline-2 focus-visible:outline-accent">

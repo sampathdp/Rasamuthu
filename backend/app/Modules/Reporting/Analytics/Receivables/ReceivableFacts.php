@@ -22,7 +22,10 @@ final class ReceivableFacts
         return DB::table('customer_ledger_entries')
             ->groupBy('customer_id')
             ->selectRaw('customer_id, SUM(debit - credit) AS balance')
-            ->selectRaw("SUM(CASE WHEN document_type = 'customer_opening_balance' THEN debit - credit ELSE 0 END) AS opening_balance");
+            // Still open: the opening balance less what receipts paid of it, never below zero.
+            ->selectRaw("GREATEST(SUM(CASE WHEN document_type = 'customer_opening_balance' THEN debit - credit ELSE 0 END)
+                - COALESCE((SELECT SUM(r.opening_allocated_amount) FROM customer_receipts r WHERE r.customer_id = customer_ledger_entries.customer_id AND r.status = 'posted'), 0), 0)
+                + LEAST(SUM(CASE WHEN document_type = 'customer_opening_balance' THEN debit - credit ELSE 0 END), 0) AS opening_balance");
     }
 
     public static function openInvoices(): Builder

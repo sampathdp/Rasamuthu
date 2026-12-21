@@ -199,6 +199,7 @@ Map<String, dynamic> buildReceiptPayload({
   String? chequeDate,
   String? notes,
   List<Allocation> allocations = const [],
+  Dec? openingAmount,
 }) => {
   'customer_id': customerId,
   'receipt_date': receiptDate,
@@ -212,6 +213,7 @@ Map<String, dynamic> buildReceiptPayload({
       if (chequeDate != null) 'cheque_date': chequeDate,
     },
   ],
+  if (openingAmount != null && openingAmount > Dec.zero) 'opening_balance_amount': openingAmount.toFixed(2),
   'allocations': [
     for (final a in allocations) {'invoice': a.invoice.id, 'amount': a.amount.toFixed(2)},
   ],
