@@ -429,6 +429,25 @@ jobs:
           echo "GET /login -> $code"
           [ "$code" = "200" ] || { echo "::error::frontend did not answer 200 on /login"; exit 1; }
 
+      # A 200 page can still be broken: if Passenger kept the old Node process, its HTML names
+      # chunks the sync just deleted, and the browser shows an unstyled page. So every script,
+      # stylesheet and font the page links to must answer 200 (retried while the app restarts).
+      - name: Smoke test (page assets)
+        run: |
+          for attempt in 1 2 3 4; do
+            curl -sS "$SITE_URL/login" | grep -oE '/_next/static/[^"\\ )]+\.(js|css|woff2)' | sort -u > assets.txt
+            [ -s assets.txt ] || { echo "no /_next/static assets found in /login"; sleep 20; continue; }
+            bad=0
+            while read -r p; do
+              c=$(curl -sS -o /dev/null -w '%{http_code}' "$SITE_URL$p")
+              [ "$c" = "200" ] || { echo "$c $p"; bad=1; }
+            done < assets.txt
+            [ "$bad" = 0 ] && { echo "all $(wc -l < assets.txt) assets answer 200"; exit 0; }
+            echo "attempt $attempt: stale or missing assets, waiting for the app to restart"; sleep 20
+          done
+          echo "::error::the site serves HTML that points to missing files - restart the Node.js app in cPanel (Setup Node.js App > Restart), or re-run with full_upload"
+          exit 1
+
   # Builds the Android app only when this push changed Mobile/ (or on a manual run with
   # build_mobile ticked). Runs in parallel with the deploys: it does not touch FTP.
   build-mobile:
