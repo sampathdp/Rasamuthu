@@ -100,7 +100,7 @@ if [ -s "$work/upload" ]; then
         echo "set cmd:fail-exit yes"
         echo "$open"
         awk -v r="$remote_dir" -v l="$local_dir" -v n="$parallel" -v i="$i" \
-          '(NR - 1) % n == i { d = $0; if (!sub(/\/[^\/]*$/, "", d)) d = ""; print "put -O \"" r (d == "" ? "" : "/" d) "\" \"" l "/" $0 "\"" }' \
+          '(NR - 1) % n == i { print "rm -f \"" r "/" $0 "\""; d = $0; if (!sub(/\/[^\/]*$/, "", d)) d = ""; print "put -O \"" r (d == "" ? "" : "/" d) "\" \"" l "/" $0 "\"" }' \
           "$batch"
       } > "$work/put$i.lftp"
     done
