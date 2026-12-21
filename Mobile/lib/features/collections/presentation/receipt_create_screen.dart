@@ -202,6 +202,7 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
     final customer = _customer;
     final open = customer == null || widget.invoice != null ? null : ref.watch(customerOutstandingInvoicesProvider(customer.id));
     final invoice = widget.invoice;
+    final summary = customer == null ? null : ref.watch(customerSummaryProvider(customer.id));
     final openInvoices = invoice != null ? [invoice] : open?.valueOrNull ?? const <SalesInvoice>[];
     final method = setup.methods.where((m) => m.code == _methodCode).firstOrNull;
     final allowed = method == null ? const <CollectionAccount>[] : accountsFor(method, setup.accounts);
@@ -229,15 +230,31 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
         ],
         SectionCard(
           title: 'Customer',
-          child: ListTile(
-            contentPadding: EdgeInsets.zero,
-            leading: const Icon(Icons.storefront_outlined),
-            title: Text(customer?.name ?? 'Choose customer'),
-            subtitle: customer != null
-                ? Text(customer.code)
-                : (_fieldErrors['customer'] != null ? Text(_fieldErrors['customer']!, style: const TextStyle(color: AppColors.danger)) : null),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: _busy || invoice != null ? null : _pickCustomer,
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              ListTile(
+                contentPadding: EdgeInsets.zero,
+                leading: const Icon(Icons.storefront_outlined),
+                title: Text(customer?.name ?? 'Choose customer'),
+                subtitle: customer != null
+                    ? Text(customer.code)
+                    : (_fieldErrors['customer'] != null ? Text(_fieldErrors['customer']!, style: const TextStyle(color: AppColors.danger)) : null),
+                trailing: const Icon(Icons.chevron_right_rounded),
+                onTap: _busy || invoice != null ? null : _pickCustomer,
+              ),
+              if (summary != null) ...[
+                const Divider(height: 16),
+                summary.when(
+                  loading: () => const LinearProgressIndicator(),
+                  error: (e, _) => InkWell(
+                    onTap: () => ref.invalidate(customerSummaryProvider(customer!.id)),
+                    child: const Text('Could not load the outstanding balance. Tap to retry.', style: TextStyle(color: AppColors.fgMuted)),
+                  ),
+                  data: (s) => InfoRow('Current outstanding', money(s.outstandingBalance), emphasize: true),
+                ),
+              ],
+            ],
           ),
         ),
         const SizedBox(height: 12),

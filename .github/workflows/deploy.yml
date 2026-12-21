@@ -466,6 +466,9 @@ jobs:
           echo "startup file on the server:"
           lftp -c "open -u \"$FTP_USERNAME\",\"$FTP_PASSWORD\" \"$FTP_HOST\"; ls -l ${REMOTE_APP_DIR}/frontend ${REMOTE_APP_DIR}/frontend/tmp" 2>&1 | tail -n 20
 
+      # /login must answer 200, and so must every asset it links to. A 200 page alone can still be
+      # broken: if Passenger kept the old Node process, its HTML names chunks the sync just
+      # deleted, and the browser shows an unstyled page. Assets are retried while the app restarts.
       - name: Smoke test
         run: |
           sleep 10
@@ -473,11 +476,6 @@ jobs:
           echo "GET /login -> $code"
           [ "$code" = "200" ] || { echo "::error::frontend did not answer 200 on /login"; exit 1; }
 
-      # A 200 page can still be broken: if Passenger kept the old Node process, its HTML names
-      # chunks the sync just deleted, and the browser shows an unstyled page. So every script,
-      # stylesheet and font the page links to must answer 200 (retried while the app restarts).
-      - name: Smoke test (page assets)
-        run: |
           # Which build does the live site serve? Each build has a random id that is embedded
           # in every page, so a different id means the server is not running these files.
           expected=$(cat deploy/frontend/app/.next/BUILD_ID)
