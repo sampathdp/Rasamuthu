@@ -35,8 +35,19 @@ save_manifest() {
 : > "$work/old"
 if [ "${FULL_UPLOAD:-false}" != "true" ]; then
   manifest_dir=${remote_manifest%/*}
-  lftp -c "$open; mkdir -p -f \"$manifest_dir\"; cls -1 -B \"$manifest_dir/\"" > "$work/list" \
-    || { echo "::error::cannot list $manifest_dir on the server - check the FTP connection, then re-run"; exit 1; }
+  # A hosting FTP server can refuse logins for a while after a run was cancelled mid-upload
+  # (its connection limit is still held by the dead sessions). So retry with a pause, and fail
+  # fast per attempt instead of hanging for minutes on lftp's own retry loop.
+  listed=0
+  for attempt in 1 2 3 4; do
+    if timeout 120 lftp -c "set net:max-retries 2; set net:timeout 30; $open; mkdir -p -f \"$manifest_dir\"; cls -1 -B \"$manifest_dir/\"" > "$work/list"; then
+      listed=1; break
+    fi
+    echo "::warning::listing $manifest_dir failed (attempt $attempt of 4)"
+    [ "$attempt" = 4 ] || sleep $((attempt * 20))
+  done
+  [ "$listed" = 1 ] \
+    || { echo "::error::cannot list $manifest_dir on the server - check the FTP connection, then re-run (or run with full_upload to skip the manifest)"; exit 1; }
   if tr -d '\r' < "$work/list" | grep -xF "${remote_manifest##*/}" > /dev/null; then
     lftp -c "$open; get \"$remote_manifest\" -o \"$work/remote\"" \
       || { echo "::error::cannot download $remote_manifest - re-run, or run with full_upload to ignore it"; exit 1; }
