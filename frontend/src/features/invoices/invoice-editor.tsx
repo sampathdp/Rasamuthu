@@ -23,6 +23,38 @@ import { amount, money, num, qty } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { useToday } from "@/lib/use-today";
 
+const CREATE_KEY_STORE = "invoice-create-key";
+
+/**
+ * The idempotency key for creating this exact invoice. A retry of the same invoice (the page was
+ * left or reloaded while the request ran, or the reply was lost) reuses the key, so the server
+ * returns the invoice it already made instead of making a second one. Any change to the invoice
+ * gets a new key, because the server refuses a key reused with different data.
+ */
+function createKeyFor(body: unknown): string {
+  const json = JSON.stringify(body);
+  const fresh = () =>
+    typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(CREATE_KEY_STORE) ?? "null") as { json?: string; key?: string } | null;
+    if (saved?.json === json && typeof saved.key === "string") return saved.key;
+    const key = fresh();
+    sessionStorage.setItem(CREATE_KEY_STORE, JSON.stringify({ json, key }));
+    return key;
+  } catch {
+    return fresh();
+  }
+}
+
+/** Called once the server confirmed the invoice, so a later identical invoice is a new sale. */
+function forgetCreateKey(): void {
+  try {
+    sessionStorage.removeItem(CREATE_KEY_STORE);
+  } catch {
+    /* storage unavailable: nothing was kept */
+  }
+}
+
 type SaleType = "cash" | "credit";
 
 interface Line {
@@ -310,7 +342,8 @@ export function InvoiceEditor({ presetCustomerId, invoice, onExit, onSaved }: { 
     try {
       const saved = invoice
         ? (await api.put<{ data: SalesInvoice }>(`${PATHS.invoices}/${invoice.id}`, body)).data
-        : (await api.post<{ data: SalesInvoice }>(PATHS.invoices, body)).data;
+        : (await api.post<{ data: SalesInvoice }>(PATHS.invoices, body, createKeyFor(body))).data;
+      if (!invoice) forgetCreateKey();
       setDirty(false);
       invalidate(PATHS.invoices, PATHS.reports, ...(post ? [PATHS.balances, PATHS.movements] : []));
       if (replacing) toast.success("Invoice replaced", `${invoice.invoice_number} reversed, ${saved.invoice_number} posted: ${money(num(saved.grand_total))}`);

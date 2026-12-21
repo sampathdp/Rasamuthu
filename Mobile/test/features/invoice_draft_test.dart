@@ -204,6 +204,42 @@ void main() {
     expect(results.first!.confirmed, isTrue);
   });
 
+  test('creating the same invoice again while the first is unconfirmed is refused unless confirmed', () async {
+    final api = FakeApi();
+    _stubPricing(api);
+    var sync = 0;
+    api.on('POST', 'mobile/sync', (r) {
+      sync++;
+      // The first invoice never gets an answer (the phone left the signal); later sends succeed.
+      if (sync == 1) return const FakeReply.network();
+      final id = ((r.json['items'] as List).single as Map)['client_transaction_id'];
+      return FakeReply(200, {
+        'data': {
+          'results': [
+            {'client_transaction_id': id, 'status': 'processed', 'server_reference': 'INV-$sync', 'server_id': '01JINV0000000000000000000$sync'}
+          ]
+        }
+      });
+    });
+    final c = _container(api);
+    final ctrl = c.read(invoiceDraftProvider.notifier);
+    ctrl.setCustomer(Customer.fromJson(customerJson()));
+    ctrl.setWarehouse(_warehouse);
+    ctrl.addProduct(Product.fromJson(productJson()));
+    await settleDraft(c);
+
+    final first = await ctrl.submit();
+    expect(first!.unconfirmed, isTrue);
+
+    await expectLater(ctrl.submit(), throwsA(isA<DuplicateInvoiceException>()));
+    expect(c.read(invoiceDraftProvider).submitting, isFalse);
+    expect(await c.read(invoiceOutboxProvider).list(), hasLength(1));
+
+    final second = await ctrl.submit(allowDuplicate: true);
+    expect(second!.confirmed, isTrue);
+    expect(await c.read(invoiceOutboxProvider).list(), hasLength(2));
+  });
+
   test('a representative allowed to override prices can type a unit price; it is sent to the server', () async {
     final api = FakeApi();
     _stubPricing(api, minimumPrice: '100.0000');

@@ -396,6 +396,17 @@ class NoInvoiceNumbersException implements Exception {
   String toString() => 'No invoice numbers are left on this phone. Connect to the internet once to get more numbers, then try again.';
 }
 
+/// The same sale is already saved on this phone (waiting for the server, or just confirmed).
+/// Raised before a number is taken, so nothing is used up by the refusal.
+class DuplicateInvoiceException implements Exception {
+  const DuplicateInvoiceException(this.entry);
+
+  final OutboxEntry entry;
+
+  @override
+  String toString() => 'The same invoice is already saved on this phone.';
+}
+
 class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
   int _nextKey = 1;
 
@@ -723,12 +734,19 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
   }
 
   /// Saves the invoice to the outbox and sends it once. Guarded against double taps.
-  Future<SubmitOutcome?> submit() async {
+  ///
+  /// Throws [DuplicateInvoiceException] when the same sale is already saved on this phone, unless
+  /// [allowDuplicate] says the representative confirmed it is a second, separate sale.
+  Future<SubmitOutcome?> submit({bool allowDuplicate = false}) async {
     if (state.submitting || !state.canSubmit) return null;
     state = state.copyWith(submitting: true, clearOutcome: true);
     try {
       final fix = ref.read(trackingProvider).recentFix;
       final payload = buildPayload(latitude: fix?.latitude, longitude: fix?.longitude);
+      if (!allowDuplicate) {
+        final similar = await ref.read(invoiceOutboxProvider).findSimilar(payload);
+        if (similar != null) throw DuplicateInvoiceException(similar);
+      }
       final number = await _takeInvoiceNumber();
       if (number != null) payload['invoice_number'] = number;
       final outbox = ref.read(invoiceOutboxProvider);

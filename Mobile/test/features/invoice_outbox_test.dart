@@ -89,6 +89,34 @@ void main() {
     expect(await outbox.list(), hasLength(1));
   });
 
+  test('findSimilar spots the same sale saved earlier, ignoring the invoice number and GPS fix', () async {
+    final outbox = makeContainer(FakeApi()).read(invoiceOutboxProvider);
+    final saved = {..._payload(), 'invoice_number': 'INV-R1-2026-000001', 'latitude': 6.9, 'longitude': 79.8};
+    final entry = await outbox.enqueue(payload: saved, summary: {'customer_name': 'Lanka Stores'});
+
+    final again = {..._payload(), 'latitude': 6.91, 'longitude': 79.81};
+    expect((await outbox.findSimilar(again))?.clientTransactionId, entry.clientTransactionId);
+
+    final otherQuantity = _payload()
+      ..['items'] = [
+        {'product_id': '01JPROD0000000000000000001', 'unit_code': 'BTL', 'quantity': '11.0000', 'is_free_issue': false},
+      ];
+    expect(await outbox.findSimilar(otherQuantity), isNull);
+    expect(await outbox.findSimilar({..._payload(), 'customer_id': '01JCUST0000000000000000002'}), isNull);
+  });
+
+  test('findSimilar ignores a rejected entry', () async {
+    final api = FakeApi();
+    api.on('POST', 'mobile/sync', (r) {
+      final id = ((r.json['items'] as List).single as Map)['client_transaction_id'] as String;
+      return FakeReply(200, _ack(id, 'rejected', code: 'INSUFFICIENT_STOCK', message: 'No stock.'));
+    });
+    final outbox = makeContainer(api).read(invoiceOutboxProvider);
+    final entry = await outbox.enqueue(payload: _payload(), summary: {});
+    await outbox.send(entry.clientTransactionId);
+    expect(await outbox.findSimilar(_payload()), isNull);
+  });
+
   test('rejected invoices are not retried and show the backend error', () async {
     final api = FakeApi();
     api.on('POST', 'mobile/sync', (r) {

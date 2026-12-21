@@ -171,6 +171,39 @@ class InvoiceOutbox {
     return rows.map(OutboxEntry.fromRow).toList();
   }
 
+  /// Identifies a sale by what was sold, to whom and from where, ignoring what the phone adds
+  /// (invoice number, GPS fix). Two payloads with the same signature are the same sale.
+  static String saleSignature(Map<String, dynamic> payload) {
+    List<String> rows(String key) => [
+      for (final row in asMapList(payload[key])) jsonEncode(Map.fromEntries(row.entries.toList()..sort((a, b) => a.key.compareTo(b.key)))),
+    ]..sort();
+    return jsonEncode([
+      payload['customer_id'],
+      payload['warehouse_id'],
+      payload['sale_type'],
+      payload['invoice_date'],
+      (payload['notes'] ?? '').toString(),
+      rows('items'),
+      rows('returns'),
+      rows('payments'),
+    ]);
+  }
+
+  /// A saved entry holding the same sale as [payload]: one still waiting for the server, or one
+  /// the server confirmed within [confirmedWithin] (its invoice may not be on the list yet).
+  /// A representative who cannot see the first invoice tends to create it again.
+  Future<OutboxEntry?> findSimilar(Map<String, dynamic> payload, {Duration confirmedWithin = const Duration(minutes: 10)}) async {
+    final signature = saleSignature(payload);
+    final cutoff = DateTime.now().toUtc().subtract(confirmedWithin);
+    for (final e in await list()) {
+      if (e.status == OutboxStatus.rejected) continue;
+      if (e.status == OutboxStatus.synced && (DateTime.tryParse(e.clientCreatedAt)?.isBefore(cutoff) ?? true)) continue;
+      final other = asMap(jsonDecode(e.payloadJson));
+      if (other != null && saleSignature(other) == signature) return e;
+    }
+    return null;
+  }
+
   /// Entries the server has not confirmed (pending or rejected).
   Future<List<OutboxEntry>> unconfirmed() async => (await list()).where((e) => e.status != OutboxStatus.synced).toList();
 

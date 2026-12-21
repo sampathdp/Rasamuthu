@@ -65,11 +65,42 @@ class _InvoiceCreateScreenState extends ConsumerState<InvoiceCreateScreen> {
       builder: (_) => _ReviewSheet(draft: draft),
     );
     if (ok != true || !mounted) return;
+    await _submit();
+  }
+
+  Future<void> _submit({bool allowDuplicate = false}) async {
     try {
-      final outcome = await ref.read(invoiceDraftProvider.notifier).submit();
+      final outcome = await ref.read(invoiceDraftProvider.notifier).submit(allowDuplicate: allowDuplicate);
       if (outcome == null || !mounted) return;
       ref.invalidate(unconfirmedInvoicesProvider);
       context.pushReplacement('/invoices/outbox/${outcome.entry.clientTransactionId}');
+    } on DuplicateInvoiceException catch (d) {
+      if (!mounted) return;
+      final waiting = d.entry.status == OutboxStatus.pending;
+      final createAnother = await showDialog<bool>(
+        context: context,
+        barrierDismissible: false,
+        builder: (c) => AlertDialog(
+          title: const Text('This invoice is already saved'),
+          content: Text(
+            waiting
+                ? 'An identical invoice for ${d.entry.customerName} is saved on this phone and waiting for the server. '
+                    'It is sent automatically. Creating it again would bill the customer twice.'
+                : 'An identical invoice for ${d.entry.customerName} was posted a few minutes ago${d.entry.serverReference == null ? '' : ' (${d.entry.serverReference})'}. '
+                    'It may not show in the list yet. Creating it again would bill the customer twice.',
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Create another')),
+            FilledButton(onPressed: () => Navigator.pop(c, false), child: const Text('Open saved invoice')),
+          ],
+        ),
+      );
+      if (!mounted) return;
+      if (createAnother == true) {
+        await _submit(allowDuplicate: true);
+      } else {
+        context.push('/invoices/outbox/${d.entry.clientTransactionId}');
+      }
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Could not save the invoice: $e')));
