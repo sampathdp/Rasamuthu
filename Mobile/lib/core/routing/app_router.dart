@@ -26,6 +26,7 @@ import '../../features/products/presentation/product_list_screen.dart';
 import '../../features/stock/presentation/loading_sheet_screen.dart';
 import '../../features/stock/presentation/my_stock_screen.dart';
 import '../../features/reports/presentation/daily_summary_screen.dart';
+import '../../features/reports/presentation/period_report_screen.dart';
 import '../../features/reports/presentation/item_sales_screen.dart';
 import '../../features/reports/presentation/reports_screen.dart';
 import '../../features/reports/presentation/sales_summary_screen.dart';
@@ -89,6 +90,8 @@ final routerProvider = Provider<GoRouter>((ref) {
       GoRoute(path: '/customers/:id/edit', builder: (_, s) => CustomerFormScreen(customerId: s.pathParameters['id']!)),
       GoRoute(path: '/customers/:id', builder: (_, s) => CustomerDetailScreen(customerId: s.pathParameters['id']!)),
       GoRoute(path: '/reports', builder: (_, _) => const ReportsScreen()),
+      GoRoute(path: '/reports/daily', builder: (_, _) => const PeriodReportScreen(monthly: false)),
+      GoRoute(path: '/reports/monthly', builder: (_, _) => const PeriodReportScreen(monthly: true)),
       GoRoute(path: '/reports/item-sales', builder: (_, _) => const ItemSalesScreen()),
       GoRoute(path: '/reports/daily-summary', builder: (_, _) => const DailySummaryScreen()),
       GoRoute(path: '/reports/sales-summary', builder: (_, _) => const SalesSummaryScreen()),

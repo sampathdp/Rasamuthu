@@ -451,6 +451,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
             // Reports
             Route::get('reports/sales-summary', [ReportController::class, 'salesSummary'])->middleware('can:reports.sales.view')->name('reports.sales-summary');
             Route::get('reports/daily-summary', [ReportController::class, 'dailySummary'])->middleware('can:reports.sales.view')->name('reports.daily-summary');
+            Route::get('reports/period-summary', [ReportController::class, 'periodSummary'])->middleware('can:reports.sales.view')->name('reports.period-summary');
             Route::get('reports/item-sales', [ReportController::class, 'itemSales'])->middleware('can:reports.sales.view')->name('reports.item-sales');
             Route::get('reports/receivables-aging', [ReportController::class, 'receivablesAging'])->middleware('can:reports.receivables.view')->name('reports.receivables-aging');
 

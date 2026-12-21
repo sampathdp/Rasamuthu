@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
@@ -13,6 +14,7 @@ import '../../collections/data/collection_repository.dart';
 import '../../invoices/data/invoice_outbox.dart';
 import '../../invoices/presentation/invoice_list_screen.dart';
 import '../../location/application/tracking_controller.dart';
+import '../../reports/data/period_summary.dart';
 import '../application/dashboard_providers.dart';
 
 class DashboardScreen extends ConsumerWidget {
@@ -31,6 +33,7 @@ class DashboardScreen extends ConsumerWidget {
             ref.invalidate(assignedCustomerCountProvider);
             ref.invalidate(outstandingProvider);
             ref.invalidate(todayCollectionsProvider);
+            ref.invalidate(periodSummaryProvider);
             ref.invalidate(unconfirmedReceiptsProvider);
             ref.invalidate(unconfirmedInvoicesProvider);
             await ref.read(sessionProvider.notifier).refreshDevice();
@@ -63,6 +66,11 @@ class DashboardScreen extends ConsumerWidget {
                     const SizedBox(height: 16),
                     const _TrackingTile(),
                     const SizedBox(height: 16),
+                    if (session.can(Perm.salesReportsView)) ...[
+                      const _SectionTitle('Sales & collections'),
+                      const _PeriodCards(),
+                      const SizedBox(height: 16),
+                    ],
                     const _SectionTitle('Overview'),
                     const _StatsRow(),
                     const SizedBox(height: 16),
@@ -493,6 +501,113 @@ class _TrackingTile extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// Daily sale (today) and monthly sale (month to date), each with its collections and returns.
+class _PeriodCards extends ConsumerWidget {
+  const _PeriodCards();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      Expanded(
+        child: _PeriodCard(
+          title: 'Daily sale',
+          caption: businessDate(todayColombo()),
+          line: ref.watch(todayPeriodProvider),
+          onTap: () => context.push('/reports/daily'),
+        ),
+      ),
+      const SizedBox(width: 10),
+      Expanded(
+        child: _PeriodCard(
+          title: 'Monthly sale',
+          caption: DateFormat('MMMM yyyy').format(DateTime.parse(todayColombo())),
+          line: ref.watch(monthPeriodProvider),
+          onTap: () => context.push('/reports/monthly'),
+        ),
+      ),
+    ],
+  );
+}
+
+class _PeriodCard extends ConsumerWidget {
+  const _PeriodCard({required this.title, required this.caption, required this.line, required this.onTap});
+
+  final String title;
+  final String caption;
+  final AsyncValue<PeriodLine> line;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => Card(
+    child: InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: line.when(
+          loading: () => const SizedBox(height: 96, child: Center(child: CircularProgressIndicator(strokeWidth: 2))),
+          error: (e, _) => SizedBox(
+            height: 96,
+            child: Center(child: Text('Unavailable', style: TextStyle(color: AppColors.fgSubtle.withValues(alpha: 0.9), fontWeight: FontWeight.w600))),
+          ),
+          data: (l) => Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Expanded(child: Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5))),
+                  const Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.fgSubtle),
+                ],
+              ),
+              Text(caption, style: const TextStyle(color: AppColors.fgSubtle, fontSize: 11.5)),
+              const SizedBox(height: 10),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  moneyDec(l.sales),
+                  style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, fontFeatures: [FontFeature.tabularFigures()]),
+                ),
+              ),
+              Text('${l.invoices} invoice${l.invoices == 1 ? '' : 's'}', style: const TextStyle(color: AppColors.fgMuted, fontSize: 12)),
+              const SizedBox(height: 8),
+              _MiniFigure(label: 'Collected', value: moneyDec(l.collections), color: AppColors.success),
+              const SizedBox(height: 3),
+              _MiniFigure(label: 'Returns', value: moneyDec(l.returnsTotal), color: AppColors.danger),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _MiniFigure extends StatelessWidget {
+  const _MiniFigure({required this.label, required this.value, required this.color});
+
+  final String label;
+  final String value;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    children: [
+      Container(width: 6, height: 6, decoration: BoxDecoration(color: color, shape: BoxShape.circle)),
+      const SizedBox(width: 6),
+      Text(label, style: const TextStyle(color: AppColors.fgMuted, fontSize: 12)),
+      const SizedBox(width: 6),
+      Expanded(
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerRight,
+          child: Text(value, style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600, fontFeatures: [FontFeature.tabularFigures()])),
+        ),
+      ),
+    ],
+  );
 }
 
 /// Customers and collections tiles.

@@ -9,6 +9,7 @@ use App\Modules\Core\Support\BranchAccess;
 use App\Modules\Core\Support\CostVisibility;
 use App\Modules\Reporting\Reports\DailySummaryReport;
 use App\Modules\Reporting\Reports\ItemSalesReport;
+use App\Modules\Reporting\Reports\PeriodSummaryReport;
 use App\Modules\Reporting\Reports\ReceivablesAgingReport;
 use App\Modules\Reporting\Reports\SalesSummaryReport;
 use App\Modules\Sales\Services\InvoiceVisibility;
@@ -74,6 +75,27 @@ class ReportController extends Controller
 
         return ApiResponse::success($report->generate(
             $validated['date'],
+            $branchId === null ? null : (int) $branchId,
+            $this->ownRepresentativeId($request),
+            $receipts->restrictedRepresentativeId($request->user()),
+        ));
+    }
+
+    public function periodSummary(Request $request, PeriodSummaryReport $report, ReceiptVisibility $receipts): JsonResponse
+    {
+        $validated = $request->validate([
+            'date_from' => ['required', 'date_format:Y-m-d'],
+            'date_to' => ['required', 'date_format:Y-m-d', 'after_or_equal:date_from'],
+            'group_by' => ['required', 'in:day,month'],
+            'branch_id' => ['nullable', 'integer'],
+        ]);
+
+        $branchId = BranchAccess::lockedBranchId() ?? $validated['branch_id'] ?? null;
+
+        return ApiResponse::success($report->generate(
+            $validated['date_from'],
+            $validated['date_to'],
+            $validated['group_by'],
             $branchId === null ? null : (int) $branchId,
             $this->ownRepresentativeId($request),
             $receipts->restrictedRepresentativeId($request->user()),
