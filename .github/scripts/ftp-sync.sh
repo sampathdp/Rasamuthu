@@ -16,7 +16,9 @@ set -euo pipefail
 local_dir=$(cd "$1" && pwd)
 remote_dir=$2
 remote_manifest=$3
-parallel=${PARALLEL:-8}
+# Shared hosts cap connections per IP (often 8) and their firewall blocks an IP that opens many
+# at once, so stay well below that.
+parallel=${PARALLEL:-3}
 batch_size=${BATCH_SIZE:-500}
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
@@ -27,6 +29,22 @@ open="open -u \"$FTP_USERNAME\",\"$FTP_PASSWORD\" \"$FTP_HOST\""
 save_manifest() {
   lftp -c "$open; mkdir -p -f \"${remote_manifest%/*}\"; set cmd:fail-exit yes; put \"$1\" -o \"$remote_manifest\""
 }
+
+# The host's firewall sometimes drops connections from CI runners for a few minutes (the control
+# connection itself times out). Wait for the login to work instead of failing the whole deploy.
+wait_for_ftp() {
+  local n
+  for n in 1 2 3 4 5 6 7 8; do
+    if lftp -c "set net:max-retries 1; set net:timeout 20; $open; cls -1 /" > /dev/null 2> "$work/probe"; then
+      return 0
+    fi
+    echo "::warning::FTP server not reachable (try $n of 8): $(tail -n 1 "$work/probe")"
+    sleep 30
+  done
+  echo "::error::FTP server did not accept a connection for about 5 minutes. Test the login in FileZilla; the host may be blocking GitHub runner IPs - re-run later or ask the host to allow them"
+  return 1
+}
+wait_for_ftp
 
 (cd "$local_dir" && find . -type f ! -name '.env*' -print0 | xargs -0 -r sha256sum) | sort > "$work/new"
 
@@ -39,7 +57,7 @@ if [ "${FULL_UPLOAD:-false}" != "true" ]; then
   # If the data connection cannot be opened, the second try pins TLS 1.2: some FTP servers
   # reject the TLS 1.3 session reuse on data connections that a newer runner image offers.
   got=0
-  for tls in "" "set ssl:min-protocol TLSv1.2; set ssl:max-protocol TLSv1.2;"; do
+  for tls in "" "set ssl:min-proto-version TLS1.2; set ssl:max-proto-version TLS1.2;"; do
     if lftp -c "set net:max-retries 2; set net:timeout 20; set net:reconnect-interval-base 3; $tls debug -o \"$work/debug\" 3; $open; get \"$remote_manifest\" -o \"$work/remote\"" 2> "$work/err"; then
       got=1; break
     fi
@@ -77,7 +95,6 @@ if [ -s "$work/upload" ]; then
   split -l "$batch_size" "$work/upload" "$work/batch."
 
   for batch in "$work"/batch.*; do
-    pids=()
     for i in $(seq 0 $((parallel - 1))); do
       {
         echo "set cmd:fail-exit yes"
@@ -86,11 +103,22 @@ if [ -s "$work/upload" ]; then
           '(NR - 1) % n == i { d = $0; if (!sub(/\/[^\/]*$/, "", d)) d = ""; print "put -O \"" r (d == "" ? "" : "/" d) "\" \"" l "/" $0 "\"" }' \
           "$batch"
       } > "$work/put$i.lftp"
-      lftp -f "$work/put$i.lftp" &
-      pids+=($!)
     done
-    failed=0
-    for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+    # Uploading a file again is harmless, so a dropped connection just means another round.
+    failed=1
+    for round in 1 2 3; do
+      pids=()
+      for i in $(seq 0 $((parallel - 1))); do
+        lftp -f "$work/put$i.lftp" &
+        pids+=($!)
+      done
+      failed=0
+      for pid in "${pids[@]}"; do wait "$pid" || failed=1; done
+      [ "$failed" = 0 ] && break
+      echo "::warning::upload round $round to $remote_dir failed, retrying in 30s"
+      sleep 30
+      wait_for_ftp || break
+    done
     # The manifest does not list this batch yet, so the next run retries it.
     [ "$failed" = 0 ] || { echo "::error::upload to $remote_dir failed after $uploaded of $total files"; exit 1; }
 
