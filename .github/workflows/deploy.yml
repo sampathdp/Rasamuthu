@@ -424,12 +424,23 @@ jobs:
           dir="${REMOTE_APP_DIR}/frontend"
           bash .github/scripts/ftp-sync.sh deploy/frontend "$dir" "${REMOTE_APP_DIR}/.deploy/frontend.sha256"
           date -u +%Y-%m-%dT%H:%M:%SZ > restart.txt
-          lftp -c "
-            open -u \"$FTP_USERNAME\",\"$FTP_PASSWORD\" \"$FTP_HOST\";
-            mkdir -p -f $dir/tmp;
-            put -O $dir/tmp ./restart.txt;
-            bye;
-          "
+          # cmd:fail-exit: a dropped connection here used to pass silently, so the app was never
+          # restarted and kept serving the old build. Retry, then read the file back to prove it.
+          ok=0
+          for attempt in 1 2 3 4; do
+            if lftp -c "
+              set cmd:fail-exit yes;
+              set net:max-retries 2;
+              open -u \"$FTP_USERNAME\",\"$FTP_PASSWORD\" \"$FTP_HOST\";
+              mkdir -p -f $dir/tmp;
+              put -O $dir/tmp ./restart.txt;
+              cat $dir/tmp/restart.txt;
+              bye;
+            " | tee restart.check | grep -qF "$(cat restart.txt)"; then ok=1; break; fi
+            echo "::warning::restart.txt upload attempt $attempt failed, retrying in 20s"; sleep 20
+          done
+          [ "$ok" = 1 ] || { echo "::error::could not write $dir/tmp/restart.txt - the Node.js app was NOT restarted"; exit 1; }
+          echo "restart.txt written: $(cat restart.txt)"
 
       # Diagnostic, never fails the deploy: what build is on the server's disk? Compared with the
       # build id the live site reports, this tells "files not updated" from "app not restarted".
