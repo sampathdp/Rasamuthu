@@ -26,8 +26,13 @@ export LC_ALL=C
 
 open="open -u \"$FTP_USERNAME\",\"$FTP_PASSWORD\" \"$FTP_HOST\""
 
+# A marker file inside the synced folder proves the folder still holds what the manifest lists.
+# If someone empties or recreates the folder by hand, the marker is gone and the manifest is ignored.
+marker="$remote_dir/.deploy-marker"
+date -u +%Y-%m-%dT%H:%M:%SZ > "$work/marker"
+
 save_manifest() {
-  lftp -c "$open; mkdir -p -f \"${remote_manifest%/*}\"; set cmd:fail-exit yes; put \"$1\" -o \"$remote_manifest\""
+  lftp -c "$open; mkdir -p -f \"${remote_manifest%/*}\"; mkdir -p -f \"$remote_dir\"; set cmd:fail-exit yes; put \"$1\" -o \"$remote_manifest\"; put \"$work/marker\" -o \"$marker\""
 }
 
 # The host's firewall sometimes drops connections from CI runners for a few minutes (the control
@@ -65,7 +70,11 @@ if [ "${FULL_UPLOAD:-false}" != "true" ]; then
     echo "::warning::manifest download failed${tls:+ (TLS 1.2 pinned)}"; cat "$work/err"; tail -n 25 "$work/debug" 2>/dev/null || true
   done
   if [ "$got" = 1 ]; then
-    sort "$work/remote" > "$work/old"
+    if lftp -c "set cmd:fail-exit yes; set net:max-retries 2; set net:timeout 20; $open; cat \"$marker\"" > /dev/null 2>&1; then
+      sort "$work/remote" > "$work/old"
+    else
+      echo "::warning::$remote_dir has no deploy marker (folder emptied by hand, or first run of this check) - ignoring the manifest and uploading everything"
+    fi
   elif grep -qiE 'no such file|not found|550' "$work/err"; then
     echo "No manifest on the server - uploading everything."
   else
