@@ -26,7 +26,6 @@ import {
   GROUPS,
   formatValue,
   isNumeric,
-  reportHref,
   useCatalogue,
   useFilterOptions,
   type ReportColumnDef,
@@ -38,9 +37,6 @@ import {
 /** The server's largest page, and so the longest report that can be printed. */
 const PRINT_LIMIT = 5000;
 
-/** Filters worth keeping when moving to another report of the same group. */
-const CARRIED = ["date_from", "date_to", "branch_id", "sales_representative_id"];
-
 export function ReportView({ reportKey }: { reportKey: string }) {
   const catalogue = useCatalogue();
   const definition = catalogue.data?.reports.find((r) => r.key === reportKey);
@@ -48,7 +44,7 @@ export function ReportView({ reportKey }: { reportKey: string }) {
   return (
     <QueryGate query={catalogue}>
       {definition ? (
-        <ReportScreen key={definition.key} definition={definition} siblings={catalogue.data!.reports.filter((r) => r.group === definition.group)} />
+        <ReportScreen key={definition.key} definition={definition} />
       ) : (
         <Notice tone="warning" title="Report not available">
           This report does not exist, or your role does not allow it.
@@ -58,7 +54,7 @@ export function ReportView({ reportKey }: { reportKey: string }) {
   );
 }
 
-function ReportScreen({ definition, siblings }: { definition: ReportDefinition; siblings: ReportDefinition[] }) {
+function ReportScreen({ definition }: { definition: ReportDefinition }) {
   const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
@@ -84,7 +80,6 @@ function ReportScreen({ definition, siblings }: { definition: ReportDefinition; 
   // Ctrl+P without the button prints the page on screen.
   const printed = printing ?? res;
   const sort = applied.sort ?? "";
-  const carried = new URLSearchParams(Object.entries(applied).filter(([k]) => CARRIED.includes(k))).toString();
 
   return (
     <>
@@ -96,24 +91,6 @@ function ReportScreen({ definition, siblings }: { definition: ReportDefinition; 
       />
       {/* Outside the header and the card, which are hidden on paper. */}
       {printed && <PrintCopy title={definition.title} company={issuer.name} result={printed} />}
-
-      {siblings.length > 1 && (
-        <nav aria-label={`${GROUPS[definition.group]} reports`} className="no-print mb-3 flex gap-1 overflow-x-auto pb-1">
-          {siblings.map((r) => (
-            <Link
-              key={r.key}
-              href={carried ? `${reportHref(r)}?${carried}` : reportHref(r)}
-              aria-current={r.key === definition.key ? "page" : undefined}
-              className={cn(
-                "whitespace-nowrap rounded-lg border px-3 py-1.5 text-[13px]",
-                r.key === definition.key ? "border-accent-line bg-accent-soft font-medium text-accent" : "border-border bg-surface text-fg-muted hover:text-fg",
-              )}
-            >
-              {r.title}
-            </Link>
-          ))}
-        </nav>
-      )}
 
       {res && res.data.summary.length > 0 && (
         <div className="no-print mb-3 grid grid-cols-2 gap-3 lg:grid-cols-3 xl:grid-cols-5">
