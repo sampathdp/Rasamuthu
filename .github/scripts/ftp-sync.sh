@@ -35,13 +35,23 @@ save_manifest() {
 # (login refused, timeout, TLS) stops the deploy and prints lftp's own message.
 : > "$work/old"
 if [ "${FULL_UPLOAD:-false}" != "true" ]; then
-  if lftp -c "$open; get \"$remote_manifest\" -o \"$work/remote\"" 2> "$work/err"; then
+  # Fail fast (about 2 minutes, not 25) and keep lftp's protocol log so the cause is visible.
+  # If the data connection cannot be opened, the second try pins TLS 1.2: some FTP servers
+  # reject the TLS 1.3 session reuse on data connections that a newer runner image offers.
+  got=0
+  for tls in "" "set ssl:min-protocol TLSv1.2; set ssl:max-protocol TLSv1.2;"; do
+    if lftp -c "set net:max-retries 2; set net:timeout 20; set net:reconnect-interval-base 3; $tls debug -o \"$work/debug\" 3; $open; get \"$remote_manifest\" -o \"$work/remote\"" 2> "$work/err"; then
+      got=1; break
+    fi
+    grep -qiE 'no such file|not found|550' "$work/err" && break
+    echo "::warning::manifest download failed${tls:+ (TLS 1.2 pinned)}"; cat "$work/err"; tail -n 25 "$work/debug" 2>/dev/null || true
+  done
+  if [ "$got" = 1 ]; then
     sort "$work/remote" > "$work/old"
   elif grep -qiE 'no such file|not found|550' "$work/err"; then
     echo "No manifest on the server - uploading everything."
   else
-    cat "$work/err"
-    echo "::error::cannot download $remote_manifest - check the FTP connection and re-run, or run with full_upload to ignore it"
+    echo "::error::cannot download $remote_manifest - the FTP server did not open a data connection. Test the same login in FileZilla, check the host, then re-run (full_upload does not help if uploads are blocked too)"
     exit 1
   fi
 fi
