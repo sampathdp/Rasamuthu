@@ -56,6 +56,8 @@ env:
   REMOTE_WEB_DIR: ${{ vars.REMOTE_WEB_DIR || '/public_html' }}
   REMOTE_APP_DIR: ${{ vars.REMOTE_APP_DIR || '/rasamuthu' }}
   BACKEND_PATH: backend
+  # FTPS is mandatory. Set repo variable FTP_VERIFY_CERT=yes once the host's certificate matches FTP_HOST.
+  FTP_VERIFY_CERT: ${{ vars.FTP_VERIFY_CERT || 'no' }}
   FULL_UPLOAD: ${{ inputs.full_upload || false }}
 
 jobs:
@@ -155,6 +157,7 @@ jobs:
     name: Build & Deploy Backend (Laravel)
     if: ${{ !inputs.frontend_only }}
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     needs: [test-backend, test-frontend]
     steps:
       # fetch-depth: 0 so the "new migrations" step below can diff the pushed
@@ -224,16 +227,18 @@ jobs:
 
       - name: Configure lftp
         run: |
-          cat > ~/.lftprc <<'EOF'
+          cat > ~/.lftprc <<EOF2
           set ftp:ssl-allow yes
+          set ftp:ssl-force yes
+          set ftp:ssl-protect-list yes
           set ftp:ssl-protect-data yes
-          set ssl:verify-certificate no
+          set ssl:verify-certificate ${FTP_VERIFY_CERT}
           set net:max-retries 5
           set net:reconnect-interval-base 5
           set net:reconnect-interval-multiplier 1
           set net:timeout 60
           set ftp:passive-mode true
-          EOF
+          EOF2
 
       # Only changed files are uploaded (see .github/scripts/ftp-sync.sh). The storage/framework
       # folders are empty, so they are created here; ops.php?action=fix-storage repeats this.
@@ -355,6 +360,7 @@ jobs:
   deploy-frontend:
     name: Build & Deploy Frontend (Next.js)
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     # After the backend, so the API a new frontend relies on is live first, and so the two jobs
     # never open concurrent FTP sessions against the same hosting account.
     needs: deploy-backend
@@ -402,16 +408,18 @@ jobs:
 
       - name: Configure lftp
         run: |
-          cat > ~/.lftprc <<'EOF'
+          cat > ~/.lftprc <<EOF2
           set ftp:ssl-allow yes
+          set ftp:ssl-force yes
+          set ftp:ssl-protect-list yes
           set ftp:ssl-protect-data yes
-          set ssl:verify-certificate no
+          set ssl:verify-certificate ${FTP_VERIFY_CERT}
           set net:max-retries 5
           set net:reconnect-interval-base 5
           set net:reconnect-interval-multiplier 1
           set net:timeout 60
           set ftp:passive-mode true
-          EOF
+          EOF2
 
       # Only changed files are uploaded, and build chunks that no longer exist are deleted.
       # restart.txt is uploaded last: Passenger restarts the Node.js app when it changes.
@@ -646,10 +654,12 @@ jobs:
 
       - name: Configure lftp
         run: |
-          cat > ~/.lftprc <<'EOF2'
+          cat > ~/.lftprc <<EOF2
           set ftp:ssl-allow yes
+          set ftp:ssl-force yes
+          set ftp:ssl-protect-list yes
           set ftp:ssl-protect-data yes
-          set ssl:verify-certificate no
+          set ssl:verify-certificate ${FTP_VERIFY_CERT}
           set net:max-retries 5
           set net:reconnect-interval-base 5
           set net:reconnect-interval-multiplier 1

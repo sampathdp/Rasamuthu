@@ -60,7 +60,8 @@ export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; on
   const posted = invoice.status === "posted";
   const credit = invoice.sale_type === "credit";
   const balance = num(invoice.balance_due);
-  const canReverse = posted && can("sales.invoices.cancel") && num(invoice.amount_paid) === 0 && num(invoice.amount_credited) === 0;
+  // A cash sale's own receipt is reversed with it; any other payment or credit must be removed first.
+  const canReverse = posted && can("sales.invoices.cancel") && num(invoice.amount_credited) === 0 && (!credit || num(invoice.amount_paid) === 0);
   const items = invoice.items ?? [];
   const canEdit = can("sales.invoices.edit") && isEditable(invoice);
 
@@ -69,10 +70,10 @@ export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; on
     try {
       await api.post(`${PATHS.invoices}/${invoice.id}/${action}`, body);
       invalidate(PATHS.invoices, PATHS.reports, ...(action === "cancel" ? [] : [PATHS.balances, PATHS.movements]));
-      const done = { post: "Invoice posted", cancel: "Invoice cancelled", reverse: "Invoice reversed" }[action];
+      const done = { post: "Invoice posted", cancel: "Invoice cancelled", reverse: "Invoice cancelled" }[action];
       toast.success(done, invoice.invoice_number);
     } catch (err) {
-      const failed = { post: "Invoice not posted", cancel: "Invoice not cancelled", reverse: "Invoice not reversed" }[action];
+      const failed = { post: "Invoice not posted", cancel: "Invoice not cancelled", reverse: "Invoice not cancelled" }[action];
       toast.error(failed, errorMessage(err));
     } finally {
       setBusy(false);
@@ -108,7 +109,7 @@ export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; on
             )}
             {canReverse && (
               <Button variant="ghost" icon={RotateCcw} className="text-danger hover:text-danger" onClick={() => setConfirm("reverse")}>
-                Reverse
+                Cancel invoice
               </Button>
             )}
             <Button
@@ -270,9 +271,9 @@ export function InvoiceDocument({ invoice, onBack }: { invoice: SalesInvoice; on
       <CancelDialog
         open={confirm === "reverse"}
         busy={busy}
-        title="Reverse posted invoice?"
-        confirmLabel="Reverse invoice"
-        message="Returns the stock at its original cost, reverses the journal and credits the customer's ledger. This cannot be undone."
+        title="Cancel posted invoice?"
+        confirmLabel="Cancel invoice"
+        message={`Returns the stock at its original cost, reverses the journal and credits the customer's ledger${credit ? "" : ", and reverses the cash receipt"}. This cannot be undone.`}
         onCancel={() => setConfirm(null)}
         onConfirm={(reason) => void run("reverse", { reason })}
       />
