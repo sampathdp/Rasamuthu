@@ -431,6 +431,22 @@ jobs:
             bye;
           "
 
+      # Diagnostic, never fails the deploy: what build is on the server's disk? Compared with the
+      # build id the live site reports, this tells "files not updated" from "app not restarted".
+      - name: Show the build files on the server
+        continue-on-error: true
+        env:
+          FTP_HOST: ${{ secrets.FTP_HOST }}
+          FTP_USERNAME: ${{ secrets.FTP_USERNAME }}
+          FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
+        run: |
+          dir="${REMOTE_APP_DIR}/frontend/app/.next"
+          echo "uploaded build id:            $(cat deploy/frontend/app/.next/BUILD_ID)"
+          echo "BUILD_ID file on the server:  $(lftp -c "open -u \"$FTP_USERNAME\",\"$FTP_PASSWORD\" \"$FTP_HOST\"; cat $dir/BUILD_ID" 2>&1 | tail -n 1)"
+          echo "login.html on the server names: $(lftp -c "open -u \"$FTP_USERNAME\",\"$FTP_PASSWORD\" \"$FTP_HOST\"; cat $dir/server/app/login.html" 2>&1 | grep -oE '\\"b\\":\\"[^\\]+' | head -1 | sed 's/.*\\"//')"
+          echo "startup file on the server:"
+          lftp -c "open -u \"$FTP_USERNAME\",\"$FTP_PASSWORD\" \"$FTP_HOST\"; ls -l ${REMOTE_APP_DIR}/frontend ${REMOTE_APP_DIR}/frontend/tmp" 2>&1 | tail -n 20
+
       - name: Smoke test
         run: |
           sleep 10
