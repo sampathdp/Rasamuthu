@@ -4,7 +4,8 @@
  *
  * CI uploads release.zip (next to the document root, never inside it) and this file (into the document
  * root), POSTs here with the deploy token over HTTPS, and this script unpacks the release, swaps the code
- * directories in place, migrates the database, rebuilds the Laravel caches and deletes itself and the zip.
+ * directories in place, rebuilds the Laravel caches and deletes itself and the zip. It never touches the
+ * database: run migrations and seeders yourself (cPanel Terminal or a one-off cron) when a release needs them.
  *
  * Layout on the server (all relative to the document root, i.e. the folder this file is in):
  *   .                      static Next.js export (site/ in the zip) + laravel.php, the API entry point
@@ -16,12 +17,6 @@
  * - Directories in SITE_REPLACE / APP_REPLACE are swapped whole (no stale files left behind).
  * - Everything else is merged: files are overwritten, nothing on the server is deleted. That keeps
  *   storage/ (uploads, logs, sessions) and downloads/ intact.
- *
- * POST fields (all optional): first_install=1, admin_username, admin_email
- *   first_install runs DatabaseSeeder (production-safe reference data, roles and permissions, never demo
- *   data). With admin_username it also creates the super administrator with a generated password that is
- *   printed once in the log; the account must change it at first sign-in. Both steps refuse to run once
- *   any user exists.
  *
  * __TOKEN_SHA256__ and __APP_DIR_REL__ are replaced at build time.
  */
@@ -117,15 +112,15 @@ function install_tree(string $src, string $dst, string $rel, array $replace): vo
 }
 
 /**
- * Database and caches, in-process (shared hosting often disables exec()).
- * A failed migration or seeding step fails the deploy. Failing to build the caches does not: the partial
+ * Laravel caches, in-process (shared hosting often disables exec()).
+ * Failing to build the caches does not fail the deploy: the partial
  * caches are removed and Laravel runs uncached. The config cache bakes in the .env file, so after editing
  * the server's .env, deploy again (or delete bootstrap/cache/config.php) for the change to take effect.
  */
 function finish_laravel(string $app, array &$log): void
 {
     if (!is_file("$app/.env")) {
-        $log[] = 'WARNING: no .env in the app folder - migrations and caches skipped; the API will not work until it exists';
+        $log[] = 'WARNING: no .env in the app folder - caches skipped; the API will not work until it exists';
         return;
     }
     require_once "$app/vendor/autoload.php";
@@ -139,26 +134,6 @@ function finish_laravel(string $app, array &$log): void
         }
         return trim($kernel->output());
     };
-
-    $log[] = 'migrate: ' . $run('migrate', ['--force' => true]);
-
-    if (($_POST['first_install'] ?? '') === '1') {
-        if (App\Modules\Identity\Models\User::withTrashed()->exists()) {
-            $log[] = 'first install skipped: users already exist';
-        } else {
-            $run('db:seed', ['--force' => true]);
-            $log[] = 'seeded reference data, roles and permissions';
-            $username = trim((string) ($_POST['admin_username'] ?? ''));
-            if ($username !== '') {
-                $options = ['--username' => $username, '--generate-password' => true];
-                $email = strtolower(trim((string) ($_POST['admin_email'] ?? '')));
-                if ($email !== '') {
-                    $options['--email'] = $email;
-                }
-                $log[] = 'create-admin: ' . $run('erp:create-admin', $options);
-            }
-        }
-    }
 
     try {
         foreach (['config:cache', 'route:cache', 'event:cache'] as $command) {
