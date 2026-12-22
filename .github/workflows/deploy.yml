@@ -430,25 +430,48 @@ jobs:
           FTP_PASSWORD: ${{ secrets.FTP_PASSWORD }}
         run: |
           dir="${REMOTE_APP_DIR}/frontend"
-          bash .github/scripts/ftp-sync.sh deploy/frontend "$dir" "${REMOTE_APP_DIR}/.deploy/frontend.sha256"
-          date -u +%Y-%m-%dT%H:%M:%SZ > restart.txt
+
           # cmd:fail-exit: a dropped connection here used to pass silently, so the app was never
           # restarted and kept serving the old build. Retry, then read the file back to prove it.
-          ok=0
-          for attempt in 1 2 3 4; do
-            if lftp -c "
-              set cmd:fail-exit yes;
-              set net:max-retries 2;
-              open -u \"$FTP_USERNAME\",\"$FTP_PASSWORD\" \"$FTP_HOST\";
-              mkdir -p -f $dir/tmp;
-              put -O $dir/tmp ./restart.txt;
-              cat $dir/tmp/restart.txt;
-              bye;
-            " | tee restart.check | grep -qF "$(cat restart.txt)"; then ok=1; break; fi
-            echo "::warning::restart.txt upload attempt $attempt failed, retrying in 20s"; sleep 20
-          done
-          [ "$ok" = 1 ] || { echo "::error::could not write $dir/tmp/restart.txt - the Node.js app was NOT restarted"; exit 1; }
-          echo "restart.txt written: $(cat restart.txt)"
+          write_restart() {
+            date -u +%Y-%m-%dT%H:%M:%S.%NZ > restart.txt
+            local ok=0 attempt
+            for attempt in 1 2 3 4; do
+              if lftp -c "
+                set cmd:fail-exit yes;
+                set net:max-retries 2;
+                open -u \"$FTP_USERNAME\",\"$FTP_PASSWORD\" \"$FTP_HOST\";
+                mkdir -p -f $dir/tmp;
+                put -O $dir/tmp ./restart.txt;
+                cat $dir/tmp/restart.txt;
+                bye;
+              " | tee restart.check | grep -qF "$(cat restart.txt)"; then ok=1; break; fi
+              echo "::warning::restart.txt upload attempt $attempt failed, retrying in 20s"; sleep 20
+            done
+            [ "$ok" = 1 ] || { echo "::error::could not write $dir/tmp/restart.txt - the Node.js app was NOT restarted"; exit 1; }
+            echo "restart.txt written: $(cat restart.txt)"
+          }
+
+          # 1. Stop the OLD process BEFORE touching its files. While it lives it can regenerate a
+          #    prerendered page (e.g. /login) and write its old HTML back over the new file we just
+          #    uploaded; the next restart then loads that stale page ("live build id" != uploaded).
+          #    start.js exits within ~5 s of this change and Passenger starts it again on demand.
+          write_restart
+          sleep 15
+
+          # 2. Drop the runtime cache the old build left behind. Next.js recreates it as needed.
+          lftp -c "
+            open -u \"$FTP_USERNAME\",\"$FTP_PASSWORD\" \"$FTP_HOST\";
+            rm -r -f $dir/app/.next/cache;
+            bye;
+          " || echo "::warning::could not remove $dir/app/.next/cache"
+
+          # 3. Upload the new build.
+          bash .github/scripts/ftp-sync.sh deploy/frontend "$dir" "${REMOTE_APP_DIR}/.deploy/frontend.sha256"
+
+          # 4. Restart again, last, so the process that serves traffic reads only the finished upload.
+          #    (A request that arrived during step 3 may have started a process on half-uploaded files.)
+          write_restart
 
       # Diagnostic, never fails the deploy: what build is on the server's disk? Compared with the
       # build id the live site reports, this tells "files not updated" from "app not restarted".
