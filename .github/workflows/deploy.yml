@@ -19,7 +19,7 @@ name: Deploy to Production
 # Variables: SITE_URL (https://erp.example.lk)
 #            REMOTE_WEB_DIR  document root relative to the FTP login folder   (default: public)
 #            APP_DIR_REL     Laravel folder relative to the document root     (default: ../bms/backend)
-#            FTP_VERIFY_CERT set to "no" ONLY if the host's certificate does not match FTP_HOST
+#            FTP_VERIFY_CERT "no" (default) skips the certificate check; set "yes" once FTP_HOST matches the certificate
 
 on:
   push:
@@ -43,7 +43,10 @@ env:
   SITE_URL: ${{ vars.SITE_URL }}
   REMOTE_WEB_DIR: ${{ vars.REMOTE_WEB_DIR || 'public' }}
   APP_DIR_REL: ${{ vars.APP_DIR_REL || '../bms/backend' }}
-  FTP_VERIFY_CERT: ${{ vars.FTP_VERIFY_CERT || 'yes' }}
+  # FTPS is mandatory. Certificate verification is off by default because FTP_HOST is an IP address, which
+  # the host's certificate does not cover. Set the repo variable FTP_VERIFY_CERT=yes once FTP_HOST is a
+  # hostname the certificate matches.
+  FTP_VERIFY_CERT: ${{ vars.FTP_VERIFY_CERT || 'no' }}
 
 jobs:
   # Test gate: nothing is deployed unless the backend test suite and the frontend checks pass.
@@ -207,14 +210,14 @@ jobs:
           # .htaccess: the template plus rewrite rules per pre-rendered dynamic route
           # (every directory named "_" in the export is the placeholder of a [param] segment; each "_"
           # segment of its path becomes "[^/]+" in the pattern). Deepest routes first, so that
-          # /reports/a/b/ is not taken for a page of /reports/[group]/. Each rule only applies to paths
-          # that are not a real file or folder.
+          # /reports/a/b/ is not taken for a page of /reports/[group]/. The template already serves real
+          # files and folders before these rules, so they only see paths that do not exist.
           : > routes.txt
           while IFS= read -r dir; do
             prefix=${dir#frontend/out/}
             pattern=$(printf '%s' "$prefix" | awk -F/ -v OFS=/ '{ for (i = 1; i <= NF; i++) if ($i == "_") $i = "[^/]+"; print }')
             for rule in "^$pattern/?\$ $prefix/" "^$pattern/(.+)\$ $prefix/\$1"; do
-              printf '    RewriteCond %%{REQUEST_FILENAME} !-f\n    RewriteCond %%{REQUEST_FILENAME} !-d\n    RewriteRule %s [L]\n' "$rule" >> routes.txt
+              printf '    RewriteRule %s [L]\n' "$rule" >> routes.txt
             done
           done < <(find frontend/out -type d -name _ | awk -F/ '{ print NF, $0 }' | sort -rn | cut -d' ' -f2-)
           [ -s routes.txt ] || { echo "::error::no dynamic route placeholders found in the export"; exit 1; }
