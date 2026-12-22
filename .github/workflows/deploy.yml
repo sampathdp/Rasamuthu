@@ -3,8 +3,8 @@ name: Deploy to Production
 # Shared cPanel hosting, no SSH, one domain / one origin. Server layout (FTP login folder = cPanel home):
 #
 #   <home>/
-#   ├── public_html/                   document root: static Next.js export, laravel.php (API entry point),
-#   │   │                              .htaccess (routes /api, /sanctum and /up to Laravel)
+#   ├── rasamuthu.codeplaystudios.com/  document root: static Next.js export, laravel.php (API entry point),
+#   │   │                          .htaccess (routes /api, /sanctum and /up to Laravel)
 #   │   └── downloads/mobile/          Android APK + latest.json (published by this workflow, never touched
 #   │                                  by the site installer)
 #   ├── rasamuthu/
@@ -17,7 +17,7 @@ name: Deploy to Production
 # installer over HTTPS. The installer unpacks the release, swaps the code directories, runs the database
 # migrations, rebuilds the Laravel caches and deletes itself.
 #
-# First install on an empty server: create rasamuthu/backend/.env by hand (database credentials, APP_KEY),
+# First install on an empty server: create <home>/rasamuthu/backend/.env by hand (database credentials, APP_KEY),
 # then run this workflow manually with first_install ticked (and admin_username to create the super
 # administrator; the generated password is printed once in the "Install release" log).
 #
@@ -25,7 +25,7 @@ name: Deploy to Production
 #            DEPLOY_TOKEN   random string, >= 40 chars (openssl rand -hex 32)
 #            ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS   (mobile build only)
 # Variables: SITE_URL         https://rasamuthu.codeplaystudios.com
-#            REMOTE_WEB_DIR   document root, relative to the FTP login folder        (default: public_html)
+#            REMOTE_WEB_DIR   document root, relative to the FTP login folder        (default: rasamuthu.codeplaystudios.com)
 #            APP_DIR_REL      Laravel folder, relative to the document root          (default: ../rasamuthu/backend)
 #            FTP_VERIFY_CERT  "no" (default) skips the TLS certificate check; set "yes" once FTP_HOST is a
 #                             hostname the host's certificate covers
@@ -58,7 +58,7 @@ concurrency:
 
 env:
   SITE_URL: ${{ vars.SITE_URL }}
-  REMOTE_WEB_DIR: ${{ vars.REMOTE_WEB_DIR || 'public_html' }}
+  REMOTE_WEB_DIR: ${{ vars.REMOTE_WEB_DIR || 'rasamuthu.codeplaystudios.com' }}
   APP_DIR_REL: ${{ vars.APP_DIR_REL || '../rasamuthu/backend' }}
   # FTPS is mandatory. Verification is off by default because FTP_HOST is usually an IP address, which the
   # host's certificate does not cover.
@@ -298,7 +298,7 @@ jobs:
           zipdir=$(dirname "$web"); if [ "$zipdir" = "." ]; then zipdir=""; else zipdir="$zipdir/"; fi
           insecure=""; [ "$FTP_VERIFY_CERT" = "no" ] && insecure="-k"
           up() {
-            curl --ssl-reqd $insecure --ftp-create-dirs --retry 3 --retry-all-errors -sS \
+            curl --ssl-reqd $insecure --ftp-create-dirs --connect-timeout 20 --retry 3 --retry-all-errors -sS \
               --user "$FTP_USERNAME:$FTP_PASSWORD" -T "$1" "ftp://$FTP_HOST:21/$2"
           }
           up release.zip "${zipdir}release.zip"
