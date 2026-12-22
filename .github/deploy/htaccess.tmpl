@@ -1,0 +1,39 @@
+# Document root of the single-origin deploy: static Next.js export + Laravel API (laravel.php).
+# Generated from .github/deploy/htaccess.tmpl by the deploy workflow.
+
+<IfModule mod_negotiation.c>
+    Options -MultiViews -Indexes
+</IfModule>
+
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+
+    # Laravel needs these two request headers passed through.
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+    RewriteCond %{HTTP:x-xsrf-token} .
+    RewriteRule .* - [E=HTTP_X_XSRF_TOKEN:%{HTTP:X-XSRF-Token}]
+
+    # API and health check go to Laravel.
+    RewriteRule ^(api|sanctum)(/|$) laravel.php [L]
+    RewriteRule ^up$ laravel.php [L]
+
+    # Never serve the installer or its leftovers.
+    RewriteRule ^_deploy\.php$ - [F]
+
+    # Pre-rendered dynamic routes: every [param] segment is exported once as "_" and served for any value.
+    # Each rule is generated with its own "not a real file or folder" conditions, so real pages win.
+__DYNAMIC_ROUTES__
+</IfModule>
+
+# Hashed build assets never change; HTML must always be revalidated.
+<IfModule mod_headers.c>
+    <FilesMatch "\.(html|txt)$">
+        Header set Cache-Control "no-cache"
+    </FilesMatch>
+    <If "%{REQUEST_URI} =~ m#^/_next/static/#">
+        Header set Cache-Control "public, max-age=31536000, immutable"
+    </If>
+</IfModule>
+
+ErrorDocument 404 /404.html

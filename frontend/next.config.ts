@@ -1,9 +1,13 @@
 import type { NextConfig } from "next";
 
+/**
+ * STATIC_EXPORT=1 (set by the deploy workflow) writes a plain static site to `out/`, served by Apache
+ * next to the Laravel API on the same origin. Without it the normal server build is used for `next dev`.
+ */
+const staticExport = process.env.STATIC_EXPORT === "1";
+
 const nextConfig: NextConfig = {
-  // Self-contained server bundle (.next/standalone) with only the node_modules it needs.
-  // The deploy workflow uploads it to a cPanel Node.js app, where `npm install` is not run.
-  output: "standalone",
+  ...(staticExport ? { output: "export" as const, trailingSlash: true, images: { unoptimized: true } } : {}),
   cacheComponents: true,
   partialPrefetching: true,
   turbopack: {
