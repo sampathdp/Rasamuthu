@@ -11,8 +11,8 @@ name: Deploy to Production
 #
 # Uploading thousands of files one by one over FTPS is slow and the host drops the connection, so CI builds
 # one zip, uploads it with a one-shot installer (.github/deploy/_deploy.php) and triggers the installer over
-# HTTPS. The installer unpacks the release, swaps the code directories, runs the database migrations, rebuilds
-# the Laravel caches and deletes itself.
+# HTTPS. The installer unpacks the release, swaps the code directories, rebuilds the Laravel caches and
+# deletes itself. It does not touch the database.
 #
 # Secrets:   FTP_HOST, FTP_USERNAME, FTP_PASSWORD, DEPLOY_TOKEN (any random string, >= 40 chars:
 #            openssl rand -hex 32), ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS
@@ -26,18 +26,10 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
-      first_install:
-        description: "First install: seed roles/reference data"
-        type: boolean
-        default: false
       build_mobile:
         description: "Build and publish the Android app even if Mobile/ did not change"
         type: boolean
         default: false
-      admin_username:
-        description: "First install: also create this super administrator (generated password is printed once in the log)"
-        type: string
-        default: ""
 
 permissions:
   contents: read
@@ -284,16 +276,9 @@ jobs:
       - name: Install release on the server
         env:
           DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
-          FIRST_INSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.first_install }}
-          ADMIN_USERNAME: ${{ github.event_name == 'workflow_dispatch' && inputs.admin_username || '' }}
         run: |
-          args=()
-          if [ "$FIRST_INSTALL" = "true" ]; then
-            args+=(--data-urlencode "first_install=1")
-            [ -z "$ADMIN_USERNAME" ] || args+=(--data-urlencode "admin_username=$ADMIN_USERNAME")
-          fi
           out=$(curl -sS --proto '=https' --tlsv1.2 --max-time 900 -w $'\n%{http_code}' -X POST \
-            -H "X-Deploy-Token: $DEPLOY_TOKEN" "${args[@]}" "${SITE_URL%/}/_deploy.php")
+            -H "X-Deploy-Token: $DEPLOY_TOKEN" "${SITE_URL%/}/_deploy.php")
           code=$(printf '%s' "$out" | tail -n1)
           printf '%s\n' "$out" | sed '$d'
           if [ "$code" != "200" ]; then
