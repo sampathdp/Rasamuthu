@@ -41,23 +41,24 @@ Production build: `npm run build`, then `npm run start`. Checks: `npm run lint` 
 
 | Variable | Where | Meaning |
 |---|---|---|
-| `API_BASE_URL` | `.env.local` (server only) | Base URL of the Laravel backend, without `/api/v1`. Default `http://127.0.0.1:8010`. |
+| `API_BASE_URL` | `.env.local` (`next dev` only) | Base URL of the Laravel backend, without `/api/v1`. Default `http://127.0.0.1:8010`. `next dev` forwards `/api/v1/*` there. |
+| `STATIC_EXPORT` | build environment | `1` writes the static site to `out/` (the deploy workflow sets it). |
+| `NEXT_PUBLIC_API_BASE_URL` | build environment | Optional API origin for a build served from another host. Empty (default) means same origin. |
 
 Port 8010 is the default because other local projects often use 8000. On Windows a second `php artisan serve` on a busy port can still start, and requests then reach the other app; `npm run dev` checks for this before starting. Restart `npm run dev` after changing the variable.
 
-`API_BASE_URL` is read only on the Next.js server. The browser never calls the backend directly, so the backend needs no CORS configuration for this client.
+In production the site is a static export served by Apache on the same origin as the Laravel API (`/api/v1`), so no CORS configuration is needed. In `next dev` a rewrite makes the dev server look like that same origin.
 
 ## How it talks to the backend
 
 ```
-Browser ──► Next.js (this app) ──► Laravel /api/v1
-            /api/session            auth/login, auth/me, auth/logout
-            /api/v1/<path>          any v1 endpoint, with the bearer token added
+Browser (static site) ──► Laravel /api/v1   (same origin; the bearer token is added by src/lib/api/client.ts)
 ```
 
-- **Sign-in.** `POST /api/session` calls `auth/login` and stores the Sanctum token in an `httpOnly`, `SameSite=Lax` cookie (`erp_session`; `Secure` in production). The token is never exposed to page scripts. `GET /api/session` returns the user and permissions from `auth/me`. `DELETE /api/session` revokes the token and clears the cookie.
-- **API calls.** `/api/v1/[...path]` forwards the method, query, body, `Idempotency-Key` and `X-Request-Id` headers to the backend with `Authorization: Bearer <token>`. A 401 clears the cookie, and the page sends the user to `/login`.
-- **Route protection.** `src/proxy.ts` sends visitors without a session cookie to `/login?next=…`. The backend still authorises every request.
+- **Sign-in.** The login page calls `auth/login` and keeps the Sanctum token in `localStorage` (`src/lib/api/token.ts`). `auth/me` returns the user and permissions; sign-out revokes the token with `auth/logout` and clears it. Because the token is readable by page scripts, keep the site free of third-party scripts.
+- **API calls.** `src/lib/api/client.ts` sends every request with `Authorization: Bearer <token>`. A 401 clears the token and sends the user to `/login`. Files (report exports, deposit slips) are fetched with the token and saved or opened from a blob, since a plain link cannot carry the header.
+- **Route protection.** `AppShell` sends visitors without a stored token to `/login/?next=…`. There is no server to do it in a static site; the backend still authorises every request.
+- **Dynamic routes.** `/reports/[group]` and `/reports/[group]/[key]` are exported once with the placeholder `_`; the generated `.htaccess` serves that page for any value and the page reads the real value from the address (`src/lib/use-path.ts`). Do not add more `[param]` routes without reading the address the same way, and avoid server-only features (route handlers, middleware/proxy, cookies, `headers()`) which a static export cannot use.
 - **Permissions.** The menu and the action buttons follow the permissions returned by `auth/me`. They are a convenience only: the backend enforces every permission again.
 - **Writes.** Every POST, PUT, PATCH and DELETE carries a fresh `Idempotency-Key`. Validation errors (`VALIDATION_FAILED`) are shown next to the matching fields.
 - **Money and quantities** arrive as decimal strings. They are parsed only for display. Prices, discounts, taxes, totals, stock costs and credit decisions are calculated by the backend. The invoice editor shows a pre-tax estimate from `pricing/price-lookup`, and the saved invoice shows the server's figures.
@@ -78,13 +79,12 @@ Browser ──► Next.js (this app) ──► Laravel /api/v1
 
 ```
 src/
-  app/                 Routes, plus api/session and api/v1/[...path] (the server-side bridge)
-  proxy.ts             Redirects signed-out visitors to /login
+  app/                 Routes
   components/          UI kit, charts, layout (sidebar, top bar), ERP pieces (product picker, printable document, cancel dialog)
   features/            Screens grouped by module
   lib/
-    server/backend.ts  Backend URL, session cookie settings (server only)
-    api/client.ts      Fetch wrapper: errors, idempotency keys, paging helper
+    api/token.ts       Stored API token
+    api/client.ts      Fetch wrapper: bearer token, errors, idempotency keys, paging helper, file download
     api/query.ts       Small client cache with invalidation by API path
     api/resources.ts   Hooks for reference lists, stock balances, prices and ageing
     api/types.ts       Response shapes of the v1 API

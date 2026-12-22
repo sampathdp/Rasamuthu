@@ -1,19 +1,20 @@
 import type { Metadata } from "next";
 import { Suspense } from "react";
 import { PageSkeleton } from "@/components/ui/states";
-import { ReportView } from "@/features/reports/analytics/report-view";
+import { ReportRoute } from "@/features/reports/analytics/report-view";
 
 export const metadata: Metadata = { title: "Report" };
 
-// The address is only known when the page is asked for, so nothing is prerendered ahead of it.
-export const instant = false;
+// Static export: one placeholder page ("_/_") is built and Apache serves it for every report;
+// the real report is read from the address in the browser.
+export function generateStaticParams() {
+  return [{ group: "_", key: "_" }];
+}
 
-export default async function Page({ params }: PageProps<"/reports/[group]/[key]">) {
-  const { key } = await params;
-
+export default function Page() {
   return (
     <Suspense fallback={<PageSkeleton />}>
-      <ReportView reportKey={key} />
+      <ReportRoute />
     </Suspense>
   );
 }

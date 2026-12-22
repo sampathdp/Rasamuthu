@@ -5,6 +5,7 @@
 import { Banknote, BarChart3, Hash, Percent, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathSegments } from "@/lib/use-path";
 import { ColumnChart, Donut, Legend, Meter } from "@/components/charts/charts";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { KpiCard } from "@/components/erp/report-kit";
@@ -195,6 +196,12 @@ function ReportIndex({ catalogue, group }: { catalogue: ReportCatalogue; group?:
       })}
     </div>
   );
+}
+
+/** The group named in the address. The static export pre-renders one placeholder page, so it is read in the browser. */
+export function ReportGroupRoute() {
+  const [, group = ""] = usePathSegments();
+  return <ReportGroupView group={group} />;
 }
 
 export function ReportGroupView({ group }: { group: string }) {

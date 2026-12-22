@@ -1,7 +1,9 @@
 "use client";
 
 import { createContext, useCallback, useContext, useMemo, type ReactNode } from "react";
+import { api } from "@/lib/api/client";
 import { clearQueryCache, useQuery } from "@/lib/api/query";
+import { clearToken, getToken } from "@/lib/api/token";
 import type { User } from "@/lib/api/types";
 
 interface SessionData {
@@ -24,13 +26,8 @@ interface SessionValue {
 const SessionContext = createContext<SessionValue | null>(null);
 
 async function fetchSession(): Promise<SessionData | null> {
-  const res = await fetch("/api/session", { headers: { Accept: "application/json" }, cache: "no-store" });
-  if (res.status === 401) return null;
-  if (!res.ok) {
-    const body = await res.json().catch(() => null);
-    throw new Error(body?.message ?? "Could not load your session.");
-  }
-  return (await res.json()).data as SessionData;
+  if (!getToken()) return null;
+  return (await api.get<{ data: SessionData }>("auth/me")).data;
 }
 
 export function SessionProvider({ children, enabled }: { children: ReactNode; enabled: boolean }) {
@@ -43,11 +40,13 @@ export function SessionProvider({ children, enabled }: { children: ReactNode; en
   );
 
   const signOut = useCallback(async () => {
-    await fetch("/api/session", { method: "DELETE" }).catch(() => undefined);
+    // Revoke the token on the server; signing out locally must work even if that call fails.
+    await api.post("auth/logout").catch(() => undefined);
+    clearToken();
     clearQueryCache();
     // A full page load drops every cached response of the old session.
     // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-    window.location.assign("/login");
+    window.location.assign("/login/");
   }, []);
 
   const value = useMemo<SessionValue>(

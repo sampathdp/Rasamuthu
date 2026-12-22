@@ -1,13 +1,20 @@
 import type { Metadata } from "next";
-import { ReportGroupView } from "@/features/reports/analytics/dashboard-view";
+import { Suspense } from "react";
+import { PageSkeleton } from "@/components/ui/states";
+import { ReportGroupRoute } from "@/features/reports/analytics/dashboard-view";
 
 export const metadata: Metadata = { title: "Reports" };
 
-// The address is only known when the page is asked for, so nothing is prerendered ahead of it.
-export const instant = false;
+// Static export: one placeholder page ("_") is built and Apache serves it for every group;
+// the real group is read from the address in the browser.
+export function generateStaticParams() {
+  return [{ group: "_" }];
+}
 
-export default async function Page({ params }: PageProps<"/reports/[group]">) {
-  const { group } = await params;
-
-  return <ReportGroupView group={group} />;
+export default function Page() {
+  return (
+    <Suspense fallback={<PageSkeleton />}>
+      <ReportGroupRoute />
+    </Suspense>
+  );
 }

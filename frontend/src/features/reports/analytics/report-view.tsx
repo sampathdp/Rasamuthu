@@ -9,6 +9,7 @@
 import { AlertCircle, ArrowDown, ArrowUp, ArrowUpDown, Banknote, BarChart3, Download, Hash, Percent, Printer, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathSegments } from "@/lib/use-path";
 import { useEffect, useState } from "react";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -17,7 +18,7 @@ import { KpiCard, KpiGrid, reportTable } from "@/components/erp/report-kit";
 import { PageHeader } from "@/components/ui/page";
 import { QueryGate } from "@/components/ui/query-gate";
 import { Notice } from "@/components/ui/states";
-import { api, buildPath, errorMessage } from "@/lib/api/client";
+import { api, downloadFile, errorMessage } from "@/lib/api/client";
 import { useQuery } from "@/lib/api/query";
 import { useIssuer } from "@/lib/api/resources";
 import { cn } from "@/lib/cn";
@@ -41,6 +42,12 @@ const KPI_TONES = ["accent", "info", "warning", "success", "danger"] as const;
 
 /** The server's largest page, and so the longest report that can be printed. */
 const PRINT_LIMIT = 5000;
+
+/** The report named in the address. The static export pre-renders one placeholder page, so the key is read in the browser. */
+export function ReportRoute() {
+  const [, , key = ""] = usePathSegments();
+  return <ReportView reportKey={key} />;
+}
 
 export function ReportView({ reportKey }: { reportKey: string }) {
   const catalogue = useCatalogue();
@@ -174,15 +181,24 @@ function Actions({
     }
   };
 
+  const exportAs = async (format: "csv" | "xlsx") => {
+    setProblem(null);
+    try {
+      await downloadFile(`reports/export/${definition.key}`, { ...applied, format }, `${definition.key}.${format}`);
+    } catch (error) {
+      setProblem(errorMessage(error));
+    }
+  };
+
   const link = (format: "csv" | "xlsx", text: string) => (
-    <a
-      href={buildPath(`reports/export/${definition.key}`, { ...applied, format })}
-      download
+    <button
+      type="button"
+      onClick={() => void exportAs(format)}
       className="inline-flex h-9 items-center gap-2 rounded-lg border border-border-strong bg-surface px-3.5 text-sm font-medium text-fg shadow-xs hover:bg-surface-2"
     >
       <Download className="size-4" aria-hidden />
       {text}
-    </a>
+    </button>
   );
 
   return (

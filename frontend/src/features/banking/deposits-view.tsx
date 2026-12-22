@@ -13,7 +13,7 @@ import { DetailList, PageHeader, StatCard, Toolbar } from "@/components/ui/page"
 import { QueryGate } from "@/components/ui/query-gate";
 import { EmptyState, Notice } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
-import { ApiError, api, buildPath, errorMessage, fetchAll } from "@/lib/api/client";
+import { ApiError, api, errorMessage, fetchAll, openFile } from "@/lib/api/client";
 import { invalidate, useQuery } from "@/lib/api/query";
 import { PATHS } from "@/lib/api/resources";
 import type { BankDeposit, DepositOptions } from "@/lib/api/types";
@@ -403,15 +403,14 @@ function DepositDrawer({ id, manage, onClose }: { id: string; manage: boolean; o
                   <ul className="space-y-1.5">
                     {d.slips.map((s) => (
                       <li key={s.id}>
-                        <a
+                        <button
+                          type="button"
                           className="inline-flex items-center gap-1.5 text-[13px] text-accent hover:underline"
-                          href={buildPath(`${PATHS.deposits}/${d.id}/slip/${s.id}`)}
-                          target="_blank"
-                          rel="noreferrer"
+                          onClick={() => openFile(`${PATHS.deposits}/${d.id}/slip/${s.id}`).catch((e) => toast.error("Could not open the slip", errorMessage(e)))}
                         >
                           <Paperclip className="size-3.5" aria-hidden />
                           {s.name} <span className="text-fg-subtle">({Math.max(1, Math.round(s.size_bytes / 1024))} KB)</span>
-                        </a>
+                        </button>
                       </li>
                     ))}
                   </ul>

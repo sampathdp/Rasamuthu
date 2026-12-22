@@ -2,7 +2,7 @@
 
 import { ChevronDown, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePath } from "@/lib/use-path";
 import { useState, useSyncExternalStore } from "react";
 import { cn } from "@/lib/cn";
 import { useSession } from "@/lib/session";
@@ -64,7 +64,7 @@ export function Sidebar({
   mobileOpen: boolean;
   onCloseMobile: () => void;
 }) {
-  const pathname = usePathname();
+  const pathname = usePath();
   const { can, user } = useSession();
   const sections = NAV.map((section) => ({
     ...section,

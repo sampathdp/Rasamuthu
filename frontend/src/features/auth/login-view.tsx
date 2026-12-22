@@ -1,10 +1,12 @@
 "use client";
 
 import { Download, LogIn, Smartphone } from "lucide-react";
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/form";
 import { Notice } from "@/components/ui/states";
+import { buildPath } from "@/lib/api/client";
+import { getToken, setToken } from "@/lib/api/token";
 import { mobileReleaseUrl, useLatestMobileRelease } from "@/lib/mobile-release";
 
 /** Only same-site paths are accepted as the post-login destination. */
@@ -20,6 +22,11 @@ export function LoginView() {
   const [error, setError] = useState<string | null>(null);
   const app = useLatestMobileRelease().data;
 
+  // Already signed in: go straight to the app.
+  useEffect(() => {
+    if (getToken()) window.location.replace(safeNext());
+  }, []);
+
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (!login.trim() || !password) {
@@ -29,10 +36,10 @@ export function LoginView() {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch("/api/session", {
+      const res = await fetch(buildPath("auth/login"), {
         method: "POST",
         headers: { "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ login: login.trim(), password }),
+        body: JSON.stringify({ login: login.trim(), password, device_name: "web" }),
       });
       const body = await res.json().catch(() => null);
       if (!res.ok) {
@@ -40,6 +47,13 @@ export function LoginView() {
         setBusy(false);
         return;
       }
+      const data = body?.data as { access_token?: string; expires_at?: string | null } | undefined;
+      if (!data?.access_token) {
+        setError("Sign-in failed.");
+        setBusy(false);
+        return;
+      }
+      setToken(data.access_token, data.expires_at ?? null);
       window.location.assign(safeNext());
     } catch {
       setError("Could not reach the server. Check your connection and try again.");

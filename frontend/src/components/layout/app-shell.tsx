@@ -2,19 +2,37 @@
 
 import { KeyRound } from "lucide-react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useState, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ToastProvider } from "@/components/ui/toast";
+import { hasToken, subscribeToken } from "@/lib/api/token";
 import { SIDEBAR_KEY } from "@/lib/config";
 import { SessionProvider, useSession } from "@/lib/session";
+import { usePath } from "@/lib/use-path";
 import { Sidebar } from "./sidebar";
 import { Topbar } from "./topbar";
 
+const noopSubscribe = () => () => undefined;
+
 export function AppShell({ children }: { children: ReactNode }) {
-  const pathname = usePathname();
-  if (pathname === "/login") {
+  const pathname = usePath();
+  const hydrated = useSyncExternalStore(noopSubscribe, () => true, () => false);
+  const signedIn = useSyncExternalStore(subscribeToken, hasToken, () => false);
+  const onLogin = pathname === "/login";
+
+  // The site is static, so there is no server to turn visitors away: without a stored token, go to sign-in.
+  // (Every API call is still authenticated by the backend; this is only a navigation convenience.)
+  useEffect(() => {
+    if (!hydrated || signedIn || onLogin) return;
+    const next = window.location.pathname + window.location.search;
+    const target = window.location.pathname.replace(/\/+$/, "") === "" ? "/login/" : `/login/?next=${encodeURIComponent(next)}`;
+    window.location.replace(target);
+  }, [hydrated, signedIn, onLogin]);
+
+  if (onLogin) {
     return <ToastProvider>{children}</ToastProvider>;
   }
+  if (!hydrated || !signedIn) return null;
   return (
     <SessionProvider enabled>
       <SignedInShell>{children}</SignedInShell>
@@ -90,7 +108,7 @@ const PROFILE_PATH = "/settings/profile";
  */
 function PasswordChangeGate({ children }: { children: ReactNode }) {
   const { user } = useSession();
-  const pathname = usePathname();
+  const pathname = usePath();
   const router = useRouter();
   const blocked = Boolean(user?.must_change_password) && pathname !== PROFILE_PATH;
 

@@ -1,8 +1,11 @@
 "use client";
 
+import { clearToken, getToken } from "@/lib/api/token";
+
 /*
- * Browser client for the ERP API. Requests go to the Next.js server (/api/v1/...), which adds
- * the session token and forwards them to Laravel. Errors arrive in the backend's envelope:
+ * Browser client for the ERP API. The site is a static export served on the same origin as the Laravel
+ * API, so requests go straight to /api/v1/... with the user's bearer token (in `next dev` a rewrite in
+ * next.config.ts forwards them to the backend). Errors arrive in the backend's envelope:
  *   { message, error: { code, details? }, request_id }
  */
 
@@ -32,6 +35,9 @@ export class ApiError extends Error {
   }
 }
 
+/** Optional absolute API origin for a build served from another host; empty means same origin. */
+const API_ORIGIN = (process.env.NEXT_PUBLIC_API_BASE_URL ?? "").replace(/\/+$/, "");
+
 export function buildPath(path: string, query?: Query): string {
   const clean = path.replace(/^\/+/, "");
   const params = new URLSearchParams();
@@ -40,7 +46,7 @@ export function buildPath(path: string, query?: Query): string {
     params.set(key, typeof value === "boolean" ? (value ? "1" : "0") : String(value));
   }
   const qs = params.toString();
-  return `/api/v1/${clean}${qs ? `?${qs}` : ""}`;
+  return `${API_ORIGIN}/api/v1/${clean}${qs ? `?${qs}` : ""}`;
 }
 
 function newIdempotencyKey(): string {
@@ -49,15 +55,31 @@ function newIdempotencyKey(): string {
     : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 }
 
+/** Sends the user to the sign-in page after the API rejected the token. */
+function endSession(): void {
+  clearToken();
+  if (typeof window !== "undefined" && window.location.pathname.replace(/\/+$/, "") !== "/login") {
+    const next = window.location.pathname + window.location.search + window.location.hash;
+    // A full page load drops every cached response of the old session.
+    // eslint-disable-next-line @next/next/no-location-assign-relative-destination
+    window.location.assign(`/login/?next=${encodeURIComponent(next)}`);
+  }
+}
+
+function authHeaders(): Record<string, string> {
+  const token = getToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
 async function request<T>(method: string, url: string, body?: unknown, idempotencyKey?: string): Promise<T> {
-  const headers: Record<string, string> = { Accept: "application/json" };
+  const headers: Record<string, string> = { Accept: "application/json", ...authHeaders() };
   const isForm = typeof FormData !== "undefined" && body instanceof FormData;
   if (body !== undefined && !isForm) headers["Content-Type"] = "application/json";
   if (method !== "GET") headers["Idempotency-Key"] = idempotencyKey ?? newIdempotencyKey();
 
   let res: Response;
   try {
-    res = await fetch(url, { method, headers, body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body), credentials: "same-origin" });
+    res = await fetch(url, { method, headers, body: body === undefined ? undefined : isForm ? (body as FormData) : JSON.stringify(body) });
   } catch {
     throw new ApiError(0, "NETWORK_ERROR", "Could not reach the server. Check your connection and try again.");
   }
@@ -66,12 +88,7 @@ async function request<T>(method: string, url: string, body?: unknown, idempoten
   const json = await res.json().catch(() => null);
 
   if (!res.ok) {
-    if (res.status === 401 && typeof window !== "undefined" && window.location.pathname !== "/login") {
-      const next = window.location.pathname + window.location.search + window.location.hash;
-      // A full page load drops every cached response of the old session.
-      // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-      window.location.assign(`/login?next=${encodeURIComponent(next)}`);
-    }
+    if (res.status === 401) endSession();
     throw new ApiError(
       res.status,
       json?.error?.code ?? "SERVER_ERROR",
@@ -93,6 +110,52 @@ export const api = {
   patch: <T>(path: string, body: unknown) => request<T>("PATCH", buildPath(path), body),
   del: <T>(path: string) => request<T>("DELETE", buildPath(path)),
 };
+
+/** Downloads a file endpoint with the user's token (a plain link cannot carry the Authorization header). */
+export async function fetchFile(path: string, query?: Query): Promise<{ blob: Blob; filename: string | null }> {
+  let res: Response;
+  try {
+    res = await fetch(buildPath(path, query), { headers: authHeaders() });
+  } catch {
+    throw new ApiError(0, "NETWORK_ERROR", "Could not reach the server. Check your connection and try again.");
+  }
+  if (!res.ok) {
+    if (res.status === 401) endSession();
+    const json = await res.json().catch(() => null);
+    throw new ApiError(res.status, json?.error?.code ?? "SERVER_ERROR", json?.message ?? `Request failed (${res.status}).`, json?.error?.details ?? {}, json?.request_id ?? null);
+  }
+  const disposition = res.headers.get("content-disposition") ?? "";
+  const match = /filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disposition);
+  return { blob: await res.blob(), filename: match ? decodeURIComponent(match[1]) : null };
+}
+
+/** Saves a file endpoint to disk. */
+export async function downloadFile(path: string, query: Query | undefined, fallbackName: string): Promise<void> {
+  const { blob, filename } = await fetchFile(path, query);
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename ?? fallbackName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+/** Opens a file endpoint (an image, a PDF) in a new tab. The tab is opened first so popup blockers allow it. */
+export async function openFile(path: string, query?: Query): Promise<void> {
+  const tab = window.open("", "_blank");
+  try {
+    const { blob } = await fetchFile(path, query);
+    const url = URL.createObjectURL(blob);
+    if (tab) tab.location.href = url;
+    else window.location.assign(url);
+    setTimeout(() => URL.revokeObjectURL(url), 5 * 60_000);
+  } catch (error) {
+    tab?.close();
+    throw error;
+  }
+}
 
 /** Unwraps `{ data }`. */
 export async function data<T>(promise: Promise<{ data: T }>): Promise<T> {
