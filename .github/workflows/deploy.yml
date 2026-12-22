@@ -14,8 +14,12 @@ name: Deploy to Production
 #
 # Uploading thousands of files one by one over FTPS is slow and the host drops the connection, so CI builds
 # ONE zip, uploads it together with a one-shot installer (.github/deploy/_deploy.php) and triggers the
-# installer over HTTPS. The installer unpacks the release, swaps the code directories, rebuilds the Laravel
-# caches, removes leftovers of the old Node.js/ops.php layout and deletes itself. It never touches the database.
+# installer over HTTPS. The installer unpacks the release, swaps the code directories, runs the database
+# migrations, rebuilds the Laravel caches and deletes itself.
+#
+# First install on an empty server: create rasamuthu/backend/.env by hand (database credentials, APP_KEY),
+# then run this workflow manually with first_install ticked (and admin_username to create the super
+# administrator; the generated password is printed once in the "Install release" log).
 #
 # Secrets:   FTP_HOST, FTP_USERNAME, FTP_PASSWORD
 #            DEPLOY_TOKEN   random string, >= 40 chars (openssl rand -hex 32)
@@ -31,6 +35,14 @@ on:
     branches: [main]
   workflow_dispatch:
     inputs:
+      first_install:
+        description: "First install: seed reference data, roles and permissions"
+        type: boolean
+        default: false
+      admin_username:
+        description: "First install: also create this super administrator (generated password is printed once in the log)"
+        type: string
+        default: ""
       build_mobile:
         description: "Build and publish the Android app even if Mobile/ did not change"
         type: boolean
@@ -296,9 +308,16 @@ jobs:
       - name: Install release on the server
         env:
           DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
+          FIRST_INSTALL: ${{ github.event_name == 'workflow_dispatch' && inputs.first_install }}
+          ADMIN_USERNAME: ${{ github.event_name == 'workflow_dispatch' && inputs.admin_username || '' }}
         run: |
+          args=()
+          if [ "$FIRST_INSTALL" = "true" ]; then
+            args+=(--data-urlencode "first_install=1")
+            [ -z "$ADMIN_USERNAME" ] || args+=(--data-urlencode "admin_username=$ADMIN_USERNAME")
+          fi
           out=$(curl -sS --proto '=https' --tlsv1.2 --max-time 900 -w $'\n%{http_code}' -X POST \
-            -H "X-Deploy-Token: $DEPLOY_TOKEN" "${SITE_URL%/}/_deploy.php")
+            -H "X-Deploy-Token: $DEPLOY_TOKEN" "${args[@]}" "${SITE_URL%/}/_deploy.php")
           code=$(printf '%s' "$out" | tail -n1)
           printf '%s\n' "$out" | sed '$d'
           if [ "$code" != "200" ]; then
@@ -312,11 +331,14 @@ jobs:
           echo "GET /up -> $code"
           [ "$code" = "200" ] || { echo "::error::Laravel health check failed (is rasamuthu/backend/.env on the server?)"; exit 1; }
 
-      - name: Smoke test (frontend)
+      - name: Smoke test (frontend and API)
         run: |
           code=$(curl -sSL --proto '=https' --tlsv1.2 -o /dev/null -w '%{http_code}' "${SITE_URL%/}/login/")
           echo "GET /login/ -> $code"
           [ "$code" = "200" ] || { echo "::error::frontend did not answer 200 on /login/"; exit 1; }
+          code=$(curl -sS --proto '=https' --tlsv1.2 -o /dev/null -w '%{http_code}' "${SITE_URL%/}/sanctum/csrf-cookie")
+          echo "GET /sanctum/csrf-cookie -> $code"
+          [ "$code" = "204" ] || { echo "::error::API did not answer 204 on /sanctum/csrf-cookie"; exit 1; }
 
   # ---------------------------------------------------------------------------------------------------------
   # Android app: built only when this push changed Mobile/ (or on a manual run with build_mobile ticked).
@@ -404,7 +426,7 @@ jobs:
           printf '%s' "$KEYSTORE" | base64 -d > release.jks
           printf 'storeFile=release.jks\nstorePassword=%s\nkeyAlias=%s\nkeyPassword=%s\n' "$PASSWORD" "$ALIAS" "$PASSWORD" > key.properties
 
-      # versionName comes from pubspec.yaml (e.g. 1.0.0); versionCode is the workflow run number, which only
+      # versionName comes from pubspec.yaml (e.g. 1.0.1); versionCode is the workflow run number, which only
       # grows, so each published build installs over the previous one. The API is on the site's own origin.
       - name: Build release APK
         if: steps.changes.outputs.build == 'true'

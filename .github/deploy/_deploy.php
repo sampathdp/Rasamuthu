@@ -4,20 +4,24 @@
  *
  * CI uploads release.zip (next to the document root, never inside it) and this file (into the document
  * root), POSTs here with the deploy token over HTTPS, and this script unpacks the release, swaps the code
- * directories in place, rebuilds the Laravel caches and deletes itself and the zip. It never touches the
- * database: run migrations and seeders yourself when a release needs them.
+ * directories in place, migrates the database, rebuilds the Laravel caches and deletes itself and the zip.
  *
  * Layout on the server (all relative to the document root, i.e. the folder this file is in):
  *   .                      static Next.js export (site/ in the zip) + laravel.php, the API entry point
+ *   downloads/mobile       Android APK + latest.json, published by the workflow; never touched here
  *   __APP_DIR_REL__        Laravel application (app/ in the zip), outside the document root; its .env
  *                          is created by hand on the server and is never written or overwritten here
  *   ../release.zip         the uploaded release
  *
- * - Leftovers of the old layout (Laravel's public/ files and ops.php in <docroot>/backend/) are removed; the
- *   Android downloads found there move to <docroot>/downloads. The old Node.js app folder is not touched.
  * - Directories in SITE_REPLACE / APP_REPLACE are swapped whole (no stale files left behind).
  * - Everything else is merged: files are overwritten, nothing on the server is deleted. That keeps
- *   storage/ (uploads, logs, sessions) intact.
+ *   storage/ (uploads, logs, sessions) and downloads/ intact.
+ *
+ * POST fields (all optional): first_install=1, admin_username, admin_email
+ *   first_install runs DatabaseSeeder (production-safe reference data, roles and permissions, never demo
+ *   data). With admin_username it also creates the super administrator with a generated password that is
+ *   printed once in the log; the account must change it at first sign-in. Both steps refuse to run once
+ *   any user exists.
  *
  * __TOKEN_SHA256__ and __APP_DIR_REL__ are replaced at build time.
  */
@@ -113,41 +117,15 @@ function install_tree(string $src, string $dst, string $rel, array $replace): vo
 }
 
 /**
- * The previous layout served Laravel from <docroot>/backend/ (with ops.php, a maintenance endpoint that must not
- * stay online) and the APK from <docroot>/backend/downloads/. Now Laravel is reached through laravel.php and the
- * downloads live in <docroot>/downloads.
- */
-function remove_legacy(string $root, array &$log): void
-{
-    $old = "$root/backend";
-    if (!is_dir($old)) {
-        return;
-    }
-    if (is_dir("$old/downloads") && !file_exists("$root/downloads") && @rename("$old/downloads", "$root/downloads")) {
-        $log[] = 'moved backend/downloads to downloads';
-    }
-    foreach (['index.php', 'ops.php', '.htaccess', 'robots.txt', 'favicon.ico'] as $file) {
-        if (is_file("$old/$file") && @unlink("$old/$file")) {
-            $log[] = "removed legacy backend/$file";
-        }
-    }
-    if (@rmdir($old)) {
-        $log[] = 'removed empty legacy folder backend/';
-    } else {
-        $log[] = 'WARNING: backend/ still holds files (delete it by hand if it is not needed)';
-    }
-}
-
-/**
- * Laravel caches, in-process (shared hosting often disables exec()).
- * Failing to build the caches does not fail the deploy: the partial caches are removed and Laravel runs
- * uncached. The config cache bakes in the .env file, so after editing the server's .env, deploy again
- * (or delete bootstrap/cache/config.php) for the change to take effect.
+ * Database and caches, in-process (shared hosting often disables exec()).
+ * A failed migration or seeding step fails the deploy. Failing to build the caches does not: the partial
+ * caches are removed and Laravel runs uncached. The config cache bakes in the .env file, so after editing
+ * the server's .env, deploy again (or delete bootstrap/cache/config.php) for the change to take effect.
  */
 function finish_laravel(string $app, array &$log): void
 {
     if (!is_file("$app/.env")) {
-        $log[] = 'WARNING: no .env in the app folder - caches skipped; the API will not work until it exists';
+        $log[] = 'WARNING: no .env in the app folder - migrations and caches skipped; the API will not work until it exists';
         return;
     }
     require_once "$app/vendor/autoload.php";
@@ -161,6 +139,26 @@ function finish_laravel(string $app, array &$log): void
         }
         return trim($kernel->output());
     };
+
+    $log[] = 'migrate: ' . $run('migrate', ['--force' => true]);
+
+    if (($_POST['first_install'] ?? '') === '1') {
+        if (App\Modules\Identity\Models\User::withTrashed()->exists()) {
+            $log[] = 'first install skipped: users already exist';
+        } else {
+            $run('db:seed', ['--force' => true]);
+            $log[] = 'seeded reference data, roles and permissions';
+            $username = trim((string) ($_POST['admin_username'] ?? ''));
+            if ($username !== '') {
+                $options = ['--username' => $username, '--generate-password' => true];
+                $email = strtolower(trim((string) ($_POST['admin_email'] ?? '')));
+                if ($email !== '') {
+                    $options['--email'] = $email;
+                }
+                $log[] = 'create-admin: ' . $run('erp:create-admin', $options);
+            }
+        }
+    }
 
     try {
         foreach (['config:cache', 'route:cache', 'event:cache'] as $command) {
@@ -208,7 +206,6 @@ try {
         file_put_contents("$root/.htaccess", "\n" . $phpBlock, FILE_APPEND);
         $log[] = 'kept the cPanel PHP handler block in .htaccess';
     }
-    remove_legacy($root, $log);
     install_tree("$stage/app", $appDir, '', APP_REPLACE);
     foreach (APP_WRITABLE as $dir) {
         ensure_dir("$appDir/$dir");
