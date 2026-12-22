@@ -13,6 +13,8 @@
  *                          is created by hand on the server and is never written or overwritten here
  *   ../release.zip         the uploaded release
  *
+ * - Leftovers of the old layout (Laravel's public/ files and ops.php in <docroot>/backend/) are removed; the
+ *   Android downloads found there move to <docroot>/downloads. The old Node.js app folder is not touched.
  * - Directories in SITE_REPLACE / APP_REPLACE are swapped whole (no stale files left behind).
  * - Everything else is merged: files are overwritten, nothing on the server is deleted. That keeps
  *   storage/ (uploads, logs, sessions) intact.
@@ -111,6 +113,32 @@ function install_tree(string $src, string $dst, string $rel, array $replace): vo
 }
 
 /**
+ * The previous layout served Laravel from <docroot>/backend/ (with ops.php, a maintenance endpoint that must not
+ * stay online) and the APK from <docroot>/backend/downloads/. Now Laravel is reached through laravel.php and the
+ * downloads live in <docroot>/downloads.
+ */
+function remove_legacy(string $root, array &$log): void
+{
+    $old = "$root/backend";
+    if (!is_dir($old)) {
+        return;
+    }
+    if (is_dir("$old/downloads") && !file_exists("$root/downloads") && @rename("$old/downloads", "$root/downloads")) {
+        $log[] = 'moved backend/downloads to downloads';
+    }
+    foreach (['index.php', 'ops.php', '.htaccess', 'robots.txt', 'favicon.ico'] as $file) {
+        if (is_file("$old/$file") && @unlink("$old/$file")) {
+            $log[] = "removed legacy backend/$file";
+        }
+    }
+    if (@rmdir($old)) {
+        $log[] = 'removed empty legacy folder backend/';
+    } else {
+        $log[] = 'WARNING: backend/ still holds files (delete it by hand if it is not needed)';
+    }
+}
+
+/**
  * Laravel caches, in-process (shared hosting often disables exec()).
  * Failing to build the caches does not fail the deploy: the partial caches are removed and Laravel runs
  * uncached. The config cache bakes in the .env file, so after editing the server's .env, deploy again
@@ -180,6 +208,7 @@ try {
         file_put_contents("$root/.htaccess", "\n" . $phpBlock, FILE_APPEND);
         $log[] = 'kept the cPanel PHP handler block in .htaccess';
     }
+    remove_legacy($root, $log);
     install_tree("$stage/app", $appDir, '', APP_REPLACE);
     foreach (APP_WRITABLE as $dir) {
         ensure_dir("$appDir/$dir");
