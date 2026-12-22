@@ -6,7 +6,7 @@ import { useQuery } from "@/lib/api/query";
  * Where the deploy workflow publishes the Android build: the "Publish Android app" job uploads
  * the APK and latest.json to the Laravel public folder, which the web server serves as plain files.
  */
-export const MOBILE_DOWNLOADS_PATH = process.env.NEXT_PUBLIC_MOBILE_DOWNLOADS_PATH ?? "/backend/downloads/mobile";
+export const MOBILE_DOWNLOADS_PATH = process.env.NEXT_PUBLIC_MOBILE_DOWNLOADS_PATH ?? "/downloads/mobile";
 
 /** latest.json, written by the deploy workflow next to the APK. */
 export interface MobileRelease {
