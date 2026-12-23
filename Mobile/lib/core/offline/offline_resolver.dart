@@ -49,7 +49,8 @@ class OfflineResolver {
     if (path == 'collections/payment-methods') return {'data': await _store.list('payment_methods')};
     if (path == 'collections/cash-bank-accounts') return {'data': await _store.list('collection_accounts')};
     if (path == 'master-data/customers') return _customers(q);
-    if (path == 'master-data/sales-routes') return _page(await _salesRoutes(), q);
+    if (path == 'master-data/branches') return _page(await _choices('branches', 'branch'), q);
+    if (path == 'master-data/sales-routes') return _page(await _choices('sales_routes', 'sales_route'), q);
     if (path == 'master-data/products') return _products(q);
     if (path == 'master-data/product-categories') return _page(await _store.list('categories'), q);
     if (path == 'master-data/warehouses') return _warehouses(q);
@@ -126,14 +127,17 @@ class OfflineResolver {
     };
   }
 
-  /// The routes of the saved customers: the download has no route list of its own.
-  Future<List<Map<String, dynamic>>> _salesRoutes() async {
-    final routes = <Object?, Map<String, dynamic>>{};
+  /// The saved branches or routes. A download made before they were part of it has no
+  /// [section]; the ones named by the saved customers are used then.
+  Future<List<Map<String, dynamic>>> _choices(String section, String customerField) async {
+    final saved = await _store.list(section);
+    if (saved.isNotEmpty) return saved;
+    final found = <Object?, Map<String, dynamic>>{};
     for (final customer in await _store.list('customers')) {
-      final route = asMap(customer['sales_route']);
-      if (route != null) routes[route['id']] = route;
+      final choice = asMap(customer[customerField]);
+      if (choice != null) found[choice['id']] = choice;
     }
-    return routes.values.toList()..sort((a, b) => (asString(a['name']) ?? '').compareTo(asString(b['name']) ?? ''));
+    return found.values.toList()..sort((a, b) => (asString(a['name']) ?? '').compareTo(asString(b['name']) ?? ''));
   }
 
   Future<Map<String, dynamic>> _products(Map<String, dynamic> q) async {

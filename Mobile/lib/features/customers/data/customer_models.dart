@@ -75,6 +75,7 @@ class Customer {
     this.notes,
     this.contacts = const [],
     this.addresses = const [],
+    this.unsent = false,
   });
 
   final String id;
@@ -100,6 +101,9 @@ class Customer {
   final String? notes;
   final List<CustomerContact> contacts;
   final List<CustomerAddress> addresses;
+
+  /// Added on this phone and, as far as this copy knows, not yet confirmed by the server.
+  final bool unsent;
 
   bool get isActive => status == 'active';
   bool get hasCoordinates => latitude != null && longitude != null;
@@ -144,6 +148,7 @@ class Customer {
       notes: asString(j['notes']),
       contacts: asMapList(j['contacts']).map(CustomerContact.fromJson).toList(),
       addresses: asMapList(j['addresses']).map(CustomerAddress.fromJson).toList(),
+      unsent: asBool(j['unsent']),
     );
   }
 }
@@ -162,6 +167,7 @@ class CustomerSummary {
     this.lastReceiptAmount,
     this.openingBalance,
     this.openingOutstanding,
+    this.openingDate,
     this.openingBalanceEditable = false,
   });
 
@@ -170,6 +176,9 @@ class CustomerSummary {
 
   /// What is still open of a debit opening balance: the amount less what receipts have paid of it.
   final String? openingOutstanding;
+
+  /// The date (YYYY-MM-DD) the opening balance is outstanding since.
+  final String? openingDate;
 
   /// Whether the server still allows an entered opening balance to be corrected.
   final bool openingBalanceEditable;
@@ -189,6 +198,7 @@ class CustomerSummary {
     return CustomerSummary(
       openingBalance: asString(asMap(j['opening_balance'])?['amount']),
       openingOutstanding: asString(asMap(j['opening_balance'])?['outstanding']),
+      openingDate: asString(asMap(j['opening_balance'])?['date']),
       openingBalanceEditable: asMap(j['opening_balance'])?['editable'] == true,
       outstandingBalance: asString(j['outstanding_balance']),
       invoiceCount: asInt(j['invoice_count']) ?? 0,

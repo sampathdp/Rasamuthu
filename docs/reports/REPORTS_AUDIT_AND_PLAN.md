@@ -7,7 +7,7 @@ Date: 2026-12-20. Scope: `backend/` (Laravel 13) and `frontend/` (Next.js 16). T
 | Report | API | Web screen |
 |---|---|---|
 | Sales summary (day, customer, representative, route, origin) | `GET reports/sales-summary` | Yes |
-| Daily summary (sales, returns, collections of one day) | `GET reports/daily-summary` | No (mobile) |
+| Daily summary (sales, returns, collections of one day; cash split into same-day sales, old bills and advances, in total and per customer) | `GET reports/daily-summary` | No (mobile) |
 | Item-wise sales | `GET reports/item-sales` | No (mobile) |
 | Receivables ageing by customer | `GET reports/receivables-aging` | Partly (Customer Outstanding) |
 | Trial balance, general ledger, profit and loss, balance sheet | `GET accounting/reports/*` | No |

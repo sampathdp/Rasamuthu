@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 
 import '../../../core/theme/app_theme.dart';
@@ -65,10 +66,45 @@ class _DailySummaryScreenState extends ConsumerState<DailySummaryScreen> {
           InfoRow('Of which against credit', money(s.creditCollections)),
           InfoRow('Total collections', money(s.totalCollections), emphasize: true),
         ]),
+        if (s.cash case final cash?)
+          _card('Cash collected', '', [
+            InfoRow("From the day's sales", moneyDec(cash.todaySales)),
+            InfoRow('From old bills', moneyDec(cash.oldBills)),
+            if (!cash.advance.isZero) InfoRow('Advance (no bill)', moneyDec(cash.advance)),
+            InfoRow('Total cash', moneyDec(cash.total), emphasize: true),
+          ]),
+        if (s.cashByCustomer.isNotEmpty)
+          _card('Cash by customer', '${s.cashByCustomer.length} cust.', [for (final c in s.cashByCustomer) _customerRow(c.id, c.name, c.cash)]),
         _card('Returns', '${s.returns} ret.', [
           InfoRow('Total returns', money(s.returnsTotal), emphasize: true),
         ]),
       ];
+
+  /// A customer's cash of the day and what it paid. Opens the customer.
+  Widget _customerRow(String id, String name, CashCollections cash) => InkWell(
+        onTap: () => context.push('/customers/$id'),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(name, style: const TextStyle(fontWeight: FontWeight.w600)),
+                const SizedBox(height: 2),
+                Text(
+                  [
+                    if (!cash.todaySales.isZero) "Day's sales ${moneyDec(cash.todaySales)}",
+                    if (!cash.oldBills.isZero) 'Old bills ${moneyDec(cash.oldBills)}',
+                    if (!cash.advance.isZero) 'Advance ${moneyDec(cash.advance)}',
+                  ].join('\n'),
+                  style: const TextStyle(color: AppColors.fgMuted, fontSize: 12.5),
+                ),
+              ]),
+            ),
+            const SizedBox(width: 12),
+            Text(moneyDec(cash.total), style: const TextStyle(fontWeight: FontWeight.w700, fontFeatures: [FontFeature.tabularFigures()])),
+          ]),
+        ),
+      );
 
   Widget _card(String title, String count, List<Widget> rows) => Padding(
         padding: const EdgeInsets.only(bottom: 8),

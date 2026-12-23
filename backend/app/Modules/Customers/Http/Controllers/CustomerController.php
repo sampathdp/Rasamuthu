@@ -129,6 +129,7 @@ class CustomerController extends Controller
     /**
      * Set the customer's opening balance. A later call corrects it while editing is allowed
      * ("erp.customer_opening_balance_editable"); otherwise it is accepted once (409 afterwards).
+     * Without a date a new balance is dated today and an existing one keeps its date.
      */
     public function storeOpeningBalance(StoreCustomerOpeningBalanceRequest $request, Customer $customer, CustomerOpeningBalanceService $openingBalances): JsonResponse
     {
@@ -137,7 +138,7 @@ class CustomerController extends Controller
         return ApiResponse::success($openingBalances->set(
             $customer,
             (string) $request->validated('amount'),
-            $request->validated('date') ?? now()->toDateString(),
+            $request->validated('date'),
         ), 201);
     }
 

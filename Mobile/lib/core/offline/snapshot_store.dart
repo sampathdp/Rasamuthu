@@ -21,6 +21,8 @@ class SnapshotStore {
   static const sections = [
     'customers',
     'customer_balances',
+    'branches',
+    'sales_routes',
     'products',
     'categories',
     'warehouses',
@@ -96,6 +98,26 @@ class SnapshotStore {
     final db = await _db.db;
     await db.insert('snapshot', {'section': section, 'json': jsonEncode(value)}, conflictAlgorithm: ConflictAlgorithm.replace);
     _memory[section] = value;
+  }
+
+  /// Adds a customer created on this phone to the saved copy, or replaces it after a correction,
+  /// so it can be found and billed offline. The saved balance moves by the change in the opening
+  /// balance; bills already added to it stay.
+  Future<void> putCustomer(Map<String, dynamic> customer, {String? opening, String? previousOpening}) async {
+    if (!await hasData) return;
+    final id = asString(customer['id'])!;
+    String name(Map<String, dynamic> c) => (asString(c['name']) ?? '').toLowerCase();
+    await _write('customers', [...(await list('customers')).where((c) => c['id'] != id), customer]..sort((a, b) => name(a).compareTo(name(b))));
+    final balances = Map<String, dynamic>.from(await map('customer_balances'));
+    balances[id] = (Dec.parse(asString(balances[id])) + Dec.parse(opening) - Dec.parse(previousOpening)).toFixed(2);
+    await _write('customer_balances', balances);
+  }
+
+  /// Takes back [putCustomer], for a refused customer the representative gave up on.
+  Future<void> removeCustomer(String id) async {
+    if (!await hasData) return;
+    await _write('customers', (await list('customers')).where((c) => c['id'] != id).toList());
+    await _write('customer_balances', Map<String, dynamic>.from(await map('customer_balances'))..remove(id));
   }
 
   /// Takes a sold invoice out of the saved stock and, for a credit sale, adds it to the

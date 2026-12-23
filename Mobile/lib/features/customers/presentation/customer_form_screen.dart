@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart' hide Ref;
@@ -7,13 +8,20 @@ import 'package:ulid/ulid.dart';
 
 import '../../../core/errors/api_exception.dart';
 import '../../../core/offline/snapshot_controller.dart';
+import '../../../core/providers.dart';
+import '../../../core/sync/sync_client.dart';
+import '../../../core/sync/sync_coordinator.dart';
+import '../../../core/utils/format.dart';
 import '../../../core/utils/json.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../authentication/application/session_controller.dart';
+import '../../authentication/data/auth_models.dart';
+import '../../invoices/data/invoice_outbox.dart';
 import '../data/customer_models.dart';
 import '../data/customer_repository.dart';
 
-/// Adds a customer, or edits one when [customerId] is given. Needs a connection.
+/// Adds a customer, or edits one when [customerId] is given. An approved phone can add a customer
+/// without a connection; editing needs one, except to correct a customer the server refused.
 class CustomerFormScreen extends ConsumerWidget {
   const CustomerFormScreen({super.key, this.customerId});
 
@@ -51,6 +59,10 @@ class _CustomerFormState extends ConsumerState<_CustomerForm> {
   /// create it twice.
   final _requestId = Ulid().toString();
 
+  /// The public id of a customer added through the outbox, chosen here so it can be billed
+  /// before the server has it.
+  final _newId = SyncClient.newId();
+
   /// Form values as they were opened, keyed by API field name.
   late final Map<String, String> _initial = {
     'name': widget.customer?.name ?? '',
@@ -78,6 +90,10 @@ class _CustomerFormState extends ConsumerState<_CustomerForm> {
 
   /// The signed opening balance the customer already has, once it is filled into the fields.
   double? _currentOpening;
+
+  /// The date (YYYY-MM-DD) the opening balance is outstanding since; null means today for a new one.
+  String? _openingDate;
+  String? _currentOpeningDate;
   final _openingRequestId = Ulid().toString();
 
   /// Set once a new customer exists, so saving again after a later step failed does not add it twice.
@@ -153,14 +169,151 @@ class _CustomerFormState extends ConsumerState<_CustomerForm> {
     final amount = double.tryParse(_openingAmount.text.trim());
     if (amount == null || amount < 0) return null;
     final signed = _weOweCustomer && amount > 0 ? -amount : amount;
-    if (signed == (_currentOpening ?? 0)) return null;
+    if (signed == (_currentOpening ?? 0) && (signed == 0 || !_openingDateChanged)) return null;
     return signed.toStringAsFixed(2);
+  }
+
+  bool get _openingDateChanged => _openingDate != _currentOpeningDate;
+
+  Future<void> _pickOpeningDate() async {
+    final today = DateTime.parse(todayColombo());
+    final current = DateTime.tryParse(_openingDate ?? '') ?? today;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current.isAfter(today) ? today : current,
+      firstDate: DateTime(2000),
+      lastDate: today,
+    );
+    if (picked != null && mounted) setState(() => _openingDate = picked.toIso8601String().substring(0, 10));
+  }
+
+  /// Everything entered, for a customer the server does not have yet. [refused] is the entry
+  /// being corrected.
+  Map<String, dynamic> _outboxPayload(String id, OutboxEntry? refused) {
+    final session = ref.read(sessionProvider);
+    final line1 = _text('line1');
+    final amount = double.tryParse(_openingAmount.text.trim()) ?? 0;
+    // While the refused opening balance is not on screen, it was not changed either.
+    final kept = refused == null || _currentOpening != null || amount != 0 ? null : asMap(asMap(jsonDecode(refused.payloadJson))?['opening_balance']);
+    final opening = amount == 0
+        ? kept
+        : {'amount': (_weOweCustomer ? -amount : amount).toStringAsFixed(2), 'date': _openingDate ?? todayColombo()};
+    return {
+      'id': id,
+      for (final key in const ['name', 'business_name', 'phone', 'email', 'vat_registration_number', 'notes'])
+        if (_text(key).isNotEmpty) key: _text(key),
+      'branch_id': _branchId,
+      'sales_route_id': ?_routeId,
+      if (line1.isNotEmpty)
+        'addresses': [
+          {'address_type': 'billing', 'line1': line1, 'city': _text('city').isEmpty ? null : _text('city'), 'is_default': true},
+        ],
+      if (_creditAllowed && session.can('master_data.customers.manage_credit'))
+        'credit': {
+          'credit_limit': double.parse(_creditLimit.text.trim()).toStringAsFixed(2),
+          'credit_days': int.parse(_creditDays.text.trim()),
+        },
+      if (session.can('master_data.customers.manage_opening_balance')) 'opening_balance': ?opening,
+    };
+  }
+
+  /// [payload] in the shape of the server's customer, for the lists and invoices on this phone.
+  Map<String, dynamic> _savedCopy(Map<String, dynamic> payload) {
+    Map<String, dynamic>? named(List<Ref>? options, Ref? current, String? id) =>
+        [...?options, ?current].where((r) => r.id == id).firstOrNull?.toJson();
+    final credit = asMap(payload['credit']);
+    return {
+      ...payload,
+      // The server assigns the real code.
+      'code': 'NEW',
+      'status': 'active',
+      'unsent': true,
+      'branch': named(ref.read(customerBranchesProvider).valueOrNull, widget.customer?.branch, _branchId),
+      'sales_route': named(ref.read(customerRoutesProvider).valueOrNull, widget.customer?.salesRoute, _routeId),
+      'credit': {'is_credit_allowed': credit != null, 'credit_limit': credit?['credit_limit'] ?? '0.00', 'credit_days': credit?['credit_days'] ?? 0},
+    };
+  }
+
+  /// Saves the customer on the phone and sends it when there is a connection. A customer the
+  /// server refused keeps its id, so the documents already made for it still fit.
+  Future<void> _saveToOutbox(OutboxEntry? refused) async {
+    if (refused != null && refused.status != OutboxStatus.rejected) {
+      setState(() => _error = 'This customer is still being sent. It can be changed once the server has it.');
+      return;
+    }
+    if (_branchId == null) {
+      setState(() => _error = 'Choose a branch.');
+      return;
+    }
+    final outbox = ref.read(customerOutboxProvider);
+    final store = ref.read(snapshotStoreProvider);
+    final sync = ref.read(syncCoordinatorProvider.notifier);
+    final id = refused?.serverId ?? _newId;
+    final payload = _outboxPayload(id, refused);
+    final copy = _savedCopy(payload);
+    final entry = await outbox.enqueue(payload: payload, summary: {'customer_name': payload['name'], 'customer': copy}, serverId: id);
+    if (refused != null) await outbox.discardRejected(refused.clientTransactionId);
+    // With no network the customer simply stays saved; the coordinator sends it later.
+    final outcome = !mounted || ref.read(syncCoordinatorProvider).offline
+        ? SubmitOutcome(entry: entry)
+        : await outbox.send(entry.clientTransactionId);
+    if (outcome.rejected && refused == null) {
+      // Nothing was recorded: drop the entry so the corrected customer is sent fresh.
+      await outbox.discardRejected(entry.clientTransactionId);
+    } else if (!outcome.confirmed) {
+      await store.putCustomer(copy, opening: openingAmountOf(entry), previousOpening: refused == null ? null : openingAmountOf(refused));
+    }
+    if (!mounted) return;
+    ref.read(customerRevisionProvider.notifier).state++;
+    if (outcome.rejected) {
+      setState(() => _error = friendlyMessageFor(outcome.entry.errorCode, outcome.entry.errorMessage ?? 'The customer was not accepted.'));
+      return;
+    }
+    if (outcome.confirmed) {
+      unawaited(ref.read(snapshotControllerProvider.notifier).refresh(force: true));
+      // The documents that waited for the corrected customer.
+      if (refused != null) unawaited(sync.syncNow());
+    }
+    _finish(id, outcome.confirmed ? '${payload['name']} saved' : 'Saved on this phone. It will be sent when the connection is back.');
+  }
+
+  void _finish(String id, String message) {
+    ref.invalidate(customerProvider(id));
+    ref.invalidate(customerSummaryProvider(id));
+    ref.invalidate(customerCreditProvider(id));
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    if (widget.customer == null) {
+      context.pushReplacement('/customers/$id');
+    } else {
+      context.pop();
+    }
   }
 
   Future<void> _submit() async {
     if (_busy || !(_form.currentState?.validate() ?? false)) return;
     FocusScope.of(context).unfocus();
     final customer = widget.customer;
+    final session = ref.read(sessionProvider);
+    if (customer == null ? session.deviceActive && session.can(Perm.mobileSync) : customer.unsent) {
+      setState(() {
+        _busy = true;
+        _error = null;
+      });
+      try {
+        final refused = customer == null ? null : await ref.read(customerOutboxProvider).unconfirmedCustomer(customer.id);
+        if (!mounted) return;
+        if (customer == null || refused != null) {
+          await _saveToOutbox(refused);
+          return;
+        }
+        // The server has it meanwhile: this is an ordinary edit.
+      } catch (e) {
+        if (mounted) setState(() => _error = 'Could not save the customer: $e');
+        return;
+      } finally {
+        if (mounted) setState(() => _busy = false);
+      }
+    }
     final body = _payload();
     final creditChanged = _creditChanged;
     final opening = _opening;
@@ -188,20 +341,14 @@ class _CustomerFormState extends ConsumerState<_CustomerForm> {
             days: _creditAllowed ? int.tryParse(_creditDays.text.trim()) : null);
       }
       // Last, because it may be possible to post it only once.
-      if (opening != null) await repo.postOpeningBalance(saved.id, opening, requestId: _openingRequestId);
+      if (opening != null) {
+        await repo.postOpeningBalance(saved.id, opening, date: _openingDateChanged ? _openingDate : null, requestId: _openingRequestId);
+      }
       if (!mounted) return;
-      ref.invalidate(customerProvider(saved.id));
-      ref.invalidate(customerSummaryProvider(saved.id));
-      ref.invalidate(customerCreditProvider(saved.id));
       ref.read(customerRevisionProvider.notifier).state++;
       // So the customer can be billed offline without waiting for tomorrow's download.
       unawaited(ref.read(snapshotControllerProvider.notifier).refresh(force: true));
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${saved.name} saved')));
-      if (customer == null) {
-        context.pushReplacement('/customers/${saved.id}');
-      } else {
-        context.pop();
-      }
+      _finish(saved.id, '${saved.name} saved');
     } on ApiException catch (e) {
       if (mounted) {
         setState(() => _error = e.code == 'VALIDATION_FAILED' && e.validationMessages.isNotEmpty ? e.validationMessages.join('\n') : e.userMessage);
@@ -328,13 +475,14 @@ class _CustomerFormState extends ConsumerState<_CustomerForm> {
       final existing = summary.openingBalance;
       if (existing != null) {
         if (!summary.openingBalanceEditable) {
-          return [Padding(padding: const EdgeInsets.only(bottom: 14), child: Text('Opening balance: LKR $existing'))];
+          return [Padding(padding: const EdgeInsets.only(bottom: 14), child: Text('Opening balance: ${money(existing)} · ${businessDate(summary.openingDate)}'))];
         }
         editing = true;
         // Filled in once, so a later refresh does not overwrite what is being typed.
         if (_currentOpening == null) {
           final value = double.tryParse(existing) ?? 0;
           _currentOpening = value;
+          _openingDate = _currentOpeningDate = summary.openingDate;
           _weOweCustomer = value < 0;
           _openingAmount.text = value.abs().toStringAsFixed(2);
         }
@@ -343,6 +491,21 @@ class _CustomerFormState extends ConsumerState<_CustomerForm> {
     return [
       _numberField(_openingAmount, 'customer-opening-field', editing ? 'Opening balance (LKR)' : 'Opening balance (LKR, optional)',
           validator: (v) => v.isNotEmpty && (double.tryParse(v) ?? -1) < 0 ? 'Enter the amount without a minus sign' : null),
+      Padding(
+        padding: const EdgeInsets.only(bottom: 14),
+        child: InkWell(
+          key: const Key('customer-opening-date-field'),
+          onTap: _busy ? null : _pickOpeningDate,
+          child: InputDecorator(
+            decoration: const InputDecoration(
+              labelText: 'Opening balance date',
+              helperText: 'Choose a past date for an old outstanding balance',
+              suffixIcon: Icon(Icons.calendar_today_rounded),
+            ),
+            child: Text(businessDate(_openingDate ?? todayColombo())),
+          ),
+        ),
+      ),
       SwitchListTile(
         key: const Key('customer-opening-credit-switch'),
         contentPadding: EdgeInsets.zero,

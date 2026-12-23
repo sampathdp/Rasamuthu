@@ -106,6 +106,7 @@ Course over ground from the device when speed >= 1 m/s, otherwise bearing betwee
 - Data sent to the provider: coordinates, timestamps and accuracy of one stretch (<= 100 points). Nothing identifies the representative. A self-hosted server stores nothing.
 - Stretches split at gaps > 10 min or 100 points. Open stretches wait 10 min after the last point. A stretch is matched once and cached; late-uploaded points inside it cause that stretch only to be rematched.
 - Confidence below 0.5 or fewer than 70% of points placed on a road: stored as `unmatched` with a reason and no geometry. Viewers draw raw points there.
+- Consecutive points that no match covers (tracking gaps, sparse points) get an estimated road route in `gps_route_links`, returned as `matched_route.links`. The ERP map draws them; the phone ignores them.
 - If the provider is down, nothing is written and the next run retries. Sync, invoices and tracking are unaffected.
 - `GET gps/history` (ERP, `gps.view`) now returns `matched_route`; `GET gps/my-route?date=` (`mobile.sync`) returns the caller's own only. The phone shows the raw route when it cannot fetch it.
 

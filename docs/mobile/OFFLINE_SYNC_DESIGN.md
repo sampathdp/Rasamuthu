@@ -20,7 +20,7 @@ Sales representatives work offline on routes. The mobile app (separate Flutter p
   "items": [
     {
       "client_transaction_id": "01JF...ULID",
-      "type": "sales_invoice | customer_receipt | expense | gps_points",
+      "type": "customer | sales_invoice | sales_return | customer_receipt | expense | gps_points",
       "client_created_at": "2026-12-05T08:15:00+05:30",
       "payload": { "...": "type-specific, references by ULID / codes" }
     }
@@ -30,6 +30,10 @@ Sales representatives work offline on routes. The mobile app (separate Flutter p
 
 - Up to `ERP_SYNC_MAX_BATCH_ITEMS` (200) items per batch. `client_transaction_id` values must be distinct within a batch.
 - Payloads reference master data by **ULID** (customers, products, warehouses, invoices) and units by **code**, never by server integer ids.
+
+### Customers added offline
+
+A `customer` item creates a customer with its credit terms (`credit`) and opening balance (`opening_balance`), all or nothing. The phone chooses the customer's public ULID (`payload.id`), so invoices, returns and collections made before the customer is synchronised already reference it. The server assigns the code. The app sends the customer first and holds its documents back until the customer is confirmed. A refused customer is corrected on the phone and sent again with the same `payload.id` and a new `client_transaction_id`.
 
 Response: one acknowledgement per item, in order:
 

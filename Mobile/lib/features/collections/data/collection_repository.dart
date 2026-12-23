@@ -104,7 +104,7 @@ class CollectionsUnavailable implements Exception {
 
 /// Collections waiting in the same exactly-once outbox as invoices, under their own type.
 final receiptOutboxProvider = Provider<InvoiceOutbox>(
-  (ref) => InvoiceOutbox(ref.watch(localDbProvider), ref.watch(syncClientProvider), type: InvoiceOutbox.receiptType, noun: 'collection', owner: outboxOwner(ref), onConfirmed: bumpDocumentsRevision(ref)),
+  (ref) => InvoiceOutbox(ref.watch(localDbProvider), ref.watch(syncClientProvider), type: InvoiceOutbox.receiptType, noun: 'collection', owner: outboxOwner(ref), onConfirmed: bumpDocumentsRevision(ref), customers: ref.watch(customerOutboxProvider)),
 );
 
 /// Unconfirmed collections (pending or rejected), refreshed by invalidation.

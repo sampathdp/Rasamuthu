@@ -25,7 +25,7 @@ class SyncItem {
 
   final String clientTransactionId;
 
-  /// `sales_invoice`, `customer_receipt`, `expense` or `gps_points`.
+  /// `customer`, `sales_invoice`, `sales_return`, `customer_receipt`, `expense` or `gps_points`.
   final String type;
   final Map<String, dynamic> payload;
   final String? clientCreatedAt;

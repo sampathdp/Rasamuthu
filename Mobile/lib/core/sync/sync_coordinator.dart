@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/authentication/application/session_controller.dart';
 import '../../features/authentication/data/auth_models.dart';
 import '../../features/collections/data/collection_repository.dart';
+import '../../features/customers/data/customer_repository.dart';
 import '../../features/invoices/data/invoice_outbox.dart';
 import '../../features/location/application/tracking_controller.dart';
 import '../../features/location/data/gps_store.dart';
@@ -33,7 +34,7 @@ class SyncState {
   final NetworkStatus network;
   final bool running;
 
-  /// Invoices and collections saved on the phone that the server has not confirmed.
+  /// Customers, invoices, collections and returns saved on the phone that the server has not confirmed.
   final int pending;
   final DateTime? lastSyncAt;
   final String? lastError;
@@ -129,13 +130,15 @@ class SyncCoordinator extends Notifier<SyncState> {
   Future<void> _sync() async {
     if (!_allowed || _platformOnline == false) return;
     state = state.copyWith(running: true);
+    final customers = ref.read(customerOutboxProvider);
     final invoices = ref.read(invoiceOutboxProvider);
     final receipts = ref.read(receiptOutboxProvider);
     final returns = ref.read(returnOutboxProvider);
     String? error;
     var networkFailed = false;
     try {
-      for (final outbox in [invoices, receipts, returns]) {
+      // Customers first: the documents made for them wait until the server knows them.
+      for (final outbox in [customers, invoices, receipts, returns]) {
         final result = await outbox.retryPendingDetailed();
         if (result.transportError != null) {
           error = result.transportError!.userMessage;
@@ -148,7 +151,8 @@ class SyncCoordinator extends Notifier<SyncState> {
       }
       // First connection of the day: download customers, prices and stock for offline billing.
       // After the outboxes, so bills made offline are on the server before stock is read.
-      if (!networkFailed) await ref.read(snapshotControllerProvider.notifier).refresh();
+      // Also when a customer added here was confirmed, to replace the phone's own copy of it.
+      if (!networkFailed) await ref.read(snapshotControllerProvider.notifier).refresh(force: await _hasConfirmedCustomer(customers));
       // Saved invoices and receipts for the dashboard and lists while offline. Best effort.
       if (!networkFailed) await ref.read(historyCacheProvider).refresh().catchError((_) {});
       // Keep a stock of invoice numbers on the phone for the next time the signal drops.
@@ -156,10 +160,12 @@ class SyncCoordinator extends Notifier<SyncState> {
     } catch (e) {
       error = '$e';
     } finally {
+      ref.invalidate(unsentCustomersProvider);
+      ref.invalidate(unsentCustomerProvider);
       ref.invalidate(unconfirmedInvoicesProvider);
       ref.invalidate(unconfirmedReceiptsProvider);
       ref.invalidate(unconfirmedReturnsProvider);
-      final pending = (await invoices.list(status: OutboxStatus.pending)).length + (await receipts.list(status: OutboxStatus.pending)).length + (await returns.list(status: OutboxStatus.pending)).length;
+      final pending = (await customers.list(status: OutboxStatus.pending)).length + (await invoices.list(status: OutboxStatus.pending)).length + (await receipts.list(status: OutboxStatus.pending)).length + (await returns.list(status: OutboxStatus.pending)).length;
       state = state.copyWith(
         running: false,
         pending: pending,
@@ -170,6 +176,14 @@ class SyncCoordinator extends Notifier<SyncState> {
       );
       _scheduleRetry();
     }
+  }
+
+  /// The saved copy still holds a customer as added on this phone that the server now has.
+  Future<bool> _hasConfirmedCustomer(InvoiceOutbox customers) async {
+    final own = (await ref.read(snapshotStoreProvider).list('customers')).where((c) => c['unsent'] == true);
+    if (own.isEmpty) return false;
+    final waiting = {for (final e in await customers.unconfirmed()) e.serverId};
+    return own.any((c) => !waiting.contains(c['id']));
   }
 }
 

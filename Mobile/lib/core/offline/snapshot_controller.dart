@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/authentication/application/session_controller.dart';
 import '../../features/authentication/data/auth_models.dart';
+import '../../features/customers/data/customer_repository.dart';
 import '../../features/invoices/data/invoice_outbox.dart';
 import '../errors/api_exception.dart';
 import '../providers.dart';
@@ -73,6 +74,15 @@ class SnapshotController extends Notifier<SnapshotState> {
       final device = await ref.read(deviceIdentityProvider).facts();
       final data = asMap(await ref.read(apiClientProvider).getData('mobile/snapshot', headers: {'X-Device-Id': device.identifier})) ?? const {};
       await store.save(data);
+
+      // Customers added on this phone that the server does not have yet. One it already lists
+      // (its reply was lost) keeps the server's copy.
+      final known = {for (final c in await store.list('customers')) c['id']};
+      for (final entry in await ref.read(customerOutboxProvider).unconfirmed()) {
+        final customer = asMap(entry.summary['customer']);
+        if (customer == null || known.contains(entry.serverId)) continue;
+        await store.putCustomer(customer, opening: openingAmountOf(entry));
+      }
 
       // The server does not know about bills still waiting on this phone: take them out of
       // the fresh stock again so the next bill does not oversell.

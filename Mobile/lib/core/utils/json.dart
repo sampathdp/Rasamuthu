@@ -33,5 +33,7 @@ class Ref {
     return Ref(id: m['id'].toString(), code: asString(m['code']), name: asString(m['name']));
   }
 
+  Map<String, dynamic> toJson() => {'id': id, 'code': code, 'name': name};
+
   String get label => [if (code != null && code!.isNotEmpty) code, if (name != null && name!.isNotEmpty) name].join(' · ');
 }

@@ -1,7 +1,32 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../core/providers.dart';
+import '../../../core/utils/decimal.dart';
 import '../../../core/utils/json.dart';
+import '../../invoices/data/invoice_outbox.dart';
+
+/// The cash taken in one day, split by what it paid.
+class CashCollections {
+  const CashCollections({required this.total, required this.todaySales, required this.oldBills, required this.advance});
+
+  factory CashCollections.fromJson(Map<String, dynamic> json) => CashCollections(
+        total: Dec.parse(asString(json['total'])),
+        todaySales: Dec.parse(asString(json['today_sales'])),
+        oldBills: Dec.parse(asString(json['old_bills'])),
+        advance: Dec.parse(asString(json['advance'])),
+      );
+
+  final Dec total;
+
+  /// Cash sales, and cash paid the same day against that day's credit invoices.
+  final Dec todaySales;
+
+  /// Cash paid against invoices of earlier days and opening balances.
+  final Dec oldBills;
+
+  /// Cash not set against any bill yet.
+  final Dec advance;
+}
 
 /// `GET reports/daily-summary` for one business day. Amounts are the server's decimal strings.
 class DailySummary {
@@ -16,6 +41,8 @@ class DailySummary {
     required this.totalCollections,
     required this.creditCollections,
     required this.byMethod,
+    this.cash,
+    this.cashByCustomer = const [],
   });
 
   factory DailySummary.fromJson(Map<String, dynamic> json) => DailySummary(
@@ -29,6 +56,15 @@ class DailySummary {
         totalCollections: asString(json['total_collections']),
         creditCollections: asString(json['credit_collections']),
         byMethod: [for (final m in asMapList(json['collections_by_method'])) (name: asString(m['name']) ?? 'Other', total: asString(m['total']))],
+        cash: switch (asMap(json['cash_collections'])) { final cash? => CashCollections.fromJson(cash), null => null },
+        cashByCustomer: [
+          for (final row in asMapList(json['cash_by_customer']))
+            (
+              id: asString(asMap(row['customer'])?['id']) ?? '',
+              name: asString(asMap(row['customer'])?['name']) ?? '',
+              cash: CashCollections.fromJson(row),
+            ),
+        ],
       );
 
   final int invoices;
@@ -43,9 +79,16 @@ class DailySummary {
   /// Money taken other than at the point of a cash sale.
   final String? creditCollections;
   final List<({String name, String? total})> byMethod;
+
+  /// Null when the server is older than this figure.
+  final CashCollections? cash;
+
+  /// The same cash per customer, largest first.
+  final List<({String id, String name, CashCollections cash})> cashByCustomer;
 }
 
 final dailySummaryProvider = FutureProvider.autoDispose.family<DailySummary, String>((ref, date) async {
+  ref.watch(documentsRevisionProvider);
   final data = await ref.watch(apiClientProvider).getData('reports/daily-summary', query: {'date': date});
   return DailySummary.fromJson(asMap(data) ?? const {});
 });

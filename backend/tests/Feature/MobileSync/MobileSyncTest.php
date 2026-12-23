@@ -357,6 +357,86 @@ class MobileSyncTest extends TestCase
         $this->assertNotEmpty($response->json('data.prices'));
     }
 
+    public function test_snapshot_lists_the_branches_and_routes_of_the_customer_form(): void
+    {
+        $response = $this->getJson('/api/v1/mobile/snapshot', ['X-Device-Id' => $this->deviceIdentifier])->assertOk();
+
+        $this->assertContains($this->branch->ulid, array_column($response->json('data.branches'), 'id'));
+        $this->assertIsArray($response->json('data.sales_routes'));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function customerItem(array $payload = []): array
+    {
+        return [
+            'client_transaction_id' => (string) Str::ulid(),
+            'type' => 'customer',
+            'payload' => $payload + ['id' => (string) Str::ulid(), 'name' => 'Offline Shop', 'branch_id' => $this->branch->ulid],
+        ];
+    }
+
+    public function test_a_customer_added_offline_is_created_once_and_can_be_billed_in_the_same_batch(): void
+    {
+        foreach (['master_data.customers.create', 'master_data.customers.manage_credit', 'master_data.customers.manage_opening_balance'] as $permission) {
+            $this->grantRepresentative($permission);
+        }
+        $customer = $this->customerItem([
+            'phone' => '0771234567',
+            'addresses' => [['address_type' => 'billing', 'line1' => '12 Main St', 'city' => 'Wellawaya', 'is_default' => true]],
+            'credit' => ['credit_limit' => '5000', 'credit_days' => 30],
+            'opening_balance' => ['amount' => '670.00', 'date' => '2026-12-01'],
+        ]);
+        $invoice = $this->invoiceItem((string) Str::ulid());
+        $invoice['payload']['customer_id'] = $customer['payload']['id'];
+        $invoice['payload']['sale_type'] = 'credit';
+
+        $this->sync([$customer, $invoice])
+            ->assertJsonPath('data.results.0.status', 'processed')
+            ->assertJsonPath('data.results.0.server_id', $customer['payload']['id'])
+            ->assertJsonPath('data.results.1.status', 'processed');
+        $this->sync([$customer])->assertJsonPath('data.results.0.status', 'duplicate');
+
+        $row = DB::table('customers')->where('ulid', $customer['payload']['id'])->sole();
+        $this->assertSame('Offline Shop', $row->name);
+        $this->assertNotEmpty($row->code);
+        $this->assertSame($this->representativeId, (int) $row->default_sales_representative_id);
+        $this->assertSame('5000.00', $row->credit_limit);
+        $this->assertSame(1, DB::table('customer_addresses')->where('customer_id', $row->id)->count());
+        $this->assertSame((int) $row->id, (int) DB::table('sales_invoices')->value('customer_id'));
+        $this->assertSame('910.00', (string) DB::table('customer_ledger_entries')->where('customer_id', $row->id)->selectRaw('SUM(debit - credit) AS b')->value('b'));
+        $this->assertAllJournalsBalanced();
+        $this->assertReceivablesSubledgerMatchesControlAccount();
+    }
+
+    public function test_a_refused_customer_can_be_corrected_with_the_same_id(): void
+    {
+        $this->grantRepresentative('master_data.customers.create');
+        $wrong = $this->customerItem(['email' => 'not-an-email']);
+        $this->sync([$wrong])
+            ->assertJsonPath('data.results.0.status', 'rejected')
+            ->assertJsonPath('data.results.0.error_code', 'VALIDATION_FAILED');
+
+        $this->sync([$this->customerItem(['id' => $wrong['payload']['id']])])->assertJsonPath('data.results.0.status', 'processed');
+        $this->sync([$this->customerItem(['id' => $wrong['payload']['id']])])->assertJsonPath('data.results.0.status', 'rejected');
+
+        $this->assertSame(1, DB::table('customers')->where('ulid', $wrong['payload']['id'])->count());
+    }
+
+    public function test_an_offline_customer_needs_the_permission_for_each_part(): void
+    {
+        $this->sync([$this->customerItem()])->assertJsonPath('data.results.0.error_code', 'FORBIDDEN');
+
+        $this->grantRepresentative('master_data.customers.create');
+        $this->sync([$this->customerItem(['credit' => ['credit_limit' => '5000', 'credit_days' => 30]])])
+            ->assertJsonPath('data.results.0.error_code', 'FORBIDDEN');
+        $this->sync([$this->customerItem(['opening_balance' => ['amount' => '10.00', 'date' => '2026-12-01']])])
+            ->assertJsonPath('data.results.0.error_code', 'FORBIDDEN');
+
+        $this->assertSame(0, DB::table('customers')->where('name', 'Offline Shop')->count(), 'A refused customer must leave nothing behind.');
+    }
+
     public function test_snapshot_needs_an_approved_device(): void
     {
         $this->getJson('/api/v1/mobile/snapshot', ['X-Device-Id' => 'unknown-device'])

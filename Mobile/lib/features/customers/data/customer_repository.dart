@@ -1,9 +1,14 @@
+import 'dart:convert';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart' hide Ref;
+import 'package:flutter_riverpod/flutter_riverpod.dart' as riverpod show Ref;
 
 import '../../../core/api/api_client.dart';
 import '../../../core/api/paginated.dart';
+import '../../../core/errors/api_exception.dart';
 import '../../../core/providers.dart';
 import '../../../core/utils/json.dart';
+import '../../invoices/data/invoice_outbox.dart';
 import 'customer_models.dart';
 
 /// Customers visible to the signed-in user. The backend limits representatives to their own
@@ -46,10 +51,11 @@ class CustomerRepository {
       'master-data/customers/$id/credit',
       body: {'is_credit_allowed': allowed, 'credit_limit': limit, 'credit_days': days});
 
-  /// Accepted once per customer. [amount] is signed: negative when we owe the customer.
-  Future<void> postOpeningBalance(String id, String amount, {required String requestId}) async => _api.postData(
+  /// [amount] is signed: negative when we owe the customer. [date] (YYYY-MM-DD) may be in the
+  /// past; without it a new balance is dated today and an existing one keeps its date.
+  Future<void> postOpeningBalance(String id, String amount, {String? date, required String requestId}) async => _api.postData(
       'master-data/customers/$id/opening-balance',
-      body: {'amount': amount},
+      body: {'amount': amount, 'date': ?date},
       idempotencyKey: requestId);
 
   Future<CustomerSummary> summary(String id) async =>
@@ -77,11 +83,49 @@ final customerBranchesProvider =
 final customerRoutesProvider =
     FutureProvider.autoDispose<List<Ref>>((ref) => ref.watch(customerRepositoryProvider).salesRoutes());
 
-final customerProvider =FutureProvider.autoDispose.family<Customer, String>(
-    (ref, id) => ref.watch(customerRepositoryProvider).get(id));
+/// Customers added on this phone that the server has not confirmed (waiting or refused).
+final unsentCustomersProvider = FutureProvider.autoDispose<List<OutboxEntry>>((ref) {
+  ref.watch(customerRevisionProvider);
+  return ref.watch(customerOutboxProvider).unconfirmed();
+});
 
-final customerSummaryProvider = FutureProvider.autoDispose.family<CustomerSummary, String>(
-    (ref, id) => ref.watch(customerRepositoryProvider).summary(id));
+/// The outbox entry of one such customer; null once the server has it.
+final unsentCustomerProvider = FutureProvider.autoDispose.family<OutboxEntry?, String>((ref, id) {
+  ref.watch(customerRevisionProvider);
+  return ref.watch(customerOutboxProvider).unconfirmedCustomer(id);
+});
+
+/// The signed opening balance entered for a customer added on this phone.
+String? openingAmountOf(OutboxEntry entry) => asString(_openingOf(entry)?['amount']);
+
+Map<String, dynamic>? _openingOf(OutboxEntry entry) => asMap(asMap(jsonDecode(entry.payloadJson))?['opening_balance']);
+
+/// The server's answer, or what this phone saved when the server does not have the customer yet.
+Future<T> _orUnsent<T>(riverpod.Ref ref, String id, Future<T> Function() load, Future<T> Function(OutboxEntry) saved) async {
+  final outbox = ref.watch(customerOutboxProvider);
+  try {
+    return await load();
+  } on ApiException {
+    final entry = await outbox.unconfirmedCustomer(id);
+    if (entry == null) rethrow;
+    return saved(entry);
+  }
+}
+
+final customerProvider = FutureProvider.autoDispose.family<Customer, String>((ref, id) => _orUnsent(
+    ref, id, () => ref.watch(customerRepositoryProvider).get(id), (e) async => Customer.fromJson(asMap(e.summary['customer']) ?? const {})));
+
+final customerSummaryProvider = FutureProvider.autoDispose.family<CustomerSummary, String>((ref, id) {
+  final store = ref.watch(snapshotStoreProvider);
+  return _orUnsent(ref, id, () => ref.watch(customerRepositoryProvider).summary(id), (e) async {
+    final opening = _openingOf(e);
+    return CustomerSummary.fromJson({
+      // The saved balance also counts credit bills made on this phone.
+      'outstanding_balance': (await store.map('customer_balances'))[id] ?? opening?['amount'] ?? '0.00',
+      if (opening != null) 'opening_balance': {...opening, 'editable': true},
+    });
+  });
+});
 
 final customerCreditProvider = FutureProvider.autoDispose.family<CreditCheck, String>(
     (ref, id) => ref.watch(customerRepositoryProvider).creditCheck(id));

@@ -9,6 +9,7 @@ import '../../../core/storage/local_db.dart';
 import '../../../core/sync/sync_client.dart';
 import '../../../core/utils/json.dart' hide Ref;
 import '../../authentication/application/session_controller.dart';
+import '../../customers/data/customer_repository.dart';
 
 /// Outbox entry status. Only [synced] means the server holds the invoice.
 enum OutboxStatus {
@@ -113,12 +114,17 @@ class RetryResult {
 /// who made it, and only the signed-in user's entries are listed and sent. Another user's
 /// waiting documents are kept until they sign in on this phone again.
 class InvoiceOutbox {
-  InvoiceOutbox(this._db, this._sync, {this.type = invoiceType, this.noun = 'invoice', String Function()? owner, this.onConfirmed})
-      : _owner = owner ?? (() => '');
+  InvoiceOutbox(this._db, this._sync, {this.type = invoiceType, this.noun = 'invoice', String Function()? owner, this.onConfirmed, InvoiceOutbox? customers})
+      : _owner = owner ?? (() => ''),
+        _customers = customers;
 
   final LocalDb _db;
   final SyncClient _sync;
   final String Function() _owner;
+
+  /// Customers added on this phone. A document for one of them is held back until the server
+  /// has the customer, because the server would refuse it for good otherwise.
+  final InvoiceOutbox? _customers;
 
   /// Called each time the server confirms an entry.
   final void Function()? onConfirmed;
@@ -134,7 +140,10 @@ class InvoiceOutbox {
   static const receiptType = 'customer_receipt';
   static const returnType = 'sales_return';
 
-  Future<OutboxEntry> enqueue({required Map<String, dynamic> payload, required Map<String, dynamic> summary, String? clientTransactionId}) async {
+  /// Customers added on the phone. `server_id` holds the public id the phone chose for them.
+  static const customerType = 'customer';
+
+  Future<OutboxEntry> enqueue({required Map<String, dynamic> payload, required Map<String, dynamic> summary, String? clientTransactionId, String? serverId}) async {
     final db = await _db.db;
     final id = clientTransactionId ?? SyncClient.newId();
     final now = DateTime.now().toUtc().toIso8601String();
@@ -147,6 +156,7 @@ class InvoiceOutbox {
       'status': OutboxStatus.pending.name,
       'attempts': 0,
       'user_id': _owner(),
+      'server_id': serverId,
     }, conflictAlgorithm: ConflictAlgorithm.abort);
     return _saved(id);
   }
@@ -210,6 +220,46 @@ class InvoiceOutbox {
   /// Entries the server has not confirmed (pending or rejected).
   Future<List<OutboxEntry>> unconfirmed() async => (await list()).where((e) => e.status != OutboxStatus.synced).toList();
 
+  /// The unconfirmed entry that creates the customer [customerId], if any.
+  Future<OutboxEntry?> unconfirmedCustomer(String customerId) async =>
+      (await unconfirmed()).where((e) => e.type == customerType && e.serverId == customerId).firstOrNull;
+
+  /// How many invoices, collections and returns on this phone wait for the customer [customerId].
+  Future<int> documentsWaitingFor(String customerId) async {
+    final db = await _db.db;
+    final rows = await db.query(
+      _table,
+      columns: ['payload'],
+      where: 'type != ? AND user_id = ? AND status = ?',
+      whereArgs: [customerType, _owner(), OutboxStatus.pending.name],
+    );
+    return rows.where((r) => _customerIdOf(r['payload'] as String) == customerId).length;
+  }
+
+  static String? _customerIdOf(String payloadJson) {
+    final payload = asMap(jsonDecode(payloadJson));
+    return asString(payload?['customer_id'] ?? payload?['customer']);
+  }
+
+  /// Sends the customer of [entry] first when it was added on this phone. Returns the outcome
+  /// to report when [entry] has to wait, or null when it can be sent.
+  Future<SubmitOutcome?> _holdForCustomer(OutboxEntry entry) async {
+    final customers = _customers;
+    final customerId = customers == null ? null : _customerIdOf(entry.payloadJson);
+    if (customers == null || customerId == null) return null;
+    final customer = await customers.unconfirmedCustomer(customerId);
+    if (customer == null) return null;
+    final sent = await customers.send(customer.clientTransactionId);
+    if (sent.confirmed) return null;
+    await _update(await _db.db, entry.clientTransactionId, {
+      'error_code': 'CUSTOMER_NOT_SENT',
+      'error_message': sent.rejected
+          ? 'The server refused the new customer ${customer.customerName}. Open the customer, correct it and send it again; this $noun follows by itself.'
+          : 'Waiting for the new customer ${customer.customerName} to be sent first.',
+    });
+    return SubmitOutcome(entry: await _saved(entry.clientTransactionId), transportError: sent.transportError);
+  }
+
   /// Sends in progress, per client transaction id. A second call for the same entry while
   /// one is in flight (double tap on Retry, or Retry racing the automatic resume retry)
   /// joins the running request instead of sending again.
@@ -232,6 +282,9 @@ class InvoiceOutbox {
     final entry = await find(id);
     if (entry == null) throw StateError('Outbox entry $id not found');
     if (entry.status != OutboxStatus.pending) return SubmitOutcome(entry: entry);
+
+    final held = await _holdForCustomer(entry);
+    if (held != null) return held;
 
     final db = await _db.db;
     final attemptAt = DateTime.now().toUtc().toIso8601String();
@@ -273,7 +326,7 @@ class InvoiceOutbox {
           'attempts': entry.attempts + 1,
           'last_attempt_at': attemptAt,
           'error_code': ack.errorCode,
-          'error_message': ack.errorMessage,
+          'error_message': _refusal(ack),
         });
       } else {
         // `failed`: unexpected server error, safe to retry with the same id.
@@ -295,6 +348,12 @@ class InvoiceOutbox {
       });
       return SubmitOutcome(entry: await _saved(id), transportError: e);
     }
+  }
+
+  /// A refused customer is corrected later from its saved message, so name the wrong fields.
+  String? _refusal(SyncAck ack) {
+    final fields = [for (final messages in (ack.errorDetails ?? const {}).values) if (messages is List) ...messages.map((m) => '$m')];
+    return type == customerType && ack.errorCode == 'VALIDATION_FAILED' && fields.isNotEmpty ? fields.join('\n') : ack.errorMessage;
   }
 
   /// Retries every pending entry. Returns how many became confirmed.
@@ -347,8 +406,20 @@ final documentsRevisionProvider = StateProvider<int>((ref) => 0);
 
 void Function() bumpDocumentsRevision(Ref ref) => () => ref.read(documentsRevisionProvider.notifier).state++;
 
+/// Customers added on this phone, waiting in the same exactly-once outbox.
+final customerOutboxProvider = Provider<InvoiceOutbox>(
+  (ref) => InvoiceOutbox(
+    ref.watch(localDbProvider),
+    ref.watch(syncClientProvider),
+    type: InvoiceOutbox.customerType,
+    noun: 'customer',
+    owner: outboxOwner(ref),
+    onConfirmed: () => ref.read(customerRevisionProvider.notifier).state++,
+  ),
+);
+
 final invoiceOutboxProvider = Provider<InvoiceOutbox>(
-  (ref) => InvoiceOutbox(ref.watch(localDbProvider), ref.watch(syncClientProvider), owner: outboxOwner(ref), onConfirmed: bumpDocumentsRevision(ref)),
+  (ref) => InvoiceOutbox(ref.watch(localDbProvider), ref.watch(syncClientProvider), owner: outboxOwner(ref), onConfirmed: bumpDocumentsRevision(ref), customers: ref.watch(customerOutboxProvider)),
 );
 
 /// Unconfirmed invoices (pending or rejected), refreshed by invalidation.
@@ -356,7 +427,7 @@ final unconfirmedInvoicesProvider = FutureProvider.autoDispose<List<OutboxEntry>
 
 /// Customer returns waiting in the same exactly-once outbox, under their own type.
 final returnOutboxProvider = Provider<InvoiceOutbox>(
-  (ref) => InvoiceOutbox(ref.watch(localDbProvider), ref.watch(syncClientProvider), type: InvoiceOutbox.returnType, noun: 'return', owner: outboxOwner(ref), onConfirmed: bumpDocumentsRevision(ref)),
+  (ref) => InvoiceOutbox(ref.watch(localDbProvider), ref.watch(syncClientProvider), type: InvoiceOutbox.returnType, noun: 'return', owner: outboxOwner(ref), onConfirmed: bumpDocumentsRevision(ref), customers: ref.watch(customerOutboxProvider)),
 );
 
 /// Unconfirmed returns (pending or rejected), refreshed by invalidation.

@@ -14,6 +14,7 @@ import '../../collections/data/collection_repository.dart';
 import '../../invoices/data/invoice_outbox.dart';
 import '../../invoices/presentation/invoice_list_screen.dart';
 import '../../location/application/tracking_controller.dart';
+import '../../reports/data/daily_summary.dart';
 import '../../reports/data/period_summary.dart';
 import '../application/dashboard_providers.dart';
 
@@ -34,6 +35,7 @@ class DashboardScreen extends ConsumerWidget {
             ref.invalidate(outstandingProvider);
             ref.invalidate(todayCollectionsProvider);
             ref.invalidate(periodSummaryProvider);
+            ref.invalidate(dailySummaryProvider);
             ref.invalidate(unconfirmedReceiptsProvider);
             ref.invalidate(unconfirmedInvoicesProvider);
             await ref.read(sessionProvider.notifier).refreshDevice();
@@ -69,6 +71,8 @@ class DashboardScreen extends ConsumerWidget {
                     if (session.can(Perm.salesReportsView)) ...[
                       const _SectionTitle('Sales & collections'),
                       const _PeriodCards(),
+                      const SizedBox(height: 10),
+                      const TodayCashCard(),
                       const SizedBox(height: 16),
                     ],
                     const _SectionTitle('Overview'),
@@ -582,6 +586,74 @@ class _PeriodCard extends ConsumerWidget {
         ),
       ),
     ),
+  );
+}
+
+/// Cash collected today: from today's sales and from old bills. Opens the daily summary.
+class TodayCashCard extends ConsumerWidget {
+  const TodayCashCard({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final summary = ref.watch(dailySummaryProvider(todayColombo()));
+    return Card(
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: () => context.push('/reports/daily-summary'),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Row(
+                children: [
+                  Icon(Icons.payments_rounded, size: 18, color: AppColors.success),
+                  SizedBox(width: 8),
+                  Expanded(child: Text('Cash collected today', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5))),
+                  Icon(Icons.chevron_right_rounded, size: 18, color: AppColors.fgSubtle),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ...summary.when(
+                loading: () => const [LinearProgressIndicator()],
+                error: (_, _) => const [_CashUnavailable()],
+                data: (s) => switch (s.cash) {
+                  null => const [_CashUnavailable()],
+                  final cash => [
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        moneyDec(cash.total),
+                        style: const TextStyle(fontSize: 21, fontWeight: FontWeight.w800, fontFeatures: [FontFeature.tabularFigures()]),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    _MiniFigure(label: "From today's sales", value: moneyDec(cash.todaySales), color: AppColors.success),
+                    const SizedBox(height: 3),
+                    _MiniFigure(label: 'From old bills', value: moneyDec(cash.oldBills), color: AppColors.info),
+                    if (!cash.advance.isZero) ...[
+                      const SizedBox(height: 3),
+                      _MiniFigure(label: 'Advance (no bill)', value: moneyDec(cash.advance), color: AppColors.fgMuted),
+                    ],
+                  ],
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CashUnavailable extends StatelessWidget {
+  const _CashUnavailable();
+
+  @override
+  Widget build(BuildContext context) => const Text(
+    'Unavailable',
+    style: TextStyle(color: AppColors.fgSubtle, fontWeight: FontWeight.w600),
   );
 }
 

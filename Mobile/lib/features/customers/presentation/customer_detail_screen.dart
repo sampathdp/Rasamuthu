@@ -2,12 +2,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 
+import '../../../core/errors/api_exception.dart';
+import '../../../core/providers.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/format.dart';
 import '../../../core/widgets/common.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../authentication/application/session_controller.dart';
 import '../../authentication/data/auth_models.dart';
+import '../../invoices/data/invoice_outbox.dart';
 import '../../invoices/data/invoice_repository.dart';
 import '../../invoices/presentation/invoice_list_screen.dart';
 import '../data/customer_models.dart';
@@ -22,16 +25,24 @@ class CustomerDetailScreen extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final customer = ref.watch(customerProvider(customerId));
     final session = ref.watch(sessionProvider);
+    final unsent = ref.watch(unsentCustomerProvider(customerId)).valueOrNull;
+    // Sent while this screen is open: show the server's copy, with its code.
+    ref.listen(unsentCustomerProvider(customerId), (prev, next) {
+      if (prev?.valueOrNull == null || !next.hasValue || next.value != null) return;
+      ref.invalidate(customerProvider(customerId));
+      ref.invalidate(customerSummaryProvider(customerId));
+      ref.invalidate(customerCreditProvider(customerId));
+    });
     return Scaffold(
       appBar: AppBar(title: const Text('Customer'), actions: [
-        if (customer.valueOrNull != null && session.can(Perm.customersUpdate))
+        if (unsent == null && customer.valueOrNull != null && session.can(Perm.customersUpdate))
           IconButton(
             tooltip: 'Edit customer',
             icon: const Icon(Icons.edit_outlined),
             onPressed: () => context.push('/customers/$customerId/edit'),
           ),
       ]),
-      floatingActionButton: customer.valueOrNull?.isActive == true && session.can(Perm.invoicesCreate)
+      floatingActionButton: customer.valueOrNull?.isActive == true && unsent?.status != OutboxStatus.rejected && session.can(Perm.invoicesCreate)
           ? FloatingActionButton.extended(
               onPressed: () => context.push('/invoices/new', extra: customer.value),
               icon: const Icon(Icons.receipt_long_rounded),
@@ -52,10 +63,14 @@ class CustomerDetailScreen extends ConsumerWidget {
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
             children: [
+              if (unsent != null) ...[
+                _UnsentNotice(entry: unsent),
+                const SizedBox(height: 12),
+              ],
               _Header(customer: c),
               const SizedBox(height: 12),
               _BalanceCard(customerId: c.id),
-              if (session.can(Perm.receiptsCreate)) ...[
+              if (unsent == null && session.can(Perm.receiptsCreate)) ...[
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: () => context.push('/collections/new', extra: c),
@@ -63,7 +78,7 @@ class CustomerDetailScreen extends ConsumerWidget {
                   label: const Text('Record collection'),
                 ),
               ],
-              if (session.can(Perm.returnsCreate)) ...[
+              if (unsent == null && session.can(Perm.returnsCreate)) ...[
                 const SizedBox(height: 8),
                 OutlinedButton.icon(
                   onPressed: () => context.push('/returns/new', extra: c),
@@ -72,18 +87,83 @@ class CustomerDetailScreen extends ConsumerWidget {
                 ),
               ],
               const SizedBox(height: 12),
-              _CreditCard(customer: c),
+              if (unsent == null)
+                _CreditCard(customer: c)
+              else
+                SectionCard(
+                  title: 'Credit',
+                  child: Column(children: [
+                    InfoRow('Credit allowed', c.isCreditAllowed ? 'Yes' : 'No'),
+                    if (c.isCreditAllowed) InfoRow('Credit limit', money(c.creditLimit)),
+                    if (c.isCreditAllowed) InfoRow('Credit days', c.creditDays?.toString()),
+                  ]),
+                ),
               const SizedBox(height: 12),
               _ContactCard(customer: c),
-              const SizedBox(height: 12),
-              _OutstandingCard(customerId: c.id),
-              const SizedBox(height: 12),
-              _RecentInvoicesCard(customerId: c.id),
+              if (unsent == null) ...[
+                const SizedBox(height: 12),
+                _OutstandingCard(customerId: c.id),
+                const SizedBox(height: 12),
+                _RecentInvoicesCard(customerId: c.id),
+              ],
             ],
           ),
         ),
       ),
     );
+  }
+}
+
+/// Tells that the customer is only on this phone, and lets a refused one be corrected or removed.
+class _UnsentNotice extends ConsumerWidget {
+  const _UnsentNotice({required this.entry});
+
+  final OutboxEntry entry;
+
+  Future<void> _remove(BuildContext context, WidgetRef ref) async {
+    final outbox = ref.read(customerOutboxProvider);
+    final waiting = await outbox.documentsWaitingFor(entry.serverId!);
+    if (!context.mounted) return;
+    if (waiting > 0) {
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        content: Text('$waiting saved document${waiting == 1 ? ' needs' : 's need'} this customer. Correct the customer instead.'),
+      ));
+      return;
+    }
+    await outbox.discardRejected(entry.clientTransactionId);
+    await ref.read(snapshotStoreProvider).removeCustomer(entry.serverId!);
+    if (!context.mounted) return;
+    ref.read(customerRevisionProvider.notifier).state++;
+    context.pop();
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (entry.status != OutboxStatus.rejected) {
+      return const Notice(
+        tone: NoticeTone.warning,
+        title: 'Not sent yet',
+        message: 'This customer is saved on this phone and is sent automatically when the connection is back. You can already make invoices.',
+      );
+    }
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      Notice(
+        tone: NoticeTone.danger,
+        title: 'Refused by the server',
+        message: friendlyMessageFor(entry.errorCode, entry.errorMessage ?? 'The customer was not accepted.'),
+      ),
+      const SizedBox(height: 8),
+      FilledButton.icon(
+        onPressed: () => context.push('/customers/${entry.serverId}/edit'),
+        icon: const Icon(Icons.edit_outlined),
+        label: const Text('Correct and send again'),
+      ),
+      TextButton.icon(
+        onPressed: () => _remove(context, ref),
+        icon: const Icon(Icons.delete_outline_rounded),
+        label: const Text('Remove from this phone'),
+      ),
+    ]);
   }
 }
 
@@ -135,6 +215,11 @@ class _BalanceCard extends ConsumerWidget {
           const SizedBox(height: 4),
           Text(money(s.outstandingBalance), style: Theme.of(context).textTheme.headlineSmall),
           const SizedBox(height: 10),
+          if (s.openingBalance != null) ...[
+            InfoRow('Opening balance', money(s.openingBalance)),
+            InfoRow('Opening balance date', businessDate(s.openingDate)),
+            if (s.openingOutstanding != null) InfoRow('Opening balance still open', money(s.openingOutstanding)),
+          ],
           InfoRow('Invoices', '${s.invoiceCount}'),
           InfoRow('Open invoices', '${s.openInvoiceCount}'),
           InfoRow('Receipts', '${s.receiptCount}'),

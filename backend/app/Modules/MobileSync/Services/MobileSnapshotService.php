@@ -4,6 +4,7 @@ namespace App\Modules\MobileSync\Services;
 
 use App\Modules\Collections\Models\CustomerLedgerEntry;
 use App\Modules\Collections\Services\CollectionLookupService;
+use App\Modules\Core\Http\PublicReference;
 use App\Modules\Core\Models\Branch;
 use App\Modules\Core\Models\Company;
 use App\Modules\Core\Support\BusinessClock;
@@ -17,6 +18,7 @@ use App\Modules\Products\Http\Resources\ProductResource;
 use App\Modules\Products\Models\Product;
 use App\Modules\Products\Models\ProductCategory;
 use App\Modules\Representatives\Models\SalesRepresentative;
+use App\Modules\Representatives\Models\SalesRoute;
 use App\Modules\Warehouses\Http\Resources\WarehouseResource;
 use App\Modules\Warehouses\Models\Warehouse;
 use Illuminate\Http\Request;
@@ -69,6 +71,9 @@ class MobileSnapshotService
             'issuer' => $this->issuer($ownBranchId),
             'customers' => CustomerResource::collection($customers)->resolve($request),
             'customer_balances' => $this->customerBalances($customers->pluck('id')->all(), $customers),
+            // Choices of the customer form, so a customer can be added without a connection.
+            'branches' => Branch::query()->where('is_active', true)->orderBy('name')->get()->map(fn (Branch $branch): ?array => PublicReference::of($branch))->all(),
+            'sales_routes' => SalesRoute::query()->where('is_active', true)->orderBy('name')->get()->map(fn (SalesRoute $route): ?array => PublicReference::of($route))->all(),
             'products' => ProductResource::collection($products)->resolve($request),
             'categories' => ProductCategoryResource::collection(ProductCategory::query()->where('is_active', true)->orderBy('name')->get())->resolve($request),
             'warehouses' => WarehouseResource::collection($warehouses)->resolve($request),

@@ -158,6 +158,41 @@ class CustomerOpeningBalanceTest extends TestCase
         $this->assertReceivablesSubledgerMatchesControlAccount();
     }
 
+    public function test_the_opening_balance_can_be_moved_to_an_earlier_date(): void
+    {
+        $openings = app(CustomerOpeningBalanceService::class);
+        $openings->post($this->customer, '1000', '2026-12-14');
+        app(CustomerReceiptService::class)->allocateToOpeningBalance($this->receipt('300'), '300');
+
+        $openings->set($this->customer, '1000', '2026-08-05');
+
+        $current = $openings->find((int) $this->customer->id);
+        $this->assertSame('2026-08-05', $current['date']);
+        $this->assertSame('1000.00', $current['amount']);
+        $this->assertSame('700.00', $current['outstanding']);
+        $this->assertFalse($current['editable']);
+        $ledger = app(CustomerLedgerService::class);
+        $this->assertSame('0.00', $ledger->balance((int) $this->customer->id, '2026-08-04'));
+        $this->assertSame('1000.00', $ledger->balance((int) $this->customer->id, '2026-08-05'));
+        $this->assertSame('1000.00', $ledger->balance((int) $this->customer->id, '2026-12-14'));
+        $this->assertSame('700.00', $ledger->balance((int) $this->customer->id));
+        $this->assertSame('700.00', $this->ledgerBalance('1200'));
+        $this->assertReceivablesSubledgerMatchesControlAccount();
+        $this->assertAllJournalsBalanced();
+    }
+
+    public function test_a_correction_without_a_date_keeps_the_opening_date(): void
+    {
+        $openings = app(CustomerOpeningBalanceService::class);
+        $openings->set($this->customer, '-1000', '2026-08-05');
+        $openings->set($this->customer, '-900');
+
+        $current = $openings->find((int) $this->customer->id);
+        $this->assertSame('2026-08-05', $current['date']);
+        $this->assertSame('-900.00', $current['amount']);
+        $this->assertReceivablesSubledgerMatchesControlAccount();
+    }
+
     private function receipt(string $amount): CustomerReceipt
     {
         $service = app(CustomerReceiptService::class);

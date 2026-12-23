@@ -8,6 +8,7 @@ import '../../../core/widgets/paged_list.dart';
 import '../../../core/widgets/state_views.dart';
 import '../../authentication/application/session_controller.dart';
 import '../../authentication/data/auth_models.dart';
+import '../../invoices/data/invoice_outbox.dart';
 import '../../routes/today_route.dart';
 import '../data/customer_models.dart';
 import '../data/customer_repository.dart';
@@ -76,7 +77,9 @@ class _CustomerListScreenState extends ConsumerState<CustomerListScreen> {
         fetch: (page, search) => repo.list(page: page, search: search, status: _status, salesRouteId: route?.id),
         header: widget.pickMode
             ? null
-            : Padding(
+            : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const _UnsentCustomers(),
+              Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
                 child: Wrap(spacing: 8, children: [
                   for (final (value, label) in const [('active', 'Active'), (null, 'All'), ('inactive', 'Inactive')])
@@ -87,6 +90,7 @@ class _CustomerListScreenState extends ConsumerState<CustomerListScreen> {
                     ),
                 ]),
               ),
+            ]),
         itemBuilder: (context, c) => CustomerTile(
           customer: c,
           onTap: () {
@@ -97,6 +101,42 @@ class _CustomerListScreenState extends ConsumerState<CustomerListScreen> {
             }
           },
         ),
+      ),
+    );
+  }
+}
+
+/// Customers added on this phone that the server has not confirmed.
+class _UnsentCustomers extends ConsumerWidget {
+  const _UnsentCustomers();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final items = ref.watch(unsentCustomersProvider).valueOrNull ?? const [];
+    if (items.isEmpty) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+      child: SectionCard(
+        title: 'New customers not sent yet',
+        padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+        child: Column(children: [
+          for (final e in items)
+            ListTile(
+              contentPadding: EdgeInsets.zero,
+              onTap: () => context.push('/customers/${e.serverId}'),
+              leading: Icon(
+                e.status == OutboxStatus.rejected ? Icons.error_outline_rounded : Icons.cloud_upload_outlined,
+                color: e.status == OutboxStatus.rejected ? AppColors.danger : AppColors.warning,
+              ),
+              title: Text(e.customerName),
+              subtitle: Text(
+                e.status == OutboxStatus.rejected ? (e.errorMessage ?? 'Refused by the server') : 'Sent when the connection is back',
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              trailing: StatusChip(e.status == OutboxStatus.rejected ? 'rejected' : 'pending'),
+            ),
+        ]),
       ),
     );
   }

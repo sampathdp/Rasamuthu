@@ -4,7 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../collections/data/collection_repository.dart';
 import '../../invoices/data/invoice_outbox.dart';
 
-/// Confirms signing out, warning about invoices, collections and returns the office has not
+/// Confirms signing out, warning about customers, invoices, collections and returns the office has not
 /// received: after sign-out they are sent only when the same user signs in on this phone again.
 ///
 /// [note] is added to the message. With nothing unreceived, [always] decides whether to ask at all.
@@ -12,6 +12,7 @@ Future<bool> confirmSignOut(BuildContext context, WidgetRef ref, {String? note, 
   final waiting = <String>[];
   var refused = 0;
   for (final (outbox, noun) in [
+    (ref.read(customerOutboxProvider), 'new customer'),
     (ref.read(invoiceOutboxProvider), 'invoice'),
     (ref.read(receiptOutboxProvider), 'collection'),
     (ref.read(returnOutboxProvider), 'return'),

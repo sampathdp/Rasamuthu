@@ -9,6 +9,7 @@ use App\Modules\Core\Console\GenerateSchemaDocsCommand;
 use App\Modules\Identity\Console\CreateAdministratorCommand;
 use App\Modules\Inventory\Console\ReconcileInventoryCommand;
 use App\Modules\MobileSync\Handlers\CustomerReceiptSyncHandler;
+use App\Modules\MobileSync\Handlers\CustomerSyncHandler;
 use App\Modules\MobileSync\Handlers\ExpenseSyncHandler;
 use App\Modules\MobileSync\Handlers\GpsPointsSyncHandler;
 use App\Modules\MobileSync\Handlers\SalesInvoiceSyncHandler;
@@ -31,6 +32,7 @@ class ModulesServiceProvider extends ServiceProvider
     public function register(): void
     {
         $this->app->tag([
+            CustomerSyncHandler::class,
             SalesInvoiceSyncHandler::class,
             SalesReturnSyncHandler::class,
             CustomerReceiptSyncHandler::class,
