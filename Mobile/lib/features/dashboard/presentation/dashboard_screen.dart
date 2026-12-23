@@ -246,7 +246,7 @@ class _Header extends ConsumerWidget {
                               child: _HeaderStat(
                                 label: outstanding.valueOrNull == null
                                     ? 'Outstanding'
-                                    : 'Outstanding · ${outstanding.value!.invoiceCount} open',
+                                    : 'Outstanding · ${outstanding.value!.customerCount} customer${outstanding.value!.customerCount == 1 ? '' : 's'}',
                                 value: outstanding.whenData((o) => moneyDec(o.total)),
                                 highlight: true,
                               ),

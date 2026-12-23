@@ -167,6 +167,17 @@ class CustomerController extends Controller
         return ApiResponse::success($this->customers->transactionSummary($customer));
     }
 
+    /**
+     * What all customers visible to the user owe together, from the customer ledger. Opening
+     * balances are included and every posted receipt is deducted.
+     */
+    public function outstandingSummary(Request $request): JsonResponse
+    {
+        return ApiResponse::success($this->customers->outstandingSummary(
+            $this->visibility->restrictedRepresentativeId($this->user($request)),
+        ));
+    }
+
     private function ensureVisible(Request $request, Customer $customer): void
     {
         if (! $this->visibility->canSee($this->user($request), $customer)) {

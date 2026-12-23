@@ -6,6 +6,7 @@ import '../../../core/utils/format.dart';
 import '../../../core/utils/json.dart';
 import '../../authentication/application/session_controller.dart';
 import '../../authentication/data/auth_models.dart';
+import '../../invoices/data/invoice_outbox.dart';
 
 /// One day or month of `GET reports/period-summary`. Sales are invoiced totals before returns;
 /// collections include the automatic receipts of cash sales.
@@ -71,6 +72,7 @@ typedef PeriodQuery = ({String from, String to, String groupBy});
 
 final periodSummaryProvider = FutureProvider.autoDispose.family<PeriodSummary, PeriodQuery>((ref, query) async {
   if (!ref.watch(sessionProvider).can(Perm.salesReportsView)) throw const ReportsUnavailable();
+  ref.watch(documentsRevisionProvider);
   final data = await ref.watch(apiClientProvider).getData('reports/period-summary', query: {
     'date_from': query.from,
     'date_to': query.to,

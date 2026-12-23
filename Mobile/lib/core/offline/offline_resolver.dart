@@ -56,6 +56,8 @@ class OfflineResolver {
     if (path == 'inventory/balances') return _stock(q);
     if (path == 'pricing/price-lookup') return {'data': await _priceLookup(q)};
 
+    if (path == 'master-data/customers/outstanding-summary') return _outstandingSummary();
+
     final customer = _customerPath.firstMatch(path);
     if (customer != null) {
       final found = (await _store.list('customers')).where((c) => c['id'] == customer.group(1)).firstOrNull;
@@ -111,6 +113,17 @@ class OfflineResolver {
         .where((c) => _matches(c, asString(q['search']) ?? '', ['code', 'name', 'business_name', 'phone']))
         .toList();
     return _page(rows, q);
+  }
+
+  /// From the saved balances: this morning's download plus credit bills made on this phone.
+  Future<Map<String, dynamic>> _outstandingSummary() async {
+    final balances = (await _store.map('customer_balances')).values.map((v) => Dec.parse(asString(v)));
+    return {
+      'data': {
+        'outstanding_balance': balances.fold(Dec.zero, (total, b) => total + b).toFixed(2),
+        'customer_count': balances.where((b) => b > Dec.zero).length,
+      },
+    };
   }
 
   /// The routes of the saved customers: the download has no route list of its own.

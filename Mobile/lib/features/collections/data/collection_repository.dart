@@ -79,6 +79,7 @@ class TodayCollections {
 
 final todayCollectionsProvider = FutureProvider.autoDispose<TodayCollections>((ref) async {
   if (!ref.watch(sessionProvider).can(Perm.receiptsView)) throw const CollectionsUnavailable();
+  ref.watch(documentsRevisionProvider);
   final repo = ref.watch(collectionRepositoryProvider);
   final today = todayColombo();
   var total = Dec.zero;
@@ -103,7 +104,7 @@ class CollectionsUnavailable implements Exception {
 
 /// Collections waiting in the same exactly-once outbox as invoices, under their own type.
 final receiptOutboxProvider = Provider<InvoiceOutbox>(
-  (ref) => InvoiceOutbox(ref.watch(localDbProvider), ref.watch(syncClientProvider), type: InvoiceOutbox.receiptType, noun: 'collection', owner: outboxOwner(ref)),
+  (ref) => InvoiceOutbox(ref.watch(localDbProvider), ref.watch(syncClientProvider), type: InvoiceOutbox.receiptType, noun: 'collection', owner: outboxOwner(ref), onConfirmed: bumpDocumentsRevision(ref)),
 );
 
 /// Unconfirmed collections (pending or rejected), refreshed by invalidation.

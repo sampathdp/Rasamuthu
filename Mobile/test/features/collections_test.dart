@@ -4,6 +4,7 @@ import 'package:rasamuthu_erp_mobile/core/utils/decimal.dart';
 import 'package:rasamuthu_erp_mobile/features/authentication/application/session_controller.dart';
 import 'package:rasamuthu_erp_mobile/features/collections/data/collection_models.dart';
 import 'package:rasamuthu_erp_mobile/features/collections/data/collection_repository.dart';
+import 'package:rasamuthu_erp_mobile/features/dashboard/application/dashboard_providers.dart';
 import 'package:rasamuthu_erp_mobile/features/invoices/data/invoice_models.dart';
 import 'package:rasamuthu_erp_mobile/features/invoices/data/invoice_outbox.dart';
 
@@ -105,6 +106,38 @@ void main() {
     expect(outcome.entry.errorMessage, isNotNull);
     expect(await receipts.unconfirmed(), hasLength(1));
     expect(await c.read(invoiceOutboxProvider).unconfirmed(), isEmpty);
+  });
+
+  test('the dashboard outstanding is the ledger figure and loads again after a confirmed collection', () async {
+    final api = FakeApi();
+    var owed = '1500.00';
+    api.on('GET', 'master-data/customers/outstanding-summary', (_) => FakeReply(200, {
+          'data': {'outstanding_balance': owed, 'customer_count': 2},
+        }));
+    api.on('POST', 'mobile/sync', (r) {
+      final item = (r.json['items'] as List).single as Map;
+      owed = '1000.00';
+      return FakeReply(200, {
+        'data': {
+          'batch_id': 'b',
+          'status': 'completed',
+          'results': [
+            {'client_transaction_id': item['client_transaction_id'], 'status': 'processed', 'server_reference': 'RCP-1'},
+          ],
+        },
+      });
+    });
+    final c = _rep(api);
+    c.listen(outstandingProvider, (_, _) {});
+    final before = await c.read(outstandingProvider.future);
+    expect(before.total.toFixed(2), '1500.00');
+    expect(before.customerCount, 2);
+
+    final receipts = c.read(receiptOutboxProvider);
+    final entry = await receipts.enqueue(payload: {'customer_id': 'x'}, summary: {'amount': '500.00'});
+    expect((await receipts.send(entry.clientTransactionId)).confirmed, isTrue);
+
+    expect((await c.read(outstandingProvider.future)).total.toFixed(2), '1000.00');
   });
 
   test("today's collections add up the posted receipts the server returns", () async {

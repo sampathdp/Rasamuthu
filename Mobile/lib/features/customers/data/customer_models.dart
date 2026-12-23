@@ -1,3 +1,4 @@
+import '../../../core/utils/decimal.dart';
 import '../../../core/utils/json.dart';
 
 class CustomerAddress {
@@ -200,6 +201,21 @@ class CustomerSummary {
       lastReceiptAmount: asString(lr?['total_amount']),
     );
   }
+}
+
+/// `GET master-data/customers/outstanding-summary`.
+class OutstandingSummary {
+  const OutstandingSummary({required this.total, required this.customerCount});
+
+  final Dec total;
+
+  /// Customers who owe money.
+  final int customerCount;
+
+  factory OutstandingSummary.fromJson(Map<String, dynamic> j) => OutstandingSummary(
+        total: Dec.parse(asString(j['outstanding_balance'])),
+        customerCount: asInt(j['customer_count']) ?? 0,
+      );
 }
 
 /// `GET commercial/customers/{id}/credit-check`.

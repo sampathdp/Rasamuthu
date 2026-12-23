@@ -27,7 +27,7 @@ All endpoints are under `/api/v1/master-data`. They need a bearer token and the 
 | | `POST products` | `master_data.products.create` |
 | | `PATCH products/{id}` | `master_data.products.update` |
 | | `activate`, `deactivate`, `DELETE` (archive) | `master_data.products.deactivate` |
-| Customers | `GET customers`, `GET customers/{id}`, `GET customers/{id}/transactions` | `master_data.customers.view` (row scope below) |
+| Customers | `GET customers`, `GET customers/{id}`, `GET customers/{id}/transactions`, `GET customers/outstanding-summary` | `master_data.customers.view` (row scope below) |
 | | `POST customers` | `master_data.customers.create` |
 | | `PATCH customers/{id}`, `activate`, `deactivate` | `master_data.customers.update` |
 | | `PUT customers/{id}/credit` | `master_data.customers.manage_credit` |
@@ -187,6 +187,14 @@ GET /api/v1/master-data/customers/01JFQ4…/transactions
     "last_receipt": null
   }
 }
+```
+
+### Total customer outstanding
+
+`GET /api/v1/master-data/customers/outstanding-summary` returns the net customer ledger balance of every customer the user may see. It includes opening balances and deducts all posted receipts and returns. `customer_count` is the number of customers who owe money. The mobile dashboard shows this figure.
+
+```json
+{ "data": { "outstanding_balance": "125400.00", "customer_count": 37 } }
 ```
 
 ### Assign a vehicle

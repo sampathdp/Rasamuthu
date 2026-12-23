@@ -113,12 +113,15 @@ class RetryResult {
 /// who made it, and only the signed-in user's entries are listed and sent. Another user's
 /// waiting documents are kept until they sign in on this phone again.
 class InvoiceOutbox {
-  InvoiceOutbox(this._db, this._sync, {this.type = invoiceType, this.noun = 'invoice', String Function()? owner})
+  InvoiceOutbox(this._db, this._sync, {this.type = invoiceType, this.noun = 'invoice', String Function()? owner, this.onConfirmed})
       : _owner = owner ?? (() => '');
 
   final LocalDb _db;
   final SyncClient _sync;
   final String Function() _owner;
+
+  /// Called each time the server confirms an entry.
+  final void Function()? onConfirmed;
 
   /// The sync item type this outbox sends and lists; each document type keeps its own entries.
   final String type;
@@ -263,6 +266,7 @@ class InvoiceOutbox {
           'error_code': null,
           'error_message': null,
         });
+        onConfirmed?.call();
       } else if (ack.status == SyncItemStatus.rejected) {
         await _update(db, id, {
           'status': OutboxStatus.rejected.name,
@@ -338,8 +342,13 @@ final syncClientProvider = Provider<SyncClient>((ref) => SyncClient(ref.watch(ap
 /// Who the entries of an outbox belong to.
 String Function() outboxOwner(Ref ref) => () => ref.read(sessionProvider).user?.id ?? '';
 
+/// Bumped when the server confirms an invoice, collection or return, so figures load again.
+final documentsRevisionProvider = StateProvider<int>((ref) => 0);
+
+void Function() bumpDocumentsRevision(Ref ref) => () => ref.read(documentsRevisionProvider.notifier).state++;
+
 final invoiceOutboxProvider = Provider<InvoiceOutbox>(
-  (ref) => InvoiceOutbox(ref.watch(localDbProvider), ref.watch(syncClientProvider), owner: outboxOwner(ref)),
+  (ref) => InvoiceOutbox(ref.watch(localDbProvider), ref.watch(syncClientProvider), owner: outboxOwner(ref), onConfirmed: bumpDocumentsRevision(ref)),
 );
 
 /// Unconfirmed invoices (pending or rejected), refreshed by invalidation.
@@ -347,7 +356,7 @@ final unconfirmedInvoicesProvider = FutureProvider.autoDispose<List<OutboxEntry>
 
 /// Customer returns waiting in the same exactly-once outbox, under their own type.
 final returnOutboxProvider = Provider<InvoiceOutbox>(
-  (ref) => InvoiceOutbox(ref.watch(localDbProvider), ref.watch(syncClientProvider), type: InvoiceOutbox.returnType, noun: 'return', owner: outboxOwner(ref)),
+  (ref) => InvoiceOutbox(ref.watch(localDbProvider), ref.watch(syncClientProvider), type: InvoiceOutbox.returnType, noun: 'return', owner: outboxOwner(ref), onConfirmed: bumpDocumentsRevision(ref)),
 );
 
 /// Unconfirmed returns (pending or rejected), refreshed by invalidation.

@@ -55,6 +55,10 @@ class CustomerRepository {
   Future<CustomerSummary> summary(String id) async =>
       CustomerSummary.fromJson(asMap(await _api.getData('master-data/customers/$id/transactions')) ?? const {});
 
+  /// What all customers visible to the user owe, opening balances included and collections deducted.
+  Future<OutstandingSummary> outstandingSummary() async => OutstandingSummary.fromJson(
+      asMap(await _api.getData('master-data/customers/outstanding-summary')) ?? const {});
+
   Future<CreditCheck> creditCheck(String id, {String? amount}) async => CreditCheck.fromJson(
       asMap(await _api.getData('commercial/customers/$id/credit-check', query: {'amount': amount})) ?? const {});
 

@@ -90,6 +90,11 @@ void main() {
     expect(await empty.get('master-data/customers', null), isNull);
   });
 
+  test('the total outstanding is the sum of the saved balances', () async {
+    final result = await resolver.get('master-data/customers/outstanding-summary', null);
+    expect(result!['data'], {'outstanding_balance': '400.00', 'customer_count': 1});
+  });
+
   test('saved invoices answer the dashboard and list queries', () async {
     expect(await resolver.get('sales/invoices', {'per_page': 10}), isNull);
     await container.read(snapshotStoreProvider).saveHistory({'invoices': [

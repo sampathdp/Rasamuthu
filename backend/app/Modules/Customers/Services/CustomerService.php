@@ -7,6 +7,7 @@ use App\Modules\Collections\Services\CustomerLedgerService;
 use App\Modules\Collections\Services\CustomerOpeningBalanceService;
 use App\Modules\Core\Exceptions\BusinessRuleException;
 use App\Modules\Core\Services\DocumentNumberService;
+use App\Modules\Core\Support\Decimal;
 use App\Modules\Customers\Models\Customer;
 use App\Modules\Customers\Models\CustomerAddress;
 use App\Modules\Customers\Models\CustomerContact;
@@ -166,6 +167,31 @@ class CustomerService
                 'status' => $lastReceipt->status,
                 'total_amount' => (string) $lastReceipt->total_amount,
             ],
+        ];
+    }
+
+    /**
+     * The same figure as the customer outstanding report: the net ledger balance, so customers in
+     * credit reduce it, and a deleted customer counts while money is still open.
+     *
+     * @param  int|null  $salesRepresentativeId  null for every customer; 0 matches none
+     * @return array{outstanding_balance: string, customer_count: int}
+     */
+    public function outstandingSummary(?int $salesRepresentativeId): array
+    {
+        $balances = DB::table('customer_ledger_entries as e')
+            ->join('customers as c', 'c.id', '=', 'e.customer_id')
+            ->when($salesRepresentativeId !== null, fn ($q) => $q->where('c.default_sales_representative_id', $salesRepresentativeId))
+            ->groupBy('e.customer_id')
+            ->selectRaw('SUM(e.debit - e.credit) AS balance');
+
+        $row = DB::query()->fromSub($balances, 'b')
+            ->selectRaw('COALESCE(SUM(b.balance), 0) AS total, COUNT(CASE WHEN b.balance > 0 THEN 1 END) AS owing')
+            ->first();
+
+        return [
+            'outstanding_balance' => (string) Decimal::money($row->total ?? 0),
+            'customer_count' => (int) ($row->owing ?? 0),
         ];
     }
 

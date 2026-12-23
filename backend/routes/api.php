@@ -214,6 +214,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                 Route::get('customers', [CustomerController::class, 'index'])->middleware('can:master_data.customers.view')->name('customers.index');
                 Route::post('customers', [CustomerController::class, 'store'])->middleware(['can:master_data.customers.create', 'idempotent'])->name('customers.store');
                 Route::post('customers/import', [CustomerController::class, 'import'])->middleware(['can:master_data.customers.create', 'idempotent'])->name('customers.import');
+                Route::get('customers/outstanding-summary', [CustomerController::class, 'outstandingSummary'])->middleware('can:master_data.customers.view')->name('customers.outstanding-summary');
                 Route::get('customers/{customer}', [CustomerController::class, 'show'])->middleware('can:master_data.customers.view')->name('customers.show');
                 Route::get('customers/{customer}/transactions', [CustomerController::class, 'transactions'])->middleware('can:master_data.customers.view')->name('customers.transactions');
                 Route::patch('customers/{customer}', [CustomerController::class, 'update'])->middleware('can:master_data.customers.update')->name('customers.update');

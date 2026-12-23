@@ -2,6 +2,8 @@
 
 namespace Tests\Feature\MasterData;
 
+use App\Modules\Collections\Services\CustomerOpeningBalanceService;
+use App\Modules\Collections\Services\CustomerReceiptService;
 use App\Modules\Customers\Models\Customer;
 use App\Modules\Sales\Services\SalesInvoiceService;
 use Illuminate\Support\Facades\DB;
@@ -218,6 +220,48 @@ class CustomerApiTest extends TestCase
             ->assertForbidden();
 
         $this->assertSame('Theirs', Customer::query()->findOrFail($theirs->id)->name);
+    }
+
+    public function test_outstanding_summary_includes_opening_balances_and_deducts_receipts(): void
+    {
+        $ownUser = $this->representativeUser(['master_data.customers.view']);
+        $own = DB::table('sales_representatives')->where('user_id', $ownUser->id)->value('id');
+        $mine = $this->customer(['default_sales_representative_id' => $own, 'is_credit_allowed' => true, 'credit_limit' => '100000.00', 'credit_days' => 14]);
+        $second = $this->customer(['default_sales_representative_id' => $own]);
+        $theirs = $this->customer(['default_sales_representative_id' => $this->representative()->id]);
+
+        $openings = app(CustomerOpeningBalanceService::class);
+        $openings->post($mine, '1000', '2026-12-14');
+        $openings->post($second, '-50', '2026-12-14');
+        $openings->post($theirs, '5000', '2026-12-14');
+
+        $product = $this->product('100.0000');
+        $warehouse = $this->warehouse();
+        $this->receiveStock($product, $warehouse, '10', '40.00');
+        $invoice = app(SalesInvoiceService::class)->post($this->draftInvoice($mine, $warehouse, [['product' => $product, 'quantity' => '2']]));
+
+        $receipts = app(CustomerReceiptService::class);
+        $receipts->autoAllocate($receipts->post($receipts->create([
+            'branch_id' => $this->branch->id,
+            'customer_id' => $mine->id,
+            'receipt_date' => '2026-12-15',
+            'payments' => [['payment_method_id' => $this->paymentMethodId(), 'cash_bank_account_id' => $this->cashAccountId(), 'amount' => '400']],
+        ])));
+
+        Sanctum::actingAs($ownUser);
+        $this->getJson('/api/v1/master-data/customers/outstanding-summary')->assertOk()
+            ->assertJsonPath('data.outstanding_balance', bcadd('550.00', (string) $invoice->grand_total, 2))
+            ->assertJsonPath('data.customer_count', 1);
+
+        $this->actingWithPermissions(['master_data.customers.view', 'master_data.customers.view_all']);
+        $this->getJson('/api/v1/master-data/customers/outstanding-summary')->assertOk()
+            ->assertJsonPath('data.outstanding_balance', bcadd('5550.00', (string) $invoice->grand_total, 2))
+            ->assertJsonPath('data.customer_count', 2);
+
+        $this->actingWithPermissions(['master_data.customers.view']);
+        $this->getJson('/api/v1/master-data/customers/outstanding-summary')->assertOk()
+            ->assertJsonPath('data.outstanding_balance', '0.00')
+            ->assertJsonPath('data.customer_count', 0);
     }
 
     public function test_user_without_a_representative_and_without_view_all_sees_no_customers(): void
