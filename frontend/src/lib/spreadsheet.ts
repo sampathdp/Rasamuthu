@@ -203,6 +203,8 @@ function cleanNumber(raw: string): string {
 
 /* ---------------------------------------------------------------- XLSX write */
 
+export type XlsxValue = string | number | { money: number };
+
 const CRC_TABLE = (() => {
   const t = new Uint32Array(256);
   for (let n = 0; n < 256; n++) {
@@ -273,16 +275,21 @@ function columnName(index: number): string {
 }
 
 /**
- * Downloads a one-sheet .xlsx. Every cell is text, so codes and phone numbers keep their
- * leading zeros (empty cells of each column are text too); the header row is bold.
+ * Downloads a one-sheet .xlsx. A string is written as text, so codes and phone numbers keep
+ * their leading zeros (empty cells of each column are text too). A number is written as a
+ * number, and `{ money }` as a number with two decimals. The header row is bold.
  */
-export function downloadXlsx(filename: string, sheetName: string, header: string[], rows: string[][]) {
-  const cell = (v: string, r: number, c: number, style = 0) =>
-    `<c r="${columnName(c)}${r}" t="inlineStr"${style ? ` s="${style}"` : ""}><is><t xml:space="preserve">${escapeXml(v)}</t></is></c>`;
+export function downloadXlsx(filename: string, sheetName: string, header: string[], rows: XlsxValue[][]) {
+  const cell = (v: XlsxValue, r: number, c: number, style = 0) => {
+    const ref = `${columnName(c)}${r}`;
+    if (typeof v === "number") return `<c r="${ref}"><v>${v}</v></c>`;
+    if (typeof v === "object") return `<c r="${ref}" s="3"><v>${v.money}</v></c>`;
+    return `<c r="${ref}" t="inlineStr"${style ? ` s="${style}"` : ""}><is><t xml:space="preserve">${escapeXml(v)}</t></is></c>`;
+  };
   const sheetRows = [header, ...rows]
     .map((row, r) => `<row r="${r + 1}">${row.map((v, c) => cell(v ?? "", r + 1, c, r === 0 ? 1 : 2)).join("")}</row>`)
     .join("");
-  const cols = header.map((h, i) => `<col min="${i + 1}" max="${i + 1}" width="${Math.max(12, h.length + 4)}" style="2" customWidth="1"/>`).join("");
+  const cols = header.map((h, i) => `<col min="${i + 1}" max="${i + 1}" width="${Math.max(14, h.length + 4)}" style="2" customWidth="1"/>`).join("");
   const ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
   const rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
   const blob = zip([
@@ -312,7 +319,7 @@ export function downloadXlsx(filename: string, sheetName: string, header: string
       content:
         `<?xml version="1.0" encoding="UTF-8"?><styleSheet ${ns}><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts>` +
         '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders>' +
-        '<cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="3"><xf/><xf fontId="1" applyFont="1"/><xf numFmtId="49" applyNumberFormat="1"/></cellXfs></styleSheet>',
+        '<cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="4"><xf/><xf fontId="1" applyFont="1"/><xf numFmtId="49" applyNumberFormat="1"/><xf numFmtId="4" applyNumberFormat="1"/></cellXfs></styleSheet>',
     },
     {
       name: "xl/worksheets/sheet1.xml",

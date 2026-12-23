@@ -1,6 +1,6 @@
 "use client";
 
-import { AlertTriangle, ClipboardList, Download, Info, Percent, ShoppingCart, TrendingUp, Truck, Wallet } from "lucide-react";
+import { AlertTriangle, ClipboardList, Info, Percent, ShoppingCart, TrendingUp, Truck, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { ColumnChart, Legend, Meter } from "@/components/charts/charts";
@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { DateInput, SearchInput, Select } from "@/components/ui/form";
+import { ReportActions, ReportTable, type ReportColumn } from "@/components/erp/report";
 import { KpiCard, KpiGrid, ReportToolbar, reportTable } from "@/components/erp/report-kit";
 import { PageHeader } from "@/components/ui/page";
 import { QueryGate } from "@/components/ui/query-gate";
@@ -17,7 +18,6 @@ import { api, fetchAll } from "@/lib/api/client";
 import { useQuery } from "@/lib/api/query";
 import { PATHS, useAging, useCustomers, useSuppliers } from "@/lib/api/resources";
 import type { AgingRow, GoodsReceivedNote, SalesSummaryRow } from "@/lib/api/types";
-import { downloadCsv } from "@/lib/csv";
 import { amount, date, int, monthLabel, moneyShort, num, pct } from "@/lib/format";
 import { useSession } from "@/lib/session";
 import { useToday } from "@/lib/use-today";
@@ -71,28 +71,29 @@ export function PurchaseHistoryView() {
     { key: "total", header: "Cost (LKR)", align: "right", sortValue: (g) => num(g.total_cost), cell: (g) => <span className="font-medium">{amount(num(g.total_cost))}</span> },
   ];
 
+  // The whole filtered list, for the printed copy and the files.
+  const exported: ReportColumn<GoodsReceivedNote>[] = [
+    { header: "GRN", cell: (g) => g.grn_number, csv: (g) => g.grn_number, total: "Total" },
+    { header: "Date", cell: (g) => date(g.received_date), csv: (g) => g.received_date },
+    { header: "Supplier", cell: (g) => g.supplier?.name, csv: (g) => g.supplier?.name ?? "" },
+    { header: "Supplier ref", cell: (g) => g.supplier_delivery_reference, csv: (g) => g.supplier_delivery_reference ?? "" },
+    { header: "Warehouse", cell: (g) => g.warehouse?.name, csv: (g) => g.warehouse?.name ?? "" },
+    { header: "Cost", align: "right", cell: (g) => amount(num(g.total_cost)), csv: (g) => g.total_cost ?? "", total: amount(total) },
+  ];
+  const range = [from && `from ${date(from)}`, to && `to ${date(to)}`].filter(Boolean).join(" ");
+
   return (
     <>
       <PageHeader
         crumbs={[{ label: "Purchasing" }, { label: "Purchase History" }]}
         title="Purchase History"
         description="Posted goods received notes by supplier and period, at cost."
-        actions={
-          <Button
-            icon={Download}
-            disabled={!rows.length}
-            onClick={() =>
-              downloadCsv(
-                "purchase-history.csv",
-                ["GRN", "Date", "Supplier", "Supplier ref", "Warehouse", "Cost"],
-                rows.map((g) => [g.grn_number, g.received_date, g.supplier?.name ?? "", g.supplier_delivery_reference ?? "", g.warehouse?.name ?? "", g.total_cost]),
-              )
-            }
-          >
-            Export CSV
-          </Button>
-        }
+        actions={<ReportActions filename="purchase-history" columns={exported} rows={rows} />}
       />
+      <div className="hidden print:block">
+        <ReportTable title="Purchase history" subtitle={range || "all dates"} columns={exported} rows={rows} rowKey={(g) => g.id} />
+      </div>
+      <div className="print:hidden">
       <QueryGate query={grns}>
         <div className="mb-4 grid grid-cols-1 gap-4 xl:grid-cols-3">
           <div className="grid grid-cols-2 gap-3 xl:col-span-1 xl:grid-cols-1">
@@ -162,6 +163,7 @@ export function PurchaseHistoryView() {
           empty={<EmptyState icon={Truck} title="No posted GRNs match" description="Adjust or clear the filters." />}
         />
       </Card>
+      </div>
     </>
   );
 }
@@ -289,6 +291,27 @@ export function OutstandingView() {
     ["d90p", "Over 90 days", "var(--danger)"],
   ];
 
+  const figure = (header: string, key: Bucket): ReportColumn<OutstandingRow> => ({
+    header,
+    align: "right",
+    cell: (r) => amount(r[key]),
+    csv: (r) => r[key].toFixed(2),
+    total: amount(sum(key, rows)),
+  });
+  const exported: ReportColumn<OutstandingRow>[] = [
+    { header: "Code", cell: (r) => r.code, csv: (r) => r.code, total: "Total" },
+    { header: "Customer", cell: (r) => r.name, csv: (r) => r.name },
+    figure("Opening balance", "opening"),
+    figure("Not yet due", "notDue"),
+    figure("1-30", "d1_30"),
+    figure("31-60", "d31_60"),
+    figure("61-90", "d61_90"),
+    figure("90+", "d90p"),
+    figure("Unallocated receipts", "unallocated"),
+    figure("Outstanding", "total"),
+    { header: "Credit limit", align: "right", cell: (r) => amount(r.creditLimit), csv: (r) => r.creditLimit.toFixed(2) },
+  ];
+
   return (
     <>
       <PageHeader
@@ -298,22 +321,14 @@ export function OutstandingView() {
         actions={
           <>
             <DateInput aria-label="As of date" value={date_} max={today ?? undefined} onChange={(e) => setAsOf(e.target.value)} className="w-40" />
-            <Button
-              icon={Download}
-              disabled={!rows.length}
-              onClick={() =>
-                downloadCsv(
-                  `customer-outstanding-${date_}.csv`,
-                  ["Code", "Customer", "Opening balance", "Not yet due", "1-30", "31-60", "61-90", "90+", "Unallocated receipts", "Outstanding", "Credit limit"],
-                  rows.map((r) => [r.code, r.name, r.opening.toFixed(2), r.notDue.toFixed(2), r.d1_30.toFixed(2), r.d31_60.toFixed(2), r.d61_90.toFixed(2), r.d90p.toFixed(2), r.unallocated.toFixed(2), r.total.toFixed(2), r.creditLimit.toFixed(2)]),
-                )
-              }
-            >
-              Export CSV
-            </Button>
+            <ReportActions filename={`customer-outstanding-${date_}`} columns={exported} rows={rows} />
           </>
         }
       />
+      <div className="hidden print:block">
+        <ReportTable title="Customer outstanding" subtitle={`as of ${date(date_)}`} columns={exported} rows={rows} rowKey={(r) => r.customerId} />
+      </div>
+      <div className="print:hidden">
       <QueryGate query={aging}>
         <KpiGrid columns={4}>
           <KpiCard label="Total outstanding" value={moneyShort(total)} icon={Wallet} note={`${report.length} customers with a balance`} />
@@ -382,6 +397,7 @@ export function OutstandingView() {
         </Link>{" "}
         to see their invoices.
       </Notice>
+      </div>
     </>
   );
 }
@@ -490,13 +506,45 @@ export function FinancialOverviewView() {
       : []),
   ];
 
+  const figure = (header: string, value: (r: MonthRow) => number): ReportColumn<MonthRow> => ({
+    header,
+    align: "right",
+    cell: (r) => amount(value(r)),
+    csv: (r) => value(r).toFixed(2),
+    total: amount(rows.reduce((a, r) => a + value(r), 0)),
+  });
+  const exported: ReportColumn<MonthRow>[] = [
+    { header: "Month", cell: (r) => r.label, csv: (r) => r.label, total: "Total" },
+    { header: "Invoices", align: "right", cell: (r) => int(r.invoices), csv: (r) => r.invoices, total: int(rows.reduce((a, r) => a + r.invoices, 0)) },
+    figure("Sales incl. tax", (r) => r.gross),
+    figure("Net sales", (r) => r.net),
+    figure("Tax", (r) => r.tax),
+    figure("Cash", (r) => r.cash),
+    figure("Credit", (r) => r.credit),
+    ...(seesCost
+      ? [
+          figure("Cost of sales", (r) => r.cost),
+          figure("Gross margin", (r) => r.margin),
+          { header: "Margin %", align: "right" as const, cell: (r: MonthRow) => pct(marginPct(r), 1), csv: (r: MonthRow) => Number(marginPct(r).toFixed(1)), total: pct(marginPct(totals), 1) },
+        ]
+      : []),
+    ...(hasPurchases ? [figure("Purchases", (r) => r.purchases)] : []),
+  ];
+  // Nothing is exported until the figures have arrived.
+  const ready = data.data ? rows : [];
+
   return (
     <>
       <PageHeader
         crumbs={[{ label: "Finance" }, { label: "Financial Overview" }]}
         title="Basic Financial Overview"
         description="Trading figures for the last 12 months from posted invoices and GRNs. For statutory figures use the ledger reports."
+        actions={<ReportActions filename={`financial-overview-${today ?? ""}`} columns={exported} rows={ready} />}
       />
+      <div className="hidden print:block">
+        <ReportTable title="Financial overview" subtitle="last 12 months" columns={exported} rows={ready} rowKey={(r) => r.key} />
+      </div>
+      <div className="print:hidden">
       <QueryGate query={data}>
         <KpiGrid columns={4}>
           <KpiCard label="Net sales (12 months)" value={moneyShort(totals.net)} icon={TrendingUp} note="Excluding tax" />
@@ -570,6 +618,7 @@ export function FinancialOverviewView() {
         </div>
         {seesCost && <p className="mt-3 text-[12px] text-fg-subtle">Cost of sales is the weighted average cost recorded when each invoice was posted.</p>}
       </QueryGate>
+      </div>
     </>
   );
 }
