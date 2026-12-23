@@ -3,9 +3,9 @@
 namespace Tests\Feature\MobileSync;
 
 use App\Modules\AccessControl\Services\PermissionResolver;
+use App\Modules\Customers\Models\Customer;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Services\InventoryLedgerService;
-use App\Modules\Customers\Models\Customer;
 use App\Modules\Products\Models\Product;
 use App\Modules\Warehouses\Enums\WarehouseType;
 use App\Modules\Warehouses\Models\Warehouse;
@@ -40,6 +40,8 @@ class MobileSyncReturnPaymentTest extends TestCase
     private int $representativeId;
 
     private string $deviceIdentifier = 'android-test-device-0002';
+
+    private ?string $floatUlid = null;
 
     protected function setUp(): void
     {
@@ -272,9 +274,10 @@ class MobileSyncReturnPaymentTest extends TestCase
      */
     private function cash(string $amount): array
     {
-        $float = DB::table('cash_bank_accounts')->where('id', $this->representativeCashAccountId($this->representativeId))->value('ulid');
+        // The fixture creates the representative's float on every call, so look it up once.
+        $this->floatUlid ??= DB::table('cash_bank_accounts')->where('id', $this->representativeCashAccountId($this->representativeId))->value('ulid');
 
-        return ['payment_method_code' => 'CASH', 'cash_bank_account_id' => $float, 'amount' => $amount];
+        return ['payment_method_code' => 'CASH', 'cash_bank_account_id' => $this->floatUlid, 'amount' => $amount];
     }
 
     private function routeCustomer(): Customer

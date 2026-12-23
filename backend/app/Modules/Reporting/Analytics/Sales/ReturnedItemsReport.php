@@ -110,10 +110,6 @@ class ReturnedItemsReport extends QueryReport
             ->selectRaw("CASE WHEN ri.stock_condition = 'sellable' AND p.is_stock_tracked = 1 THEN 'Restocked' ELSE 'Not restocked' END AS stock_effect")
             ->selectRaw('ri.quantity, u.code AS unit, ri.base_quantity, ri.line_total, w.name AS warehouse, d.reason');
 
-        if ($context->warehouseIds !== null) {
-            $query->whereIn('ri.return_warehouse_id', $context->warehouseIds ?: [0]);
-        }
-
         return $context->constrain($query, [
             'branch_id' => 'd.branch_id',
             'sales_representative_id' => 'd.sales_representative_id',

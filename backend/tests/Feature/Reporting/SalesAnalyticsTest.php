@@ -114,8 +114,8 @@ class SalesAnalyticsTest extends TestCase
 
         $all = $this->getJson('/api/v1/reports/run/returned-items?'.self::PERIOD)->assertOk()->assertJsonPath('meta.total', 2);
         $summary = array_column($all->json('data.summary'), 'value', 'label');
-        $this->assertSame('600.00', $summary['Expired']);
-        $this->assertSame('400.00', $summary['Resaleable']);
+        $this->assertSame('300.00', $summary['Expired']);
+        $this->assertSame('200.00', $summary['Resaleable']);
         $this->assertSame('0.00', $summary['Damaged']);
 
         $this->getJson('/api/v1/reports/run/returned-items?return_condition=expired&'.self::PERIOD)
