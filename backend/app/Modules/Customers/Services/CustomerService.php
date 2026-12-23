@@ -3,9 +3,11 @@
 namespace App\Modules\Customers\Services;
 
 use App\Modules\Audit\Services\AuditLogger;
+use App\Modules\Collections\Models\CustomerLedgerEntry;
 use App\Modules\Collections\Services\CustomerLedgerService;
 use App\Modules\Collections\Services\CustomerOpeningBalanceService;
 use App\Modules\Core\Exceptions\BusinessRuleException;
+use App\Modules\Core\Http\PublicReference;
 use App\Modules\Core\Services\DocumentNumberService;
 use App\Modules\Core\Support\Decimal;
 use App\Modules\Customers\Models\Customer;
@@ -167,6 +169,54 @@ class CustomerService
                 'status' => $lastReceipt->status,
                 'total_amount' => (string) $lastReceipt->total_amount,
             ],
+        ];
+    }
+
+    /**
+     * The customer's account for a period, from the customer ledger: the balance brought
+     * forward, every entry with a running balance, and the closing balance. Positive balances
+     * are amounts the customer owes.
+     *
+     * @param  string|null  $dateFrom  null to start at the first entry
+     * @param  string|null  $dateTo  null to end at the last entry
+     * @return array<string, mixed>
+     */
+    public function statement(Customer $customer, ?string $dateFrom, ?string $dateTo): array
+    {
+        $opening = Decimal::of($dateFrom === null ? 0 : $this->ledger->balance((int) $customer->id, date('Y-m-d', strtotime($dateFrom.' -1 day'))));
+        $running = $opening;
+        $debits = $credits = Decimal::of(0);
+
+        $entries = CustomerLedgerEntry::query()->where('customer_id', $customer->id)
+            ->when($dateFrom !== null, fn ($query) => $query->where('entry_date', '>=', $dateFrom))
+            ->when($dateTo !== null, fn ($query) => $query->where('entry_date', '<=', $dateTo))
+            ->orderBy('entry_date')->orderBy('id')->get()
+            ->map(function (CustomerLedgerEntry $entry) use (&$running, &$debits, &$credits): array {
+                $running = $running->plus($entry->debit)->minus($entry->credit);
+                $debits = $debits->plus($entry->debit);
+                $credits = $credits->plus($entry->credit);
+
+                return [
+                    'id' => (int) $entry->id,
+                    'date' => $entry->entry_date->toDateString(),
+                    'document_type' => $entry->document_type,
+                    'document_number' => $entry->document_number,
+                    'description' => $entry->description,
+                    'debit' => (string) $entry->debit,
+                    'credit' => (string) $entry->credit,
+                    'balance' => (string) Decimal::money($running),
+                ];
+            });
+
+        return [
+            'customer' => PublicReference::of($customer),
+            'date_from' => $dateFrom ?? $entries->first()['date'] ?? $dateTo ?? now()->toDateString(),
+            'date_to' => $dateTo ?? $entries->last()['date'] ?? now()->toDateString(),
+            'opening_balance' => (string) Decimal::money($opening),
+            'total_debits' => (string) Decimal::money($debits),
+            'total_credits' => (string) Decimal::money($credits),
+            'closing_balance' => (string) Decimal::money($running),
+            'entries' => $entries->values()->all(),
         ];
     }
 

@@ -16,6 +16,7 @@ Future<bool> confirmSignOut(BuildContext context, WidgetRef ref, {String? note, 
     (ref.read(invoiceOutboxProvider), 'invoice'),
     (ref.read(receiptOutboxProvider), 'collection'),
     (ref.read(returnOutboxProvider), 'return'),
+    (ref.read(customerLocationOutboxProvider), 'customer location'),
   ]) {
     final entries = await outbox.unconfirmed();
     final pending = entries.where((e) => e.status == OutboxStatus.pending).length;

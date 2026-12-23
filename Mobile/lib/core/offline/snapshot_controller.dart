@@ -84,6 +84,12 @@ class SnapshotController extends Notifier<SnapshotState> {
         await store.putCustomer(customer, opening: openingAmountOf(entry));
       }
 
+      // Shop positions still waiting on this phone.
+      for (final entry in await ref.read(customerLocationOutboxProvider).list(status: OutboxStatus.pending)) {
+        final payload = asMap(jsonDecode(entry.payloadJson));
+        if (payload != null) await store.setCustomerLocation('${payload['customer_id']}', '${payload['latitude']}', '${payload['longitude']}');
+      }
+
       // The server does not know about bills still waiting on this phone: take them out of
       // the fresh stock again so the next bill does not oversell.
       final outbox = ref.read(invoiceOutboxProvider);

@@ -38,6 +38,9 @@ abstract class LocationPlatform {
   Future<bool> openAppSettings();
   Future<bool> openLocationSettings();
 
+  /// One fresh position. Throws when none arrives in time.
+  Future<LocationFix> current();
+
   /// Starts position updates. The notification and keeping the app alive are the job of
   /// `TrackingHost`.
   Stream<LocationFix> positions({required Duration interval, required int distanceFilterMeters});
@@ -85,6 +88,21 @@ class GeolocatorPlatformImpl implements LocationPlatform {
   Future<bool> openLocationSettings() => Geolocator.openLocationSettings();
 
   @override
+  Future<LocationFix> current() async => _fix(await Geolocator.getCurrentPosition(
+        // Same Android LocationManager as tracking, see [positions].
+        locationSettings: AndroidSettings(accuracy: LocationAccuracy.high, forceLocationManager: true, timeLimit: const Duration(seconds: 30)),
+      ));
+
+  static LocationFix _fix(Position p) => LocationFix(
+        latitude: p.latitude,
+        longitude: p.longitude,
+        timestamp: p.timestamp.toUtc(),
+        accuracy: p.accuracy,
+        speed: p.speed >= 0 ? p.speed : null,
+        heading: p.heading >= 0 ? p.heading : null,
+      );
+
+  @override
   Stream<LocationFix> positions({required Duration interval, required int distanceFilterMeters}) {
     final settings = AndroidSettings(
       accuracy: LocationAccuracy.high,
@@ -96,14 +114,7 @@ class GeolocatorPlatformImpl implements LocationPlatform {
       // though location is on, and tracking never receives a fix.
       forceLocationManager: true,
     );
-    return Geolocator.getPositionStream(locationSettings: settings).map((p) => LocationFix(
-          latitude: p.latitude,
-          longitude: p.longitude,
-          timestamp: p.timestamp.toUtc(),
-          accuracy: p.accuracy,
-          speed: p.speed >= 0 ? p.speed : null,
-          heading: p.heading >= 0 ? p.heading : null,
-        ));
+    return Geolocator.getPositionStream(locationSettings: settings).map(_fix);
   }
 
   static LocationAccess _map(LocationPermission p) => switch (p) {

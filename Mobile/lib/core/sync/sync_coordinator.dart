@@ -134,16 +134,21 @@ class SyncCoordinator extends Notifier<SyncState> {
     final invoices = ref.read(invoiceOutboxProvider);
     final receipts = ref.read(receiptOutboxProvider);
     final returns = ref.read(returnOutboxProvider);
+    final locations = ref.read(customerLocationOutboxProvider);
     String? error;
     var networkFailed = false;
     try {
       // Customers first: the documents made for them wait until the server knows them.
-      for (final outbox in [customers, invoices, receipts, returns]) {
+      for (final outbox in [customers, locations, invoices, receipts, returns]) {
         final result = await outbox.retryPendingDetailed();
         if (result.transportError != null) {
           error = result.transportError!.userMessage;
           networkFailed = networkFailed || result.networkFailure;
         }
+      }
+      // Nothing lists these: a refused one is dropped, and the next bill asks again.
+      for (final entry in await locations.list(status: OutboxStatus.rejected)) {
+        await locations.discardRejected(entry.clientTransactionId);
       }
       // Asked from the store: the tracking state may still count a previous user's points.
       if (!networkFailed && await ref.read(gpsStoreProvider).pendingCount() > 0) {
@@ -165,7 +170,7 @@ class SyncCoordinator extends Notifier<SyncState> {
       ref.invalidate(unconfirmedInvoicesProvider);
       ref.invalidate(unconfirmedReceiptsProvider);
       ref.invalidate(unconfirmedReturnsProvider);
-      final pending = (await customers.list(status: OutboxStatus.pending)).length + (await invoices.list(status: OutboxStatus.pending)).length + (await receipts.list(status: OutboxStatus.pending)).length + (await returns.list(status: OutboxStatus.pending)).length;
+      final pending = (await customers.list(status: OutboxStatus.pending)).length + (await invoices.list(status: OutboxStatus.pending)).length + (await receipts.list(status: OutboxStatus.pending)).length + (await returns.list(status: OutboxStatus.pending)).length + (await locations.list(status: OutboxStatus.pending)).length;
       state = state.copyWith(
         running: false,
         pending: pending,

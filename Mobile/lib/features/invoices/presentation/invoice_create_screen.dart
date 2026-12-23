@@ -11,6 +11,7 @@ import '../../../core/widgets/state_views.dart';
 import '../../authentication/application/session_controller.dart';
 import '../../authentication/data/auth_models.dart';
 import '../../customers/data/customer_models.dart';
+import '../../customers/presentation/customer_location_dialog.dart';
 import '../../products/data/product_models.dart';
 import '../../products/data/product_repository.dart';
 import '../../products/presentation/stock_quantity.dart';
@@ -32,13 +33,18 @@ class _InvoiceCreateScreenState extends ConsumerState<InvoiceCreateScreen> {
   void initState() {
     super.initState();
     if (widget.initialCustomer != null) {
-      Future.microtask(() => ref.read(invoiceDraftProvider.notifier).setCustomer(widget.initialCustomer!));
+      Future.microtask(() => _setCustomer(widget.initialCustomer!));
     }
   }
 
   Future<void> _pickCustomer() async {
     final c = await context.push<Customer>('/pick/customer?route=today');
-    if (c != null) ref.read(invoiceDraftProvider.notifier).setCustomer(c);
+    if (c != null && mounted) await _setCustomer(c);
+  }
+
+  Future<void> _setCustomer(Customer customer) async {
+    ref.read(invoiceDraftProvider.notifier).setCustomer(customer);
+    await askForCustomerLocation(context, ref, customer);
   }
 
   Future<void> _addProduct() async {

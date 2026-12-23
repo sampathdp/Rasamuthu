@@ -1,6 +1,6 @@
 "use client";
 
-import { CreditCard, Download, FileUp, Pencil, Plus, Power, Receipt, UserCheck, Users, Wallet } from "lucide-react";
+import { CreditCard, Download, FileText, FileUp, Pencil, Plus, Power, Receipt, UserCheck, Users, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Meter } from "@/components/charts/charts";
@@ -22,8 +22,10 @@ import type { Customer, SalesInvoice } from "@/lib/api/types";
 import { downloadCsv } from "@/lib/csv";
 import { amount, date, int, money, moneyShort, num } from "@/lib/format";
 import { useSession } from "@/lib/session";
+import { useHashRoute } from "@/lib/use-hash-route";
 import { useToday } from "@/lib/use-today";
 import { CustomerFormDialog } from "./customer-form";
+import { CustomerStatementView } from "./customer-statement";
 
 const cityOf = (c: Customer) => c.addresses?.find((a) => a.is_default)?.city ?? c.addresses?.[0]?.city ?? "";
 const contactOf = (c: Customer) => c.contacts?.find((x) => x.is_primary)?.name ?? c.contacts?.[0]?.name ?? "";
@@ -63,6 +65,12 @@ const IMPORT_NOTES = [
 ];
 
 export function CustomersView() {
+  const [[view, statementId], go] = useHashRoute();
+  if (view === "statement" && statementId) return <CustomerStatementView key={statementId} customerId={statementId} onBack={() => go("")} />;
+  return <CustomersList go={go} />;
+}
+
+function CustomersList({ go }: { go: (hash: string) => void }) {
   const customers = useCustomers();
   const categories = useCustomerCategories();
   const salesRoutes = useSalesRoutes();
@@ -192,22 +200,37 @@ export function CustomersView() {
       key: "actions",
       header: <span className="sr-only">Actions</span>,
       align: "right",
-      cell: (c) =>
-        can("master_data.customers.update") ? (
+      cell: (c) => (
+        <div className="flex justify-end gap-1">
           <Button
             size="sm"
             variant="ghost"
-            icon={Pencil}
+            icon={FileText}
             onClick={(e) => {
               e.stopPropagation();
-              setEditing(c);
-              setFormOpen(true);
+              go(`statement/${c.id}`);
             }}
-            aria-label={`Edit ${c.name}`}
+            aria-label={`Report for ${c.name}`}
           >
-            <span className="hidden xl:inline">Edit</span>
+            <span className="hidden xl:inline">Report</span>
           </Button>
-        ) : null,
+          {can("master_data.customers.update") && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={Pencil}
+              onClick={(e) => {
+                e.stopPropagation();
+                setEditing(c);
+                setFormOpen(true);
+              }}
+              aria-label={`Edit ${c.name}`}
+            >
+              <span className="hidden xl:inline">Edit</span>
+            </Button>
+          )}
+        </div>
+      ),
     },
   ];
 

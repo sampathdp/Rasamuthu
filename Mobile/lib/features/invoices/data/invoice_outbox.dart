@@ -143,6 +143,9 @@ class InvoiceOutbox {
   /// Customers added on the phone. `server_id` holds the public id the phone chose for them.
   static const customerType = 'customer';
 
+  /// Shop positions read on the phone. `server_id` holds the customer's public id.
+  static const locationType = 'customer_location';
+
   Future<OutboxEntry> enqueue({required Map<String, dynamic> payload, required Map<String, dynamic> summary, String? clientTransactionId, String? serverId}) async {
     final db = await _db.db;
     final id = clientTransactionId ?? SyncClient.newId();
@@ -230,8 +233,8 @@ class InvoiceOutbox {
     final rows = await db.query(
       _table,
       columns: ['payload'],
-      where: 'type != ? AND user_id = ? AND status = ?',
-      whereArgs: [customerType, _owner(), OutboxStatus.pending.name],
+      where: 'type NOT IN (?, ?) AND user_id = ? AND status = ?',
+      whereArgs: [customerType, locationType, _owner(), OutboxStatus.pending.name],
     );
     return rows.where((r) => _customerIdOf(r['payload'] as String) == customerId).length;
   }
@@ -416,6 +419,10 @@ final customerOutboxProvider = Provider<InvoiceOutbox>(
     owner: outboxOwner(ref),
     onConfirmed: () => ref.read(customerRevisionProvider.notifier).state++,
   ),
+);
+
+final customerLocationOutboxProvider = Provider<InvoiceOutbox>(
+  (ref) => InvoiceOutbox(ref.watch(localDbProvider), ref.watch(syncClientProvider), type: InvoiceOutbox.locationType, noun: 'location', owner: outboxOwner(ref), customers: ref.watch(customerOutboxProvider)),
 );
 
 final invoiceOutboxProvider = Provider<InvoiceOutbox>(

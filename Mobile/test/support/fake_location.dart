@@ -41,6 +41,12 @@ class FakeLocationPlatform implements LocationPlatform {
   @override
   Future<bool> openLocationSettings() async => true;
 
+  /// Answer of [current]; null means no signal.
+  LocationFix? fix;
+
+  @override
+  Future<LocationFix> current() async => fix ?? (throw TimeoutException('No position'));
+
   @override
   Stream<LocationFix> positions({required Duration interval, required int distanceFilterMeters}) {
     streamsStarted++;

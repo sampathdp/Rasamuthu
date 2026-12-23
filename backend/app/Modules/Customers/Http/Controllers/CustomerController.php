@@ -169,6 +169,21 @@ class CustomerController extends Controller
     }
 
     /**
+     * Every ledger transaction of the customer with a running balance. Without dates the whole
+     * history is returned.
+     */
+    public function statement(Request $request, Customer $customer): JsonResponse
+    {
+        $this->ensureVisible($request, $customer);
+        $validated = $request->validate([
+            'date_from' => ['nullable', 'date_format:Y-m-d'],
+            'date_to' => ['nullable', 'date_format:Y-m-d', Rule::when($request->filled('date_from'), 'after_or_equal:date_from')],
+        ]);
+
+        return ApiResponse::success($this->customers->statement($customer, $validated['date_from'] ?? null, $validated['date_to'] ?? null));
+    }
+
+    /**
      * What all customers visible to the user owe together, from the customer ledger. Opening
      * balances are included and every posted receipt is deducted.
      */

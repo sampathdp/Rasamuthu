@@ -96,6 +96,28 @@ class CustomerReceiptApiTest extends TestCase
         $this->assertReceivablesSubledgerMatchesControlAccount();
     }
 
+    public function test_the_customer_statement_lists_every_transaction_with_a_running_balance(): void
+    {
+        $customer = $this->creditCustomer();
+        app(CustomerOpeningBalanceService::class)->post($customer, '1000', '2026-12-01');
+        $invoice = $this->postedCreditInvoice($customer);
+        $this->receiptFor($customer, null);
+        $this->actingWithPermissions(['master_data.customers.view', 'master_data.customers.view_all']);
+        $url = "/api/v1/master-data/customers/{$customer->ulid}/statement";
+
+        $this->getJson($url)->assertOk()
+            ->assertJsonCount(3, 'data.entries')
+            ->assertJsonPath('data.date_from', '2026-12-01')
+            ->assertJsonPath('data.opening_balance', '0.00')
+            ->assertJsonPath('data.entries.1.document_number', $invoice->invoice_number)
+            ->assertJsonPath('data.closing_balance', '1400.00');
+
+        $this->getJson("{$url}?date_from=2026-12-02&date_to=2026-12-05")->assertOk()
+            ->assertJsonCount(1, 'data.entries')
+            ->assertJsonPath('data.opening_balance', '1000.00')
+            ->assertJsonPath('data.closing_balance', '1500.00');
+    }
+
     public function test_a_receipt_created_with_public_ids_reduces_the_invoice_balance_and_reversal_restores_it(): void
     {
         $customer = $this->creditCustomer();

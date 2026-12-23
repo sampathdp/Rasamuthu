@@ -113,6 +113,14 @@ class SnapshotStore {
     await _write('customer_balances', balances);
   }
 
+  /// Puts a position read on this phone on the saved copy of the customer.
+  Future<void> setCustomerLocation(String id, String latitude, String longitude) async {
+    if (!await hasData) return;
+    await _write('customers', [
+      for (final c in await list('customers')) c['id'] == id ? {...c, 'latitude': latitude, 'longitude': longitude} : c,
+    ]);
+  }
+
   /// Takes back [putCustomer], for a refused customer the representative gave up on.
   Future<void> removeCustomer(String id) async {
     if (!await hasData) return;

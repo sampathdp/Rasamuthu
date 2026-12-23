@@ -761,6 +761,12 @@ export interface SupplierStatement {
   entries: { date: DateString; document_type: string; document_number: string; description: string | null; debit: string; credit: string; balance: string }[];
 }
 
+/** `GET customers/{id}/statement`: positive balances are amounts the customer owes. */
+export interface CustomerStatement extends Omit<SupplierStatement, "supplier" | "entries"> {
+  customer: Ref;
+  entries: (SupplierStatement["entries"][number] & { id: number })[];
+}
+
 /* Cheque register (accounting/cheques). */
 export type ChequeStatus = "in_hand" | "deposited" | "cleared" | "returned" | "issued" | "cancelled";
 
