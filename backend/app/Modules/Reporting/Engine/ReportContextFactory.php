@@ -45,6 +45,7 @@ class ReportContextFactory
         'collection_status' => ['Collection status', ['unpaid' => 'Unpaid', 'partial' => 'Part paid', 'paid' => 'Paid', 'overdue' => 'Overdue']],
         'receipt_status' => ['Receipt status', ['draft' => 'Draft', 'posted' => 'Posted', 'reversed' => 'Reversed']],
         'cheque_status' => ['Cheque status', ['in_hand' => 'In hand', 'deposited' => 'Deposited', 'cleared' => 'Cleared', 'returned' => 'Returned']],
+        'return_condition' => ['Return condition', ['expired' => 'Expired', 'damaged' => 'Damaged', 'sellable' => 'Resaleable']],
     ];
 
     public function __construct(

@@ -25,6 +25,7 @@ class ReportCatalogue
         Sales\SalesByRouteReport::class,
         Sales\InvoiceRegisterReport::class,
         Sales\ReturnsAndCancellationsReport::class,
+        Sales\ReturnedItemsReport::class,
         Collections\CollectionSummaryReport::class,
         Collections\DailyCollectionsReport::class,
         Collections\CollectionsByRepresentativeReport::class,

@@ -22,7 +22,7 @@ class SalesAnalyticsTest extends TestCase
 
     private const KEYS = [
         'sales-summary', 'daily-sales', 'monthly-sales', 'sales-by-representative', 'sales-by-customer',
-        'sales-by-product', 'sales-by-category', 'sales-by-route', 'invoice-register', 'sales-returns',
+        'sales-by-product', 'sales-by-category', 'sales-by-route', 'invoice-register', 'sales-returns', 'returned-items',
     ];
 
     protected function setUp(): void
@@ -98,6 +98,37 @@ class SalesAnalyticsTest extends TestCase
         $this->getJson('/api/v1/reports/run/sales-by-product?'.self::PERIOD)
             ->assertJsonPath('data.rows.0.sold_quantity', '10.0000')
             ->assertJsonPath('data.rows.0.returned_quantity', '4.0000');
+    }
+
+    public function test_returned_items_report_shows_each_line_by_condition_and_filters_on_it(): void
+    {
+        $invoice = $this->postedInvoice();
+        foreach ([['2026-12-10', '3', 'expired'], ['2026-12-11', '2', 'sellable']] as [$date, $quantity, $condition]) {
+            app(SalesReturnService::class)->createAndPost([
+                'invoice_id' => $invoice->id,
+                'return_date' => $date,
+                'items' => [['line_number' => 1, 'quantity' => $quantity, 'stock_condition' => $condition]],
+            ]);
+        }
+        $this->actAsManager();
+
+        $all = $this->getJson('/api/v1/reports/run/returned-items?'.self::PERIOD)->assertOk()->assertJsonPath('meta.total', 2);
+        $summary = array_column($all->json('data.summary'), 'value', 'label');
+        $this->assertSame('600.00', $summary['Expired']);
+        $this->assertSame('400.00', $summary['Resaleable']);
+        $this->assertSame('0.00', $summary['Damaged']);
+
+        $this->getJson('/api/v1/reports/run/returned-items?return_condition=expired&'.self::PERIOD)
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.rows.0.condition_label', 'Expired')
+            ->assertJsonPath('data.rows.0.stock_effect', 'Not restocked')
+            ->assertJsonPath('data.rows.0.quantity', '3.0000');
+
+        $this->getJson('/api/v1/reports/run/returned-items?return_condition=sellable&'.self::PERIOD)
+            ->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.rows.0.stock_effect', 'Restocked');
+
+        $this->getJson('/api/v1/reports/run/returned-items?return_condition=bogus&'.self::PERIOD)->assertUnprocessable();
     }
 
     public function test_reversed_invoices_leave_sales_and_appear_as_reversals(): void

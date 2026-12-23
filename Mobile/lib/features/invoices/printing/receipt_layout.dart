@@ -77,7 +77,6 @@ class ReceiptLayout {
       }
       final disc = _nonZero(l.discountAmount) ? _amt(l.discountAmount) : '-';
       out.add(ReceiptLine(_itemColumns(quantity(l.quantity), _amt(l.unitPrice), disc, _amt(l.lineTotal))));
-      if (i < inv.items.length - 1) out.add(ReceiptLine('-' * width));
     }
     out.add(ReceiptLine('=' * width));
 
@@ -87,39 +86,63 @@ class ReceiptLayout {
     }
     out.add(ReceiptLine(pair('Items: ${inv.items.length}', 'Qty: ${quantity(totalQty.toFixed(4))}', width)));
     out.add(ReceiptLine('-' * width));
-    out.add(ReceiptLine(pair('Sub Total', _amt(inv.grossTotal), width)));
-    if (_nonZero(inv.discountTotal)) out.add(ReceiptLine(pair('Discount', '-${_amt(inv.discountTotal)}', width)));
+    out.add(ReceiptLine(leader('Sub Total', _amt(inv.grossTotal), width)));
+    if (_nonZero(inv.discountTotal)) out.add(ReceiptLine(leader('Discount', '-${_amt(inv.discountTotal)}', width)));
     if (_nonZero(inv.taxTotal)) {
-      out.add(ReceiptLine(pair(inv.pricesIncludeTax ? 'Tax (incl.)' : 'Tax', _amt(inv.taxTotal), width)));
+      out.add(ReceiptLine(leader(inv.pricesIncludeTax ? 'Tax (incl.)' : 'Tax', _amt(inv.taxTotal), width)));
     }
-    out.add(ReceiptLine('=' * width));
-    out.add(ReceiptLine(pair('TOTAL', _amt(inv.grandTotal), wideWidth), ReceiptStyle.big));
-    out.add(ReceiptLine('=' * width));
+
     // A return taken after the invoice was paid credits the customer, not this invoice, so the
     // returned lines are totalled rather than relying on the amount credited.
     var returned = Dec.tryParse(inv.amountCredited) ?? Dec.zero;
     if (inv.returns.isNotEmpty) {
       returned = Dec.zero;
+      for (final r in inv.returns) {
+        returned = returned + (Dec.tryParse(r.lineTotal) ?? Dec.zero);
+      }
+    }
+    final balanceDue = credit && inv.status == 'posted';
+    final hasReturns = returned > Dec.zero;
+
+    // Only the amount the customer finally owes is printed large; earlier totals stay normal size.
+    void finalAmount(String label, String value) {
+      out.add(ReceiptLine('=' * width));
+      out.add(ReceiptLine(pair(label, value, wideWidth), ReceiptStyle.big));
+      out.add(ReceiptLine('=' * width));
+    }
+
+    out.add(ReceiptLine('-' * width));
+    if (!hasReturns && !balanceDue) {
+      finalAmount('TOTAL', _amt(inv.grandTotal));
+    } else {
+      out.add(ReceiptLine(leader('TOTAL', _amt(inv.grandTotal), width), ReceiptStyle.bold));
+      out.add(ReceiptLine('-' * width));
+    }
+    if (inv.returns.isNotEmpty) {
       out.add(const ReceiptLine('RETURNED ITEMS', ReceiptStyle.bold));
       for (var i = 0; i < inv.returns.length; i++) {
         final r = inv.returns[i];
-        returned = returned + (Dec.tryParse(r.lineTotal) ?? Dec.zero);
         for (final w in wrap('${i + 1}. ${r.productName ?? r.productCode ?? 'Item'}', width)) {
           out.add(ReceiptLine(w));
         }
-        out.add(ReceiptLine(pair('   ${quantity(r.quantity)} x ${_amt(r.unitPrice)}', _amt(r.lineTotal), width)));
+        out.add(ReceiptLine(leader('   ${quantity(r.quantity)} x ${_amt(r.unitPrice)}', _amt(r.lineTotal), width)));
       }
       out.add(ReceiptLine('-' * width));
     }
-    if (returned > Dec.zero) {
+    if (hasReturns) {
       final net = (Dec.tryParse(inv.grandTotal) ?? Dec.zero) - returned;
-      out.add(ReceiptLine(pair('Returns', '-${_amt(returned.toFixed(2))}', width)));
-      out.add(ReceiptLine(pair('NET', _amt((net > Dec.zero ? net : Dec.zero).toFixed(2)), width), ReceiptStyle.bold));
+      final netText = _amt((net > Dec.zero ? net : Dec.zero).toFixed(2));
+      out.add(ReceiptLine(leader('Returns', '-${_amt(returned.toFixed(2))}', width)));
+      if (balanceDue) {
+        out.add(ReceiptLine(leader('NET', netText, width), ReceiptStyle.bold));
+      } else {
+        finalAmount('NET', netText);
+      }
     }
     if (credit && inv.payments.isNotEmpty) {
       out.add(const ReceiptLine('Payments', ReceiptStyle.bold));
       for (final p in inv.payments) {
-        out.add(ReceiptLine(pair(p.method, _amt(p.amount), width)));
+        out.add(ReceiptLine(leader(p.method, _amt(p.amount), width)));
         final details = [
           if (p.reference != null && p.reference!.isNotEmpty) p.chequeDate != null ? 'Cheque No ${p.reference}' : 'Ref ${p.reference}',
           if (p.chequeDate != null) 'dated ${_date(p.chequeDate)}',
@@ -131,10 +154,8 @@ class ReceiptLayout {
       }
       out.add(ReceiptLine('-' * width));
     }
-    if (credit && _nonZero(inv.amountPaid)) out.add(ReceiptLine(pair('Paid', _amt(inv.amountPaid), width)));
-    if (credit && inv.status == 'posted') {
-      out.add(ReceiptLine(pair('Balance Due', _amt(inv.balanceDue), width), ReceiptStyle.bold));
-    }
+    if (credit && _nonZero(inv.amountPaid)) out.add(ReceiptLine(leader('Paid', _amt(inv.amountPaid), width)));
+    if (balanceDue) finalAmount('BALANCE', _amt(inv.balanceDue));
     if (inv.status != 'posted') {
       out.add(const ReceiptLine(''));
       final mark = inv.status == 'draft' ? 'DRAFT - NOT POSTED' : inv.status.toUpperCase();
@@ -193,6 +214,14 @@ class ReceiptLayout {
     if (gap >= 1) return label + ' ' * gap + value;
     final keep = w - value.length - 1;
     return keep > 0 ? '${label.substring(0, keep)} $value' : value.substring(0, w);
+  }
+
+  /// Like [pair], with dots between label and value so the eye can follow each amount to its
+  /// label even when the paper is held at an angle.
+  static String leader(String label, String value, int w) {
+    final gap = w - label.length - value.length;
+    if (gap < 3) return pair(label, value, w);
+    return '$label ${'.' * (gap - 2)} $value';
   }
 
   static String center(String s, int w) {

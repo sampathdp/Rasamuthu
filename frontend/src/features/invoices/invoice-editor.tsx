@@ -100,7 +100,7 @@ type Errors = Record<string, string>;
 
 let lineSeq = 0;
 const newLine = (): Line => ({ key: `l${++lineSeq}`, productId: "", qty: NaN, unitPrice: NaN, discountPct: 0 });
-const newReturn = (): ReturnLine => ({ key: `r${++lineSeq}`, productId: "", qty: NaN, unitPrice: NaN, condition: "sellable" });
+const newReturn = (): ReturnLine => ({ key: `r${++lineSeq}`, productId: "", qty: NaN, unitPrice: NaN, condition: "expired" });
 const decimal = (n: number, places: number) => String(Number(n.toFixed(places)));
 
 /** The editor's form values for an invoice being edited. */
@@ -742,9 +742,9 @@ export function InvoiceEditor({ presetCustomerId, invoice, onExit, onSaved }: { 
                             step={0.01}
                           />
                           <Select aria-label={`Condition of return ${i + 1}`} value={l.condition} onChange={(e) => setReturn(i, { condition: e.target.value as Condition })}>
-                            <option value="sellable">Sellable</option>
-                            <option value="damaged">Damaged</option>
-                            <option value="expired">Expired</option>
+                            <option value="expired">Expired (not restocked)</option>
+                            <option value="damaged">Damaged (not restocked)</option>
+                            <option value="sellable">Resaleable (back to stock)</option>
                           </Select>
                         </div>
                         {error && <p className="text-[12px] text-danger">{error}</p>}

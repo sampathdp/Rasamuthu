@@ -27,7 +27,7 @@ interface Line {
 }
 
 let lineSeq = 0;
-const newLine = (): Line => ({ key: ++lineSeq, productId: "", quantity: NaN, unitPrice: NaN, condition: "sellable" });
+const newLine = (): Line => ({ key: ++lineSeq, productId: "", quantity: NaN, unitPrice: NaN, condition: "expired" });
 
 /** A return for goods with no invoice in the system (sold before it went live). Posts immediately. */
 export function UnlinkedReturnDialog({ onClose }: { onClose: () => void }) {
@@ -90,7 +90,7 @@ export function UnlinkedReturnDialog({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       size="xl"
       title="Return without invoice"
-      description="For goods sold before this system. The value is credited to the customer's account. Sellable goods go back into stock; damaged or expired goods only credit the customer."
+      description="For goods sold before this system. The value is credited to the customer's account. Resaleable goods go back into stock; expired or damaged goods only credit the customer."
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
@@ -128,9 +128,9 @@ export function UnlinkedReturnDialog({ onClose }: { onClose: () => void }) {
               <NumberInput aria-label={`Quantity for line ${i + 1}`} placeholder="Qty" value={l.quantity} min={0} onValueChange={(quantity) => setLine(l.key, { quantity })} />
               <NumberInput aria-label={`Unit price for line ${i + 1}`} placeholder="List price" value={l.unitPrice} min={0} step={0.01} onValueChange={(unitPrice) => setLine(l.key, { unitPrice })} />
               <Select aria-label={`Condition for line ${i + 1}`} value={l.condition} onChange={(e) => setLine(l.key, { condition: e.target.value as Condition })}>
-                <option value="sellable">Sellable</option>
-                <option value="damaged">Damaged</option>
-                <option value="expired">Expired</option>
+                <option value="expired">Expired (not restocked)</option>
+                <option value="damaged">Damaged (not restocked)</option>
+                <option value="sellable">Resaleable (back to stock)</option>
               </Select>
               <IconButton icon={Trash2} label={`Remove line ${i + 1}`} size="sm" disabled={lines.length === 1} onClick={() => setLines((all) => all.filter((x) => x.key !== l.key))} />
             </div>

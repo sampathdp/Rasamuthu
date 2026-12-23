@@ -26,7 +26,7 @@ export function ReturnDialog({ invoice, open, onClose }: { invoice: SalesInvoice
   const [touched, setTouched] = useState(false);
 
   const lines = items
-    .map((i) => ({ item: i, quantity: quantities[i.line_number] ?? 0, condition: conditions[i.line_number] ?? "sellable" }))
+    .map((i) => ({ item: i, quantity: quantities[i.line_number] ?? 0, condition: conditions[i.line_number] ?? "expired" }))
     .filter((l) => Number.isFinite(l.quantity) && l.quantity > 0);
   const tooMany = lines.some((l) => l.quantity > num(l.item.quantity));
   const estimate = lines.reduce((sum, l) => sum + (num(l.item.line_total) * l.quantity) / num(l.item.quantity), 0);
@@ -65,7 +65,7 @@ export function ReturnDialog({ invoice, open, onClose }: { invoice: SalesInvoice
       onClose={onClose}
       size="lg"
       title={`Return goods · ${invoice.invoice_number}`}
-      description="Enter the quantity the customer returned. Sellable goods go back into stock; damaged or expired goods only credit the customer."
+      description="Enter the quantity the customer returned. Resaleable goods go back into stock; expired or damaged goods only credit the customer."
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
@@ -95,12 +95,12 @@ export function ReturnDialog({ invoice, open, onClose }: { invoice: SalesInvoice
               />
               <Select
                 aria-label={`Condition of ${i.product_name}`}
-                value={conditions[i.line_number] ?? "sellable"}
+                value={conditions[i.line_number] ?? "expired"}
                 onChange={(e) => setConditions((c) => ({ ...c, [i.line_number]: e.target.value as Condition }))}
               >
-                <option value="sellable">Sellable</option>
-                <option value="damaged">Damaged</option>
-                <option value="expired">Expired</option>
+                <option value="expired">Expired (not restocked)</option>
+                <option value="damaged">Damaged (not restocked)</option>
+                <option value="sellable">Resaleable (back to stock)</option>
               </Select>
             </div>
           ))}

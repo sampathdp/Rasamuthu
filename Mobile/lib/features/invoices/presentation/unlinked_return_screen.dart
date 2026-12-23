@@ -18,7 +18,7 @@ class _Line {
   final Product product;
   final quantity = TextEditingController();
   final price = TextEditingController();
-  String condition = 'sellable';
+  String condition = 'expired';
 
   void dispose() {
     quantity.dispose();
@@ -38,7 +38,7 @@ class UnlinkedReturnScreen extends ConsumerStatefulWidget {
 }
 
 class _UnlinkedReturnScreenState extends ConsumerState<UnlinkedReturnScreen> {
-  static const _conditions = {'sellable': 'Sellable', 'damaged': 'Damaged', 'expired': 'Expired'};
+  static const _conditions = {'expired': 'Expired', 'damaged': 'Damaged', 'sellable': 'Resaleable'};
 
   late Customer? _customer = widget.initialCustomer;
   String? _warehouseId;
@@ -204,7 +204,7 @@ class _UnlinkedReturnScreenState extends ConsumerState<UnlinkedReturnScreen> {
                         initialValue: l.condition,
                         decoration: const InputDecoration(labelText: 'Condition', isDense: true),
                         items: [for (final e in _conditions.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
-                        onChanged: _busy ? null : (v) => setState(() => l.condition = v ?? 'sellable'),
+                        onChanged: _busy ? null : (v) => setState(() => l.condition = v ?? 'expired'),
                       ),
                     ),
                   ]),

@@ -79,7 +79,7 @@ class SnapshotController extends Notifier<SnapshotState> {
       final outbox = ref.read(invoiceOutboxProvider);
       for (final entry in await outbox.list(status: OutboxStatus.pending)) {
         final payload = asMap(jsonDecode(entry.payloadJson));
-        if (payload != null) await store.applyOfflineInvoice(payload, netTotal: asString(entry.summary['net_preview']));
+        if (payload != null) await store.applyOfflineInvoice(payload, netTotal: asString(entry.summary['owed_preview'] ?? entry.summary['net_preview']));
       }
 
       state = state.copyWith(downloading: false, downloadedAt: await store.generatedAt(), businessDate: await store.businessDate(), loaded: true);

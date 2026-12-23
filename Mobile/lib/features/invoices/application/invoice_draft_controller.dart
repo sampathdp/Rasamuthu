@@ -185,7 +185,7 @@ class DraftReturn {
     required this.product,
     this.quantityText = '1',
     this.priceText = '',
-    this.condition = 'sellable',
+    this.condition = 'expired',
     this.price = const Remote.loading(),
   });
 
@@ -346,12 +346,19 @@ class InvoiceDraft {
     for (final r in returns) {
       if (r.problem != null) out.add('Return ${r.product.code}: ${r.problem}');
     }
-    // Without a tax figure the final total is unknown; the server keeps any excess as credit.
-    final payable = payablePreview;
-    if (payable != null && (pricesIncludeTax || taxPreview != null) && paidPreview > payable) {
-      out.add('Payments are more than the invoice total.');
-    }
+    // Paying more than the invoice is allowed: the server settles the invoice and keeps the
+    // excess on the receipt as the customer's credit (see [excessPreview]).
     return out;
+  }
+
+  /// Payments entered beyond what the customer owes, kept by the server as customer credit.
+  /// Null when there is no excess, or the total is not known yet (unpriced lines, or tax not
+  /// previewed on prices that exclude tax). Typical cause: a payment for the full amount was
+  /// entered first and a return added afterwards, which lowers the total.
+  Dec? get excessPreview {
+    final payable = payablePreview;
+    if (payable == null || !(pricesIncludeTax || taxPreview != null) || paidPreview <= payable) return null;
+    return paidPreview - payable;
   }
 
   bool get canSubmit => problems.isEmpty && !anyLoading && !submitting;
@@ -750,6 +757,8 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
       final number = await _takeInvoiceNumber();
       if (number != null) payload['invoice_number'] = number;
       final outbox = ref.read(invoiceOutboxProvider);
+      // What the customer owes for this sale before payments: the net less returned goods.
+      final owed = state.netPreview == null ? null : state.lessReturns(state.netPreview!).toFixed(2);
       final entry = await outbox.enqueue(
         payload: payload,
         summary: {
@@ -759,6 +768,8 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
           'sale_type': state.saleType.name,
           'line_count': state.lines.length,
           'net_preview': state.netPreview?.toFixed(2),
+          // Read again when a fresh snapshot is taken while this invoice still waits.
+          'owed_preview': owed,
           'receipt': _receiptSnapshot(number, payload['invoice_date'] as String),
         },
       );
@@ -769,7 +780,7 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
           : await outbox.send(entry.clientTransactionId);
       if (outcome.unconfirmed) {
         // Keep the saved stock and credit balance in step with what was sold on this phone.
-        await ref.read(snapshotStoreProvider).applyOfflineInvoice(payload, netTotal: state.netPreview == null ? null : state.lessReturns(state.netPreview!).toFixed(2));
+        await ref.read(snapshotStoreProvider).applyOfflineInvoice(payload, netTotal: owed);
       }
       state = state.copyWith(submitting: false, lastOutcome: outcome);
       return outcome;

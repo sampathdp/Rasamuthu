@@ -267,9 +267,19 @@ class _InvoiceCreateScreenState extends ConsumerState<InvoiceCreateScreen> {
                           icon: const Icon(Icons.delete_outline_rounded, color: AppColors.danger),
                         ),
                       ),
+                    if (draft.excessPreview != null)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: Notice(
+                          tone: NoticeTone.warning,
+                          message: '${draft.returns.isEmpty ? 'The payments are more than the invoice total.' : 'The returns lowered the invoice total below the payments.'} '
+                              'The extra ${moneyDec(draft.excessPreview!)} is kept as credit for ${draft.customer?.name ?? 'the customer'}.',
+                        ),
+                      ),
                     if (draft.payments.isNotEmpty && draft.balancePreview != null) ...[
                       InfoRow('Paid now', moneyDec(draft.paidPreview)),
                       InfoRow('Balance on credit', moneyDec(draft.balancePreview!), emphasize: true),
+                      if (draft.excessPreview != null) InfoRow('Kept as customer credit', moneyDec(draft.excessPreview!)),
                       const SizedBox(height: 8),
                     ],
                     OutlinedButton.icon(
@@ -497,7 +507,7 @@ class _ReturnEditor extends ConsumerWidget {
 
   final DraftReturn line;
 
-  static const _conditions = {'sellable': 'Sellable', 'damaged': 'Damaged', 'expired': 'Expired'};
+  static const _conditions = {'expired': 'Expired', 'damaged': 'Damaged', 'sellable': 'Resaleable'};
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -633,7 +643,7 @@ class _SubmitBar extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 8),
                 child: Text(
                   reason,
-                  maxLines: 2,
+                  maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(color: AppColors.danger, fontSize: 12.5),
                 ),
@@ -698,6 +708,7 @@ class _ReviewSheet extends StatelessWidget {
           if (draft.creditPayments.isNotEmpty) ...[
             for (final p in draft.creditPayments) InfoRow('Paid by ${p.method.name}', moneyDec(p.amount)),
             InfoRow('Balance on credit (preview)', draft.balancePreview == null ? '—' : moneyDec(draft.balancePreview!), emphasize: true),
+            if (draft.excessPreview != null) InfoRow('Kept as customer credit (preview)', moneyDec(draft.excessPreview!)),
           ],
           const SizedBox(height: 8),
           const Notice(

@@ -24,7 +24,7 @@ class ReturnCreateScreen extends ConsumerStatefulWidget {
 }
 
 class _ReturnCreateScreenState extends ConsumerState<ReturnCreateScreen> {
-  static const _conditions = {'sellable': 'Sellable', 'damaged': 'Damaged', 'expired': 'Expired'};
+  static const _conditions = {'expired': 'Expired', 'damaged': 'Damaged', 'sellable': 'Resaleable'};
 
   final Map<int, TextEditingController> _quantities = {};
   final Map<int, String> _condition = {};
@@ -59,7 +59,7 @@ class _ReturnCreateScreenState extends ConsumerState<ReturnCreateScreen> {
         setState(() => _error = '${l.productName ?? l.productCode}: only ${quantity(l.quantity)} was invoiced.');
         return;
       }
-      items.add({'line_number': l.lineNumber, 'quantity': q.toFixed(4), 'stock_condition': _condition[l.lineNumber] ?? 'sellable'});
+      items.add({'line_number': l.lineNumber, 'quantity': q.toFixed(4), 'stock_condition': _condition[l.lineNumber] ?? 'expired'});
       // Display only: the server computes the credit from the invoice line.
       estimate = estimate + (Dec.tryParse((double.parse(l.lineTotal ?? "0") * double.parse(q.toFixed(4)) / double.parse(invoiced.toFixed(4))).toStringAsFixed(2)) ?? Dec.zero);
     }
@@ -145,10 +145,10 @@ class _ReturnCreateScreenState extends ConsumerState<ReturnCreateScreen> {
                       const SizedBox(width: 12),
                       Expanded(
                         child: DropdownButtonFormField<String>(
-                          initialValue: _condition[l.lineNumber] ?? 'sellable',
+                          initialValue: _condition[l.lineNumber] ?? 'expired',
                           decoration: const InputDecoration(labelText: 'Condition', isDense: true),
                           items: [for (final e in _conditions.entries) DropdownMenuItem(value: e.key, child: Text(e.value))],
-                          onChanged: _busy ? null : (v) => setState(() => _condition[l.lineNumber] = v ?? 'sellable'),
+                          onChanged: _busy ? null : (v) => setState(() => _condition[l.lineNumber] = v ?? 'expired'),
                         ),
                       ),
                     ]),

@@ -103,6 +103,55 @@ void main() {
     expect(text, isNot(contains('DRAFT')));
   });
 
+  test('only the final amount owed is printed large', () {
+    final invoice = SalesInvoice.fromJson({
+      'invoice_number': 'INV-REP-001-2026-000044',
+      'sale_type': 'credit',
+      'status': 'posted',
+      'invoice_date': '2026-12-22',
+      'due_date': '2027-01-21',
+      'customer': {'name': 'Methsiri St Kongasella'},
+      'gross_total': '10920.00',
+      'discount_total': '520.00',
+      'grand_total': '10400.00',
+      'amount_paid': '0.00',
+      'balance_due': '9916.00',
+      'items': [
+        {'line_number': 1, 'product_name': 'Mal Murukku L', 'quantity': '5.0000', 'unit_price': '1280.00', 'discount_amount': '400.00', 'line_total': '6000.00'},
+        {'line_number': 2, 'product_name': 'Masala Peanuts 1 Kg', 'quantity': '2.0000', 'unit_price': '1300.00', 'discount_amount': '0.00', 'line_total': '2600.00'},
+      ],
+      'returns': [
+        {'product_name': 'Masala Peanuts 1 Kg', 'quantity': '0.2200', 'unit_price': '1300.00', 'line_total': '286.00'},
+        {'product_name': 'Savory Bite (KG)', 'quantity': '0.2000', 'unit_price': '990.00', 'line_total': '198.00'},
+      ],
+    });
+    final lines = ReceiptLayout().build(invoice, issuer, printedAt: DateTime(2026, 12, 22, 12, 2));
+    final big = lines.where((l) => l.style == ReceiptStyle.big).toList();
+    expect(big, hasLength(1));
+    expect(big.single.text, startsWith('BALANCE'));
+    expect(big.single.text, endsWith('9,916.00'));
+    for (final l in lines) {
+      final wide = l.style == ReceiptStyle.title || l.style == ReceiptStyle.big;
+      expect(l.text.length, lessThanOrEqualTo(wide ? 23 : 46), reason: l.text);
+    }
+    final text = lines.join('\n');
+    expect(text, contains(RegExp(r'Returns \.+ -484\.00')));
+    expect(text, contains(RegExp(r'NET \.+ 9,916\.00')));
+    expect(text, contains(RegExp(r'TOTAL \.+ 10,400\.00')));
+  });
+
+  test('a cash invoice without returns prints its total large', () {
+    final invoice = SalesInvoice.fromJson({
+      'invoice_number': 'INV/3',
+      'sale_type': 'cash',
+      'status': 'posted',
+      'grand_total': '1000.00',
+      'items': <Map<String, dynamic>>[],
+    });
+    final big = ReceiptLayout().build(invoice, issuer).where((l) => l.style == ReceiptStyle.big).toList();
+    expect(big.single.text, startsWith('TOTAL'));
+  });
+
   test('draft receipts are marked', () {
     final text = ReceiptLayout().build(_invoice(status: 'draft'), issuer).join('\n');
     expect(text, contains('DRAFT - NOT POSTED'));
