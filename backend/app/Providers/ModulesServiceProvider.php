@@ -15,6 +15,7 @@ use App\Modules\MobileSync\Handlers\GpsPointsSyncHandler;
 use App\Modules\MobileSync\Handlers\SalesInvoiceSyncHandler;
 use App\Modules\MobileSync\Handlers\SalesReturnSyncHandler;
 use App\Modules\MobileSync\Services\SyncHandlerRegistry;
+use App\Modules\Sales\Console\MoveUnsellableReturnsCommand;
 use App\Modules\Tax\Services\TaxCalculator;
 use App\Modules\GPS\Console\MatchGpsRoutesCommand;
 use App\Modules\GPS\MapMatching\MapMatcher;
@@ -65,6 +66,7 @@ class ModulesServiceProvider extends ServiceProvider
                 GenerateSchemaDocsCommand::class,
                 ImportCustomerOpeningBalancesCommand::class,
                 MatchGpsRoutesCommand::class,
+                MoveUnsellableReturnsCommand::class,
             ]);
         }
     }

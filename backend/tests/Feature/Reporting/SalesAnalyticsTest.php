@@ -103,6 +103,7 @@ class SalesAnalyticsTest extends TestCase
     public function test_returned_items_report_shows_each_line_by_condition_and_filters_on_it(): void
     {
         $invoice = $this->postedInvoice();
+        $this->warehouse(['name' => 'Returns store', 'warehouse_type' => 'damaged', 'is_sellable_stock' => false]);
         foreach ([['2026-12-10', '3', 'expired'], ['2026-12-11', '2', 'sellable']] as [$date, $quantity, $condition]) {
             app(SalesReturnService::class)->createAndPost([
                 'invoice_id' => $invoice->id,
@@ -121,7 +122,8 @@ class SalesAnalyticsTest extends TestCase
         $this->getJson('/api/v1/reports/run/returned-items?return_condition=expired&'.self::PERIOD)
             ->assertJsonPath('meta.total', 1)
             ->assertJsonPath('data.rows.0.condition_label', 'Expired')
-            ->assertJsonPath('data.rows.0.stock_effect', 'Not restocked')
+            ->assertJsonPath('data.rows.0.stock_effect', 'Returns & Damages')
+            ->assertJsonPath('data.rows.0.warehouse', 'Returns store')
             ->assertJsonPath('data.rows.0.quantity', '3.0000');
 
         $this->getJson('/api/v1/reports/run/returned-items?return_condition=sellable&'.self::PERIOD)

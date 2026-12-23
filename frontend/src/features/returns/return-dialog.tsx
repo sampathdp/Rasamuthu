@@ -65,7 +65,7 @@ export function ReturnDialog({ invoice, open, onClose }: { invoice: SalesInvoice
       onClose={onClose}
       size="lg"
       title={`Return goods · ${invoice.invoice_number}`}
-      description="Enter the quantity the customer returned. Resaleable goods go back into stock; expired or damaged goods only credit the customer."
+      description="Enter the quantity the customer returned. Resaleable goods go back into stock; expired or damaged goods go to the Returns & Damages store."
       footer={
         <>
           <Button variant="ghost" onClick={onClose} disabled={busy}>
@@ -98,8 +98,8 @@ export function ReturnDialog({ invoice, open, onClose }: { invoice: SalesInvoice
                 value={conditions[i.line_number] ?? "expired"}
                 onChange={(e) => setConditions((c) => ({ ...c, [i.line_number]: e.target.value as Condition }))}
               >
-                <option value="expired">Expired (not restocked)</option>
-                <option value="damaged">Damaged (not restocked)</option>
+                <option value="expired">Expired (to Returns & Damages)</option>
+                <option value="damaged">Damaged (to Returns & Damages)</option>
                 <option value="sellable">Resaleable (back to stock)</option>
               </Select>
             </div>

@@ -94,6 +94,7 @@ Stock moves at exact cost (the source issue cost is inherited by the destination
 | Purchase invoice | GRNI (received goods), input VAT | accounts_payable |
 | Supplier payment | accounts_payable | cash/bank |
 | Sales return (sellable) | sales_returns, output tax | accounts_receivable; plus Dr inventory, Cr COGS at original cost |
+| Sales return (expired or damaged) | sales_returns, output tax | accounts_receivable; the goods enter the branch's damaged warehouse at zero cost, so their cost stays in COGS |
 | Cheque deposit | bank | undeposited_cheques |
 | Production (Phase 2) | WIP ← raw materials; finished goods ← WIP; variance | see Phase 2 design |
 | Payroll (Phase 3) | salaries_expense | salaries_payable, EPF/ETF payable |

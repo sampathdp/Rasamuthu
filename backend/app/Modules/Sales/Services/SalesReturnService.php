@@ -41,7 +41,8 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Customer returns. A return is created and posted in one step: sellable goods go back into
- * stock, damaged or expired goods only credit the customer.
+ * the warehouse they were sold from, damaged or expired goods go to the branch's Returns &
+ * Damages store (see UnsellableReturnStore).
  *
  * Against a posted invoice: restocked into the invoice warehouse at the original cost, and the
  * credit is applied to what the invoice still owes; the rest stays on the customer account.
@@ -68,6 +69,7 @@ class SalesReturnService
         private readonly CustomerVisibility $customers,
         private readonly InventoryVisibility $stock,
         private readonly InvoiceVisibility $visibility,
+        private readonly UnsellableReturnStore $unsellable,
     ) {}
 
     /**
@@ -140,6 +142,7 @@ class SalesReturnService
             $taxByType = [];
             $taxComponents = [];
             $stockMovements = [];
+            $store = $this->unsellable->forBranch((int) $invoice->branch_id);
 
             foreach ($lines as $index => $line) {
                 $item = $line['item'];
@@ -152,6 +155,8 @@ class SalesReturnService
                 $unitCost = Decimal::cost($item->unit_cost);
                 $restock = $line['input']['stock_condition'] === 'sellable' && $item->product->is_stock_tracked;
                 $cost = $restock ? Decimal::money($unitCost->multipliedBy($line['baseQuantity'])) : BigDecimal::zero();
+                $toStore = $line['input']['stock_condition'] !== 'sellable'
+                    && $this->unsellable->accepts($item->product, $item->batch_id !== null ? (int) $item->batch_id : null) ? $store : null;
 
                 $row = $return->items()->create([
                     'line_number' => $index + 1,
@@ -159,8 +164,8 @@ class SalesReturnService
                     'product_id' => $item->product_id,
                     'unit_id' => $item->unit_id,
                     'stock_condition' => $line['input']['stock_condition'],
-                    'return_warehouse_id' => $invoice->warehouse_id,
-                    'return_location_id' => $item->location_id,
+                    'return_warehouse_id' => $toStore->id ?? $invoice->warehouse_id,
+                    'return_location_id' => $toStore?->defaultLocationId() ?? $item->location_id,
                     'batch_id' => $item->batch_id,
                     'quantity' => (string) $line['quantity'],
                     'conversion_factor' => (string) $item->conversion_factor,
@@ -200,6 +205,8 @@ class SalesReturnService
                         batchId: $item->batch_id !== null ? (int) $item->batch_id : null,
                         sourceLineId: (int) $row->id,
                     );
+                } elseif ($toStore !== null) {
+                    $stockMovements[] = $this->unsellable->receipt($toStore, $row);
                 }
 
                 $item->forceFill(['returned_base_quantity' => (string) Decimal::quantity($line['returnedBefore']->plus($line['baseQuantity']))])->save();
@@ -320,6 +327,7 @@ class SalesReturnService
             $taxComponents = [];
             $stockMovements = [];
             $locationId = $warehouse->defaultLocationId();
+            $store = $this->unsellable->forBranch((int) $warehouse->branch_id);
 
             foreach (array_values($data['items']) as $index => $input) {
                 $product = Product::query()->where('ulid', $input['product_id'])->first()
@@ -357,6 +365,7 @@ class SalesReturnService
                 $restock = $input['stock_condition'] === 'sellable' && $product->is_stock_tracked;
                 $unitCost = $this->currentCost($product, (int) $warehouse->id);
                 $cost = $restock ? Decimal::money($unitCost->multipliedBy($baseQuantity)) : BigDecimal::zero();
+                $toStore = $input['stock_condition'] !== 'sellable' && $this->unsellable->accepts($product, null) ? $store : null;
 
                 $row = $return->items()->create([
                     'line_number' => $index + 1,
@@ -364,8 +373,8 @@ class SalesReturnService
                     'product_id' => $product->id,
                     'unit_id' => $unitId,
                     'stock_condition' => $input['stock_condition'],
-                    'return_warehouse_id' => $warehouse->id,
-                    'return_location_id' => $locationId,
+                    'return_warehouse_id' => $toStore->id ?? $warehouse->id,
+                    'return_location_id' => $toStore?->defaultLocationId() ?? $locationId,
                     'batch_id' => null,
                     'quantity' => (string) $quantity,
                     'conversion_factor' => $factor,
@@ -399,6 +408,8 @@ class SalesReturnService
                         unitCost: (string) $unitCost,
                         sourceLineId: (int) $row->id,
                     );
+                } elseif ($toStore !== null) {
+                    $stockMovements[] = $this->unsellable->receipt($toStore, $row);
                 }
             }
 

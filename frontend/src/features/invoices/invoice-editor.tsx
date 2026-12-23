@@ -742,8 +742,8 @@ export function InvoiceEditor({ presetCustomerId, invoice, onExit, onSaved }: { 
                             step={0.01}
                           />
                           <Select aria-label={`Condition of return ${i + 1}`} value={l.condition} onChange={(e) => setReturn(i, { condition: e.target.value as Condition })}>
-                            <option value="expired">Expired (not restocked)</option>
-                            <option value="damaged">Damaged (not restocked)</option>
+                            <option value="expired">Expired (to Returns & Damages)</option>
+                            <option value="damaged">Damaged (to Returns & Damages)</option>
                             <option value="sellable">Resaleable (back to stock)</option>
                           </Select>
                         </div>

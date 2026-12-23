@@ -122,7 +122,7 @@ class _ReturnCreateScreenState extends ConsumerState<ReturnCreateScreen> {
             Text(inv.invoiceNumber, style: Theme.of(context).textTheme.titleMedium),
             Text(inv.customer?.label ?? '', style: const TextStyle(color: AppColors.fgMuted)),
             const SizedBox(height: 12),
-            const Text('Enter the quantity the customer returned. Sellable goods go back into your stock; damaged or expired goods only credit the customer.',
+            const Text('Enter the quantity the customer returned. Resaleable goods go back into your stock; expired or damaged goods go to the Returns & Damages store.',
                 style: TextStyle(color: AppColors.fgMuted, fontSize: 13)),
             const SizedBox(height: 12),
             for (final l in inv.items)

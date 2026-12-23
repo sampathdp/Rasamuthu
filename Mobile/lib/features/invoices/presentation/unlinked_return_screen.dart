@@ -145,7 +145,7 @@ class _UnlinkedReturnScreenState extends ConsumerState<UnlinkedReturnScreen> {
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
         children: [
           const Text(
-            'For goods sold before this system. The value is credited to the customer. Sellable goods go back into stock; damaged or expired goods only credit the customer.',
+            'For goods sold before this system. The value is credited to the customer. Resaleable goods go back into stock; expired or damaged goods go to the Returns & Damages store.',
             style: TextStyle(color: AppColors.fgMuted, fontSize: 13),
           ),
           const SizedBox(height: 12),

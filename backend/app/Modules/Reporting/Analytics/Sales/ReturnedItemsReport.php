@@ -10,7 +10,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * One row per posted return line, with the condition the goods came back in. Only resaleable
- * goods went back into stock; expired and damaged goods only credited the customer.
+ * goods went back into sellable stock; expired and damaged goods go to the Returns & Damages store.
  */
 class ReturnedItemsReport extends QueryReport
 {
@@ -33,7 +33,7 @@ class ReturnedItemsReport extends QueryReport
 
     public function description(): string
     {
-        return 'Every posted return line with its condition. Resaleable goods went back into stock; expired and damaged goods were not restocked.';
+        return 'Every posted return line with its condition. Resaleable goods went back into stock; expired and damaged goods went to the Returns & Damages store.';
     }
 
     public function dateBasis(): string
@@ -107,7 +107,7 @@ class ReturnedItemsReport extends QueryReport
             ->whereBetween('d.return_date', [$context->from(), $context->to()])
             ->selectRaw('d.return_date, d.return_number, si.invoice_number, si.ulid AS invoice_id, c.name AS customer_name, sr.name AS representative')
             ->selectRaw("p.code AS product_code, p.name AS product_name, {$condition} AS condition_label")
-            ->selectRaw("CASE WHEN ri.stock_condition = 'sellable' AND p.is_stock_tracked = 1 THEN 'Restocked' ELSE 'Not restocked' END AS stock_effect")
+            ->selectRaw("CASE WHEN ri.stock_condition = 'sellable' AND p.is_stock_tracked = 1 THEN 'Restocked' WHEN ri.stock_condition <> 'sellable' AND w.warehouse_type = 'damaged' THEN 'Returns & Damages' ELSE 'Not restocked' END AS stock_effect")
             ->selectRaw('ri.quantity, u.code AS unit, ri.base_quantity, ri.line_total, w.name AS warehouse, d.reason');
 
         return $context->constrain($query, [
