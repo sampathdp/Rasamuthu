@@ -49,9 +49,15 @@ ERP_GPS_MATCH_URL=http://<osrm-private-address>:5000
 
 The schedule `erp:gps-match-routes` (every 5 minutes) must be running (`php artisan schedule:run` from cron). Check it with `php artisan erp:gps-match-routes --days=1`: it prints matched / unmatched counts and `Provider unavailable: no`.
 
+Older days are not processed by the schedule (it looks back 2 days). After connecting, run `php artisan erp:gps-match-routes --days=30` once to fill them in.
+
+## Tracking gaps
+
+Where the phone recorded nothing for a while, there is nothing to match. For two consecutive points not covered by a match, the ERP asks OSRM for the road route between them, stores it in `gps_route_links`, and draws it in light blue. It is an estimate: the representative may have used another road. Routes that are a long detour or would need more than 120 km/h are rejected, and the straight dashed line stays.
+
 ## Data and privacy
 
-Per request the ERP sends up to 100 points: coordinates, timestamps and accuracy. No names or ids. OSRM keeps nothing. Matched geometry is stored in `gps_route_matches` and can be deleted and rebuilt at any time; raw points are never modified.
+Per request the ERP sends up to 100 points: coordinates, timestamps and accuracy. For gaps it sends only the two positions. No names or ids. OSRM keeps nothing. Matched geometry is stored in `gps_route_matches` and `gps_route_links` and can be deleted and rebuilt at any time; raw points are never modified.
 
 ## Tuning (env)
 

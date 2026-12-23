@@ -125,6 +125,9 @@ return [
             'settle_seconds' => (int) env('ERP_GPS_MATCH_SETTLE_SECONDS', 600),
             'min_confidence' => (float) env('ERP_GPS_MATCH_MIN_CONFIDENCE', 0.5),
             'min_coverage' => (float) env('ERP_GPS_MATCH_MIN_COVERAGE', 0.7),
+            // Estimated road routes across tracking gaps: ignore hops shorter than this, reject faster than this.
+            'link_min_meters' => (float) env('ERP_GPS_LINK_MIN_METERS', 30),
+            'link_max_kmh' => (float) env('ERP_GPS_LINK_MAX_KMH', 120),
         ],
     ],
 

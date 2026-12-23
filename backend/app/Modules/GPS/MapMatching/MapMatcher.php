@@ -3,8 +3,9 @@
 namespace App\Modules\GPS\MapMatching;
 
 /**
- * Snaps a short run of consecutive GPS points to the road network. Implementations must never
- * invent a route: parts they cannot match are left out of the result.
+ * Road network lookups. match() snaps a short run of consecutive GPS points to roads and must
+ * leave out parts it cannot match. route() gives the likely road route between two positions; its
+ * result is an estimate and is stored and shown as such.
  */
 interface MapMatcher
 {
@@ -16,4 +17,14 @@ interface MapMatcher
      * @throws MapMatchingUnavailable when the provider cannot be reached or answers with an error
      */
     public function match(array $points): MatchedPath;
+
+    /**
+     * Road route between two positions, or null when there is none.
+     *
+     * @param  array{lat: float, lng: float}  $from
+     * @param  array{lat: float, lng: float}  $to
+     *
+     * @throws MapMatchingUnavailable when the provider cannot be reached or answers with an error
+     */
+    public function route(array $from, array $to): ?RoadRoute;
 }

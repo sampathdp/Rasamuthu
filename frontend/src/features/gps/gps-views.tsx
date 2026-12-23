@@ -218,6 +218,32 @@ function useInitialHashParams(): URLSearchParams | null {
   return useMemo(() => (raw === null ? null : new URLSearchParams(raw)), [raw]);
 }
 
+type Span = { started_at: string; ended_at: string };
+
+/** Runs of consecutive points not already covered by a matched segment or an estimated road route. */
+function rawRuns(points: GpsPoint[], matched: Span[], links: Span[]): [number, number][][] {
+  const linked = new Set(links.map((l) => `${l.started_at}|${l.ended_at}`));
+  const runs: [number, number][][] = [];
+  let run: [number, number][] = [];
+  let m = 0;
+  for (let i = 1; i < points.length; i++) {
+    const [a, b] = [points[i - 1], points[i]];
+    // Points and segments are both in time order; the API sends UTC timestamps in one fixed format.
+    while (m < matched.length && matched[m].ended_at < b.recorded_at) m++;
+    const covered = (m < matched.length && matched[m].started_at <= a.recorded_at) || linked.has(`${a.recorded_at}|${b.recorded_at}`);
+    if (covered) {
+      run = [];
+      continue;
+    }
+    if (run.length === 0) {
+      run.push([Number(a.latitude), Number(a.longitude)]);
+      runs.push(run);
+    }
+    run.push([Number(b.latitude), Number(b.longitude)]);
+  }
+  return runs;
+}
+
 /** Representative GPS History: actual path for one day vs the planned route (customer list). */
 export function GpsHistoryView() {
   const reps = useReps();
@@ -281,15 +307,15 @@ export function GpsHistoryView() {
 
   const shown = cursor === null ? points : points.slice(0, cursor + 1);
   const current: GpsPoint | undefined = cursor === null ? undefined : points[cursor];
-  const coords = shown.map((p) => [Number(p.latitude), Number(p.longitude)] as [number, number]);
-  const matched = h?.matched_route?.segments ?? [];
   const shownUntil = current ? new Date(current.recorded_at).getTime() : Infinity;
-  // Raw recorded points are always drawn (dashed grey); road-matched geometry is drawn on top where confident.
+  const isShown = (x: { ended_at: string }) => new Date(x.ended_at).getTime() <= shownUntil;
+  const matched = (h?.matched_route?.segments ?? []).filter((m) => m.status === "matched" && isShown(m));
+  const links = (h?.matched_route?.links ?? []).filter(isShown);
+  // Straight dashed lines only where no road geometry is drawn. A match split into parts keeps them: it has holes.
   const paths: MapPath[] = [
-    { points: coords, color: "#6b7280", dashed: true, width: 2.5, opacity: 0.7 },
-    ...matched
-      .filter((m) => m.status === "matched" && new Date(m.ended_at).getTime() <= shownUntil)
-      .flatMap((m) => m.parts.map((part) => ({ points: part, color: "#2563eb", width: 4 }))),
+    ...rawRuns(shown, matched.filter((m) => m.parts.length === 1), links).map((run) => ({ points: run, color: "#6b7280", dashed: true, width: 2.5, opacity: 0.7 })),
+    ...links.map((l) => ({ points: l.line, color: "#60a5fa", width: 4 })),
+    ...matched.flatMap((m) => m.parts.map((part) => ({ points: part, color: "#2563eb", width: 4 }))),
   ];
   const markers: MapMarker[] = [];
   if (points.length > 0) {
@@ -420,10 +446,16 @@ export function GpsHistoryView() {
                   />
                   <CardBody>
                     <GpsMap paths={paths} markers={markers} height={480} emptyLabel="No GPS data was uploaded for this representative on this date." />
-                    {points.length > 0 && (
+                    {points.length > 0 && h.matched_route?.configured === false && (
+                      <Notice tone="warning" icon={TriangleAlert} className="mt-2">
+                        Road matching is not set up on the server, so points are joined with straight lines. These lines are not the road travelled.
+                      </Notice>
+                    )}
+                    {points.length > 0 && h.matched_route?.configured !== false && (
                       <p className="mt-2 text-[12px] text-fg-muted">
                         <span className="font-medium text-[#2563eb]">Blue</span>: road-matched ({h?.matched_route?.matched_segments ?? 0} segments).{" "}
-                        <span className="font-medium">Grey dashed</span>: raw GPS points, shown wherever the road could not be matched confidently
+                        <span className="font-medium text-[#60a5fa]">Light blue</span>: likely road between two points, estimated because nothing was recorded in between.{" "}
+                        <span className="font-medium">Grey dashed</span>: straight line, no road found
                         {h?.matched_route && h.matched_route.points_not_yet_processed > 0 ? ` (${h.matched_route.points_not_yet_processed} points not processed yet)` : ""}.
                       </p>
                     )}

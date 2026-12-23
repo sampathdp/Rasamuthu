@@ -89,7 +89,7 @@ class GpsRouteMatchingTest extends TestCase
 
     public function test_low_confidence_and_low_coverage_fall_back_to_raw_gps(): void
     {
-        Http::fakeSequence('osrm.test/*')->push($this->osrmOk(0.2))->push($this->osrmOk(0.9, 2));
+        Http::fakeSequence('osrm.test/*')->push($this->osrmOk(0.2))->push($this->osrmOk(0.9, 2))->whenEmpty(Http::response(['code' => 'NoRoute'], 400));
         $rep = $this->representative();
         $this->points($rep, $this->trace());
         $this->points($rep, $this->trace('2026-12-07 06:00:00'));
@@ -210,6 +210,54 @@ class GpsRouteMatchingTest extends TestCase
         $this->assertSame(1, $service->ingest($this->deviceId, $rep->id, null, $batch));
         $this->assertSame(0, $service->ingest($this->deviceId, $rep->id, null, $batch)); // resend: nothing new
         $this->assertSame(1, DB::table('gps_locations')->count());
+    }
+
+    public function test_gap_between_points_gets_an_estimated_road_route_exposed_as_a_link(): void
+    {
+        Http::fake(['osrm.test/route/*' => Http::response(['code' => 'Ok', 'routes' => [['distance' => 4000.0, 'geometry' => ['coordinates' => [[79.907, 6.71], [79.915, 6.72], [79.92, 6.73]]]]]])]);
+        $this->actingWithPermissions(['gps.view']);
+        $rep = $this->representative();
+        $this->points($rep, [
+            ['2026-12-07 03:00:00', 6.71, 79.907],
+            ['2026-12-07 04:00:00', 6.73, 79.92],
+            ['2026-12-08 04:00:00', 6.71, 79.907], // next day: never joined to the day before
+        ]);
+
+        $this->assertSame(1, $this->matchRoutes()['links']);
+        $this->assertSame(0, $this->matchRoutes()['links']);
+        Http::assertSentCount(1); // cached on the second run
+
+        $res = $this->getJson("/api/v1/gps/history?sales_representative_id={$rep->ulid}&date=2026-12-07")->assertOk();
+        $this->assertTrue($res->json('data.matched_route.configured'));
+        $this->assertCount(1, $res->json('data.matched_route.links'));
+        $this->assertSame([6.72, 79.915], $res->json('data.matched_route.links.0.line.1'));
+
+        $this->points($rep, [['2026-12-07 03:30:00', 6.72, 79.915]]); // late upload inside the gap
+        $this->assertSame(2, $this->matchRoutes()['links']);
+        $this->assertSame(2, DB::table('gps_route_links')->count());
+    }
+
+    public function test_implausible_gap_routes_are_stored_without_geometry(): void
+    {
+        Http::fake(['osrm.test/route/*' => Http::response(['code' => 'Ok', 'routes' => [['distance' => 90000.0, 'geometry' => ['coordinates' => [[79.907, 6.71], [79.92, 6.73]]]]]])]);
+        $this->points($this->representative(), [['2026-12-07 03:00:00', 6.71, 79.907], ['2026-12-07 04:00:00', 6.73, 79.92]]);
+
+        $this->assertSame(0, $this->matchRoutes()['links']);
+        $this->assertSame('detour', DB::table('gps_route_links')->value('reason'));
+        $this->assertNull(DB::table('gps_route_links')->value('geometry'));
+    }
+
+    public function test_moving_look_back_window_does_not_rebuild_a_stretch_it_cuts_through(): void
+    {
+        Http::fake(['osrm.test/*' => Http::response($this->osrmOk())]);
+        $this->points($this->representative(), $this->trace());
+        $this->matchRoutes();
+
+        $result = $this->matchRoutes(CarbonImmutable::parse('2026-12-07 03:02:00', 'UTC'));
+
+        $this->assertSame(0, $result['stale_removed']);
+        $this->assertSame(5, (int) DB::table('gps_route_matches')->value('point_count'));
+        Http::assertSentCount(1);
     }
 
     public function test_no_provider_configured_leaves_everything_raw(): void

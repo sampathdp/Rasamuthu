@@ -27,7 +27,7 @@ class MatchGpsRoutesCommand extends Command
             $this->option('representative') === null ? null : (int) $this->option('representative'),
         );
 
-        $this->table(['Matched', 'Unmatched', 'Stale removed', 'Provider unavailable'], [[$result['matched'], $result['unmatched'], $result['stale_removed'], $result['provider_unavailable'] ? 'yes' : 'no']]);
+        $this->table(['Matched', 'Unmatched', 'Stale removed', 'Gap routes', 'Provider unavailable'], [[$result['matched'], $result['unmatched'], $result['stale_removed'], $result['links'], $result['provider_unavailable'] ? 'yes' : 'no']]);
         if ($result['provider_unavailable']) {
             Log::warning('gps.map_matching_unavailable', $result);
         }

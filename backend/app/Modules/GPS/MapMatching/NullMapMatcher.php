@@ -16,4 +16,9 @@ class NullMapMatcher implements MapMatcher
     {
         throw new MapMatchingUnavailable('No map-matching provider is configured.');
     }
+
+    public function route(array $from, array $to): ?RoadRoute
+    {
+        throw new MapMatchingUnavailable('No map-matching provider is configured.');
+    }
 }

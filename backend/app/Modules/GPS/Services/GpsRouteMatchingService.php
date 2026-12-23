@@ -2,8 +2,10 @@
 
 namespace App\Modules\GPS\Services;
 
+use App\Modules\Core\Support\BusinessClock;
 use App\Modules\GPS\MapMatching\MapMatcher;
 use App\Modules\GPS\MapMatching\MapMatchingUnavailable;
+use App\Modules\GPS\Models\GpsRouteLink;
 use App\Modules\GPS\Models\GpsRouteMatch;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
@@ -19,7 +21,10 @@ use stdClass;
  *   settle_seconds. A stretch is matched once; it is rematched only when late-uploaded points
  *   change its point count.
  * - Low confidence or low coverage is stored as "unmatched" with no geometry: viewers then use
- *   the raw GPS line. Nothing is invented.
+ *   the raw GPS line.
+ * - Consecutive points that no confident match covers (tracking gaps, sparse points) get an
+ *   estimated road route in gps_route_links, kept apart from matches because the actual road is
+ *   not known. Implausible routes are stored without geometry.
  * - If the provider is down the run stops without writing; the next scheduled run retries.
  */
 class GpsRouteMatchingService
@@ -27,11 +32,11 @@ class GpsRouteMatchingService
     public function __construct(private readonly MapMatcher $matcher) {}
 
     /**
-     * @return array{matched: int, unmatched: int, stale_removed: int, provider_unavailable: bool}
+     * @return array{matched: int, unmatched: int, stale_removed: int, links: int, provider_unavailable: bool}
      */
     public function run(CarbonImmutable $from, ?int $salesRepresentativeId = null): array
     {
-        $result = ['matched' => 0, 'unmatched' => 0, 'stale_removed' => 0, 'provider_unavailable' => false];
+        $result = ['matched' => 0, 'unmatched' => 0, 'stale_removed' => 0, 'links' => 0, 'provider_unavailable' => false];
 
         $representativeIds = $salesRepresentativeId !== null
             ? collect([$salesRepresentativeId])
@@ -39,17 +44,127 @@ class GpsRouteMatchingService
 
         foreach ($representativeIds as $id) {
             try {
-                $partial = $this->matchRepresentative((int) $id, $from);
+                $repFrom = $this->wholeStretchStart((int) $id, $from);
+                foreach ($this->matchRepresentative((int) $id, $repFrom) as $key => $count) {
+                    $result[$key] += $count;
+                }
+                $result['links'] += $this->linkRepresentative((int) $id, $repFrom);
             } catch (MapMatchingUnavailable) {
                 $result['provider_unavailable'] = true;
                 break;
             }
-            foreach (['matched', 'unmatched', 'stale_removed'] as $key) {
-                $result[$key] += $partial[$key];
-            }
         }
 
         return $result;
+    }
+
+    /**
+     * The look-back moves forward with the clock. Move it back to the start of a stored stretch it
+     * cuts through; otherwise that stretch looks changed and is rebuilt shorter on every run.
+     */
+    private function wholeStretchStart(int $representativeId, CarbonImmutable $from): CarbonImmutable
+    {
+        $cut = GpsRouteMatch::query()->where('sales_representative_id', $representativeId)
+            ->where('started_at', '<', $from)->where('ended_at', '>=', $from)->orderBy('started_at')->first();
+
+        return $cut === null ? $from : CarbonImmutable::instance($cut->started_at);
+    }
+
+    /**
+     * Stores an estimated road route for each pair of consecutive processed points that are not
+     * inside one matched stretch. Links whose points are no longer consecutive are removed.
+     */
+    private function linkRepresentative(int $representativeId, CarbonImmutable $from): int
+    {
+        $points = DB::table('gps_locations')
+            ->where('sales_representative_id', $representativeId)->where('recorded_at', '>=', $from)
+            ->orderBy('recorded_at')->orderBy('id')
+            ->get(['latitude', 'longitude', 'recorded_at'])->unique('recorded_at')->values();
+        $stretches = GpsRouteMatch::query()->where('sales_representative_id', $representativeId)
+            ->where('ended_at', '>=', $from)->orderBy('started_at')->get(['id', 'started_at', 'ended_at', 'status'])
+            ->map(fn (GpsRouteMatch $m): array => ['id' => $m->id, 'from' => $m->started_at->utc()->toDateTimeString(), 'to' => $m->ended_at->utc()->toDateTimeString(), 'matched' => $m->status === 'matched'])
+            ->all();
+
+        $wanted = [];
+        $previous = null;
+        $previousStretch = null;
+        $i = 0;
+        foreach ($points as $point) {
+            while (isset($stretches[$i]) && $stretches[$i]['to'] < $point->recorded_at) {
+                $i++;
+            }
+            $stretch = isset($stretches[$i]) && $stretches[$i]['from'] <= $point->recorded_at ? $stretches[$i] : null;
+            if ($previous !== null && $previousStretch !== null && $stretch !== null
+                && ! ($stretch['matched'] && $stretch['id'] === $previousStretch['id'])
+                && $this->sameBusinessDay($previous->recorded_at, $point->recorded_at)
+                && $this->distanceMeters($previous, $point) >= (float) config('erp.gps.matching.link_min_meters')) {
+                $wanted[$previous->recorded_at.'|'.$point->recorded_at] = [$previous, $point];
+            }
+            $previous = $point;
+            $previousStretch = $stretch;
+        }
+
+        foreach (GpsRouteLink::query()->where('sales_representative_id', $representativeId)->where('started_at', '>=', $from)->get(['id', 'started_at', 'ended_at']) as $link) {
+            $key = $link->started_at->utc()->toDateTimeString().'|'.$link->ended_at->utc()->toDateTimeString();
+            if (isset($wanted[$key])) {
+                unset($wanted[$key]);
+            } else {
+                $link->delete();
+            }
+        }
+
+        $created = 0;
+        foreach ($wanted as [$a, $b]) {
+            $created += $this->storeLink($representativeId, $a, $b) ? 1 : 0;
+        }
+
+        return $created;
+    }
+
+    private function storeLink(int $representativeId, stdClass $a, stdClass $b): bool
+    {
+        $route = $this->matcher->route(
+            ['lat' => (float) $a->latitude, 'lng' => (float) $a->longitude],
+            ['lat' => (float) $b->latitude, 'lng' => (float) $b->longitude],
+        );
+        $seconds = max(1.0, CarbonImmutable::parse($a->recorded_at, 'UTC')->diffInSeconds(CarbonImmutable::parse($b->recorded_at, 'UTC'), true));
+
+        // A long way round for a short hop, or an impossible speed, means a bad fix rather than a trip.
+        $reason = match (true) {
+            $route === null => 'no_route',
+            $route->distanceMeters > 1000 + 5 * $this->distanceMeters($a, $b) => 'detour',
+            $route->distanceMeters / $seconds * 3.6 > (float) config('erp.gps.matching.link_max_kmh') => 'too_fast',
+            default => null,
+        };
+
+        GpsRouteLink::query()->create([
+            'sales_representative_id' => $representativeId,
+            'started_at' => $a->recorded_at,
+            'ended_at' => $b->recorded_at,
+            'provider' => $this->matcher->name(),
+            'distance_meters' => $route === null ? null : (int) round($route->distanceMeters),
+            'reason' => $reason,
+            'geometry' => $reason === null ? $route->line : null,
+            'routed_at' => now(),
+        ]);
+
+        return $reason === null;
+    }
+
+    private function sameBusinessDay(string $a, string $b): bool
+    {
+        $timezone = BusinessClock::timezone();
+
+        return CarbonImmutable::parse($a, 'UTC')->setTimezone($timezone)->isSameDay(CarbonImmutable::parse($b, 'UTC')->setTimezone($timezone));
+    }
+
+    private function distanceMeters(stdClass $a, stdClass $b): float
+    {
+        $lat1 = deg2rad((float) $a->latitude);
+        $lat2 = deg2rad((float) $b->latitude);
+        $h = sin(($lat2 - $lat1) / 2) ** 2 + cos($lat1) * cos($lat2) * sin(deg2rad((float) $b->longitude - (float) $a->longitude) / 2) ** 2;
+
+        return 2 * 6371000.0 * asin(min(1.0, sqrt($h)));
     }
 
     /**

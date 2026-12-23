@@ -3,6 +3,8 @@
 namespace App\Modules\GPS\Services;
 
 use App\Modules\Core\Support\BusinessClock;
+use App\Modules\GPS\MapMatching\MapMatcher;
+use App\Modules\GPS\Models\GpsRouteLink;
 use App\Modules\GPS\Models\GpsRouteMatch;
 use App\Modules\Representatives\Http\Resources\RouteCustomerResource;
 use App\Modules\Representatives\Models\CustomerRouteAssignment;
@@ -28,6 +30,8 @@ use Illuminate\Support\Facades\DB;
 class GpsMonitoringService
 {
     public const MAX_POINTS = 20000;
+
+    public function __construct(private readonly MapMatcher $matcher) {}
 
     /**
      * Latest reported location per active representative.
@@ -108,7 +112,8 @@ class GpsMonitoringService
 
     /**
      * Road-matched geometry overlapping the business day. Segments with status "unmatched" carry
-     * no geometry: draw the raw points there. Derived data only; points are the record.
+     * no geometry. "links" are estimated road routes between two consecutive points that no match
+     * covers. Where neither exists, draw the raw points. Derived data only; points are the record.
      *
      * @return array<string, mixed>
      */
@@ -121,8 +126,12 @@ class GpsMonitoringService
         $totalPoints = DB::table('gps_locations')->where('sales_representative_id', $representativeId)
             ->where('recorded_at', '>=', $start->utc())->where('recorded_at', '<', $end->utc())->count();
         $covered = (int) $rows->sum('point_count');
+        $links = GpsRouteLink::query()->where('sales_representative_id', $representativeId)->whereNotNull('geometry')
+            ->where('started_at', '>=', $start->utc())->where('started_at', '<', $end->utc())
+            ->orderBy('started_at')->get();
 
         return [
+            'configured' => $this->matcher->name() !== 'none',
             'provider' => $rows->first()?->provider,
             'matched_segments' => $rows->where('status', 'matched')->count(),
             'unmatched_segments' => $rows->where('status', 'unmatched')->count(),
@@ -135,6 +144,12 @@ class GpsMonitoringService
                 'confidence' => $m->confidence === null ? null : (float) $m->confidence,
                 'point_count' => $m->point_count,
                 'parts' => $m->geometry ?? [],
+            ])->values()->all(),
+            'links' => $links->map(fn (GpsRouteLink $l): array => [
+                'started_at' => $l->started_at->toIso8601ZuluString(),
+                'ended_at' => $l->ended_at->toIso8601ZuluString(),
+                'distance_meters' => $l->distance_meters,
+                'line' => $l->geometry ?? [],
             ])->values()->all(),
         ];
     }

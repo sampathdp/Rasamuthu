@@ -557,6 +557,10 @@ export interface GpsMatchedRoute {
   unmatched_segments: number;
   points_not_yet_processed: number;
   segments: GpsMatchedSegment[];
+  /** False when the server has no road-matching provider: only straight lines between points exist. */
+  configured: boolean;
+  /** Estimated road routes between two consecutive points that no matched segment covers. */
+  links: { started_at: Timestamp; ended_at: Timestamp; distance_meters: number | null; line: [number, number][] }[];
 }
 
 export interface GpsHistory {
