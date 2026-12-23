@@ -2,7 +2,7 @@
 
 import { Activity, Clock, Crosshair, History, MapPinned, Pause, Play, RefreshCw, Route as RouteIcon, SignalZero, TriangleAlert, Users } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { GpsMap, type MapMarker, type MapPath } from "@/components/erp/gps-map";
 import { Badge, type Tone } from "@/components/ui/badge";
 import { Button, ButtonLink } from "@/components/ui/button";
@@ -20,6 +20,7 @@ import { cn } from "@/lib/cn";
 import { dateTime, int } from "@/lib/format";
 import { useToday } from "@/lib/use-today";
 import { useAllRoutes } from "../routes/route-shared";
+import { buildLegs, joinLegs, pointIndexAt, splitParts, travelled, type LatLng, type LegKind } from "./route-legs";
 
 const STATUS: Record<GpsLatestRow["tracking_status"], { label: string; tone: Tone; color: string }> = {
   reporting: { label: "Reporting", tone: "success", color: "#16a34a" },
@@ -218,31 +219,20 @@ function useInitialHashParams(): URLSearchParams | null {
   return useMemo(() => (raw === null ? null : new URLSearchParams(raw)), [raw]);
 }
 
-type Span = { started_at: string; ended_at: string };
+const LEG_STYLE: Record<LegKind, Pick<MapPath, "color" | "casing" | "width" | "dashed">> = {
+  matched: { color: "#2563eb", casing: "#1e3a8a", width: 5 },
+  link: { color: "#60a5fa", casing: "#2563eb", width: 5 },
+  raw: { color: "#6b7280", width: 2.5, dashed: true },
+};
+/** Seconds to play a whole day at normal speed. */
+const PLAY_SECONDS = 30;
 
-/** Runs of consecutive points not already covered by a matched segment or an estimated road route. */
-function rawRuns(points: GpsPoint[], matched: Span[], links: Span[]): [number, number][][] {
-  const linked = new Set(links.map((l) => `${l.started_at}|${l.ended_at}`));
-  const runs: [number, number][][] = [];
-  let run: [number, number][] = [];
-  let m = 0;
-  for (let i = 1; i < points.length; i++) {
-    const [a, b] = [points[i - 1], points[i]];
-    // Points and segments are both in time order; the API sends UTC timestamps in one fixed format.
-    while (m < matched.length && matched[m].ended_at < b.recorded_at) m++;
-    const covered = (m < matched.length && matched[m].started_at <= a.recorded_at) || linked.has(`${a.recorded_at}|${b.recorded_at}`);
-    if (covered) {
-      run = [];
-      continue;
-    }
-    if (run.length === 0) {
-      run.push([Number(a.latitude), Number(a.longitude)]);
-      runs.push(run);
-    }
-    run.push([Number(b.latitude), Number(b.longitude)]);
-  }
-  return runs;
-}
+const metresAccuracy = (p: GpsPoint) => (p.accuracy_meters ? `±${Math.round(Number(p.accuracy_meters))} m` : "unknown");
+const pointDetails = (p: GpsPoint) => [
+  `Accuracy ${metresAccuracy(p)}`,
+  ...(p.speed_mps ? [`Speed ${(Number(p.speed_mps) * 3.6).toFixed(0)} km/h`] : []),
+  ...(p.event_type === "track" ? [] : [`Event: ${p.event_type}`]),
+];
 
 /** Representative GPS History: actual path for one day vs the planned route (customer list). */
 export function GpsHistoryView() {
@@ -258,8 +248,13 @@ export function GpsHistoryView() {
   const route = routeChoice ?? initial?.get("route") ?? "";
   const day = dayChoice ?? initial?.get("date") ?? today ?? "";
   const [gap, setGap] = useState("5");
-  const [cursor, setCursor] = useState<number | null>(null);
+  /** Playback position, 0..1 along the day's route; null shows the whole day. */
+  const [progress, setProgress] = useState<number | null>(null);
   const [playing, setPlaying] = useState(false);
+  const [speed, setSpeed] = useState(1);
+  /** Tracking gap the map is zoomed to. */
+  const [focusGap, setFocusGap] = useState<string | null>(null);
+  const mapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const h = new URLSearchParams();
@@ -286,45 +281,87 @@ export function GpsHistoryView() {
   const [shownHistory, setShownHistory] = useState(h);
   if (shownHistory !== h) {
     setShownHistory(h);
-    setCursor(null);
+    setProgress(null);
     setPlaying(false);
+    setFocusGap(null);
   }
 
   useEffect(() => {
-    if (!playing || points.length === 0) return;
+    if (!playing) return;
+    let last = performance.now();
     const t = setInterval(() => {
-      setCursor((c) => {
-        const next = (c ?? -1) + Math.max(1, Math.round(points.length / 200));
-        if (next >= points.length - 1) {
-          setPlaying(false);
-          return points.length - 1;
-        }
-        return next;
-      });
-    }, 120);
+      const now = performance.now();
+      const step = ((now - last) / 1000 / PLAY_SECONDS) * speed;
+      last = now;
+      setProgress((p) => Math.min(1, (p ?? 0) + step));
+    }, 40);
     return () => clearInterval(t);
-  }, [playing, points.length]);
+  }, [playing, speed]);
+  if (playing && progress === 1) setPlaying(false);
 
-  const shown = cursor === null ? points : points.slice(0, cursor + 1);
-  const current: GpsPoint | undefined = cursor === null ? undefined : points[cursor];
-  const shownUntil = current ? new Date(current.recorded_at).getTime() : Infinity;
-  const isShown = (x: { ended_at: string }) => new Date(x.ended_at).getTime() <= shownUntil;
-  const matched = (h?.matched_route?.segments ?? []).filter((m) => m.status === "matched" && isShown(m));
-  const links = (h?.matched_route?.links ?? []).filter(isShown);
-  // Straight dashed lines only where no road geometry is drawn. A match split into parts keeps them: it has holes.
-  const paths: MapPath[] = [
-    ...rawRuns(shown, matched.filter((m) => m.parts.length === 1), links).map((run) => ({ points: run, color: "#6b7280", dashed: true, width: 2.5, opacity: 0.7 })),
-    ...links.map((l) => ({ points: l.line, color: "#60a5fa", width: 4 })),
-    ...matched.flatMap((m) => m.parts.map((part) => ({ points: part, color: "#2563eb", width: 4 }))),
-  ];
-  const markers: MapMarker[] = [];
-  if (points.length > 0) {
-    markers.push({ lat: Number(points[0].latitude), lng: Number(points[0].longitude), label: "Start", color: "#16a34a", title: dateTime(points[0].recorded_at) });
-    const last = current ?? points[points.length - 1];
-    markers.push({ lat: Number(last.latitude), lng: Number(last.longitude), label: current ? timeOnly(current.recorded_at) : "Last", color: "#dc2626", emphasis: true, title: dateTime(last.recorded_at) });
-  }
-  for (const p of shown) {
-    if (p.event_type !== "track") markers.push({ lat: Number(p.latitude), lng: Number(p.longitude), color: "#7c3aed", title: `${p.event_type} · ${dateTime(p.recorded_at)}` });
+  const legs = useMemo(() => buildLegs(points, h?.matched_route), [points, h]);
+  const reached = progress === null ? points.length - 1 : pointIndexAt(legs, progress);
+  const current: GpsPoint | undefined = progress === null ? undefined : points[reached];
+  const next: GpsPoint | undefined = progress === null ? undefined : points[reached + 1];
+  const partial = useMemo(() => (progress !== null && legs[reached] && progress > legs[reached].from + 1e-9 ? travelled(legs[reached], progress) : null), [legs, reached, progress]);
+  const position: LatLng | null = partial ? partial[partial.length - 1] : points[reached] ? [Number(points[reached].latitude), Number(points[reached].longitude)] : null;
+  const goTo = (index: number) => {
+    setPlaying(false);
+    setProgress(index <= 0 ? 0 : (legs[index - 1]?.to ?? 1));
+  };
+  const showGap = (from: string) => {
+    setFocusGap(from);
+    mapRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+
+  const whole = useMemo<MapPath[]>(
+    () => [
+      ...joinLegs(legs).map((l) => {
+        const [a, b] = [points[l.first], points[l.first + 1]];
+        const text =
+          l.kind === "link"
+            ? { title: "Likely road (estimated)", details: [`${timeOnly(a.recorded_at)} – ${timeOnly(b.recorded_at)}`, "Nothing was recorded in between"] }
+            : l.kind === "matched"
+              ? { title: "Road-matched route", details: ["Follows the recorded points"] }
+              : { title: "Straight line", details: ["No road found between these points"] };
+        return { ...LEG_STYLE[l.kind], points: l.line, arrows: l.kind !== "raw", ...text };
+      }),
+      ...splitParts(h?.matched_route).map((part) => ({ ...LEG_STYLE.matched, points: part, arrows: true, title: "Road-matched route", details: ["Follows the recorded points"] })),
+    ],
+    [legs, points, h],
+  );
+  const fitTo = useMemo<LatLng[]>(() => {
+    const i = focusGap === null ? -1 : points.findIndex((p) => p.recorded_at === focusGap);
+    // Several points can share a timestamp; the gap starts at the last of them.
+    const gapLeg = i < 0 ? undefined : legs.slice(i).find((_, k) => points[i + k + 1].recorded_at !== focusGap);
+    return gapLeg ? gapLeg.line : [...whole.flatMap((p) => p.points), ...points.map((p) => [Number(p.latitude), Number(p.longitude)] as LatLng)];
+  }, [focusGap, legs, points, whole]);
+  // During playback the whole day stays visible but faint, and the part already travelled is drawn on top.
+  const paths: MapPath[] =
+    progress === null
+      ? whole
+      : [
+          ...whole.map((p) => ({ ...p, opacity: 0.3, arrows: false })),
+          ...joinLegs(legs.slice(0, reached)).map((l) => ({ ...LEG_STYLE[l.kind], points: l.line })),
+          ...(partial ? [{ ...LEG_STYLE[legs[reached].kind], points: partial }] : []),
+        ];
+  const markers: MapMarker[] = points.map((p, i) => ({
+    lat: Number(p.latitude),
+    lng: Number(p.longitude),
+    minor: p.event_type === "track",
+    color: p.event_type === "track" ? "#1d4ed8" : "#7c3aed",
+    title: `Point ${i + 1} · ${timeOnly(p.recorded_at)}`,
+    details: pointDetails(p),
+    onSelect: () => goTo(i),
+  }));
+  if (points.length > 0 && position) {
+    const last = points[points.length - 1];
+    markers.push({ lat: Number(points[0].latitude), lng: Number(points[0].longitude), label: progress === null ? "Start" : undefined, color: "#16a34a", pin: true, title: `Start · ${timeOnly(points[0].recorded_at)}`, details: pointDetails(points[0]) });
+    markers.push(
+      current
+        ? { lat: position[0], lng: position[1], label: partial ? undefined : timeOnly(current.recorded_at), color: "#dc2626", emphasis: true }
+        : { lat: position[0], lng: position[1], label: "Last", color: "#dc2626", emphasis: true, pin: true, title: `Last · ${timeOnly(last.recorded_at)}`, details: pointDetails(last) },
+    );
   }
 
   const pointColumns: Column<GpsPoint & { i: number }>[] = [
@@ -339,7 +376,7 @@ export function GpsHistoryView() {
       header: <span className="sr-only">Show</span>,
       align: "right",
       cell: (p) => (
-        <Button size="sm" variant="ghost" icon={Crosshair} onClick={() => setCursor(p.i)}>
+        <Button size="sm" variant="ghost" icon={Crosshair} onClick={() => { goTo(p.i); mapRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" }); }}>
           Show
         </Button>
       ),
@@ -432,11 +469,29 @@ export function GpsHistoryView() {
                     actions={
                       points.length > 1 && (
                         <>
-                          <Button size="sm" icon={playing ? Pause : Play} onClick={() => setPlaying((x) => !x)}>
-                            {playing ? "Pause" : cursor === null || cursor >= points.length - 1 ? "Play" : "Resume"}
+                          <Button
+                            size="sm"
+                            icon={playing ? Pause : Play}
+                            onClick={() => {
+                              if (!playing && (progress === null || progress >= 1)) setProgress(0);
+                              setPlaying(!playing);
+                            }}
+                          >
+                            {playing ? "Pause" : progress === null || progress >= 1 ? "Play" : "Resume"}
                           </Button>
-                          {cursor !== null && (
-                            <Button size="sm" variant="ghost" onClick={() => setCursor(null)}>
+                          <Button size="sm" variant="ghost" aria-label={`Playback speed ${speed}x`} title="Playback speed" onClick={() => setSpeed(speed === 4 ? 1 : speed * 2)}>
+                            {speed}×
+                          </Button>
+                          {(progress !== null || focusGap !== null) && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => {
+                                setPlaying(false);
+                                setProgress(null);
+                                setFocusGap(null);
+                              }}
+                            >
                               Show all
                             </Button>
                           )}
@@ -445,7 +500,10 @@ export function GpsHistoryView() {
                     }
                   />
                   <CardBody>
-                    <GpsMap paths={paths} markers={markers} height={480} emptyLabel="No GPS data was uploaded for this representative on this date." />
+                    <div ref={mapRef}>
+                      <GpsMap paths={paths} markers={markers} fitTo={fitTo} fitKey={`${h.sales_representative.id}|${h.date}|${focusGap ?? ""}`} height={560} emptyLabel="No GPS data was uploaded for this representative on this date." />
+                    </div>
+                    {points.length > 0 && <p className="mt-2 text-[12px] text-fg-muted">Scroll or pinch to zoom, drag to move. Click a point or line for details, or a tracking gap to zoom to it.</p>}
                     {points.length > 0 && h.matched_route?.configured === false && (
                       <Notice tone="warning" icon={TriangleAlert} className="mt-2">
                         Road matching is not set up on the server, so points are joined with straight lines. These lines are not the road travelled.
@@ -464,17 +522,18 @@ export function GpsHistoryView() {
                         <input
                           type="range"
                           min={0}
-                          max={points.length - 1}
-                          value={cursor ?? points.length - 1}
+                          max={1}
+                          step={0.001}
+                          value={progress ?? 1}
                           onChange={(e) => {
                             setPlaying(false);
-                            setCursor(Number(e.target.value));
+                            setProgress(Number(e.target.value));
                           }}
                           className="w-full accent-[var(--color-accent)]"
                           aria-label="Playback position"
                         />
                         <span className="w-44 shrink-0 text-right text-[12px] tnum text-fg-muted">
-                          {current ? `${dateTime(current.recorded_at)} · ±${current.accuracy_meters ? Math.round(Number(current.accuracy_meters)) : "?"} m` : "All points"}
+                          {!current ? "All points" : partial && next ? `${timeOnly(current.recorded_at)} – ${timeOnly(next.recorded_at)}` : `${timeOnly(current.recorded_at)} · ${metresAccuracy(current)}`}
                         </span>
                       </div>
                     )}
@@ -518,11 +577,13 @@ export function GpsHistoryView() {
                     ) : (
                       <ul className="max-h-56 divide-y divide-border overflow-y-auto text-[13px] scrollbar-thin">
                         {h.summary.gaps.map((g) => (
-                          <li key={g.from} className="flex justify-between px-4 py-1.5">
+                          <li key={g.from}>
+                            <button type="button" title="Show on the map" aria-pressed={focusGap === g.from} onClick={() => showGap(g.from)} className={cn("flex w-full justify-between px-4 py-1.5 text-left hover:bg-surface-2", focusGap === g.from && "bg-surface-2")}>
                             <span>
                               {timeOnly(g.from)} – {timeOnly(g.to)}
                             </span>
                             <span className={cn("tnum", g.minutes >= 30 ? "text-danger" : "text-warning")}>{g.minutes} min</span>
+                            </button>
                           </li>
                         ))}
                       </ul>
