@@ -276,7 +276,6 @@ export function WarehousesView() {
     },
     { key: "address", label: "Address", type: "textarea" },
     { key: "is_sellable_stock", label: "Sellable stock", type: "checkbox" },
-    { key: "allow_negative_stock", label: "Allow negative stock", type: "checkbox" },
   ];
   const balances = useBalances(can("inventory.view"));
   const stats = useMemo(() => {
@@ -309,7 +308,6 @@ export function WarehousesView() {
           warehouse_type: w.warehouse_type,
           address: str(w.address),
           is_sellable_stock: w.is_sellable_stock,
-          allow_negative_stock: w.allow_negative_stock,
         }),
         isActive: (w) => w.is_active,
         nameOf: (w) => w.name,
@@ -355,7 +353,6 @@ export function WarehousesView() {
           ["Address", w.address || "—"],
           ["Sales representative", w.sales_representative ? `${w.sales_representative.name} (${w.sales_representative.code})` : "—"],
           ["Sellable stock", w.is_sellable_stock ? "Yes" : "No"],
-          ["Negative stock allowed", w.allow_negative_stock ? "Yes" : "No"],
           ...(can("inventory.view")
             ? ([
                 ["Products in stock", int(stats.get(w.id)?.lines ?? 0)],

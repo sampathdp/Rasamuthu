@@ -1,6 +1,6 @@
 # ADR-0006: Perpetual weighted-average costing per product and warehouse
 
-Status: Accepted. FIFO/batch costing is a possible future option and is not implemented.
+Status: Superseded by [ADR-0014](0014-fifo-costing.md).
 
 **Decision.** Each (product, warehouse) has a running quantity and value in `inventory_valuations`. Receipts add at their cost; issues remove at the current average; the last unit out removes the whole remaining value. Transfers move the exact value issued from the source (`inheritCostFromIndex`).
 

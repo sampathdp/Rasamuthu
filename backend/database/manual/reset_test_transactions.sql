@@ -63,6 +63,7 @@ TRUNCATE TABLE stock_adjustment_items;
 TRUNCATE TABLE stock_adjustments;
 TRUNCATE TABLE stock_count_items;
 TRUNCATE TABLE stock_counts;
+TRUNCATE TABLE production_entry_item_prices;
 TRUNCATE TABLE production_entry_items;
 TRUNCATE TABLE production_entries;
 
@@ -79,6 +80,9 @@ DROP TRIGGER IF EXISTS trg_journal_entry_lines_before_delete;
 DROP TRIGGER IF EXISTS trg_customer_ledger_no_delete;
 DROP TRIGGER IF EXISTS trg_supplier_ledger_no_delete;
 
+TRUNCATE TABLE stock_layer_entries;
+TRUNCATE TABLE stock_layer_prices;
+TRUNCATE TABLE stock_layers;
 DELETE FROM stock_movements WHERE movement_type <> 'opening_stock';
 
 DELETE l FROM journal_entry_lines l
@@ -129,6 +133,13 @@ SELECT product_id, warehouse_id, SUM(quantity), SUM(total_cost),
        IF(SUM(quantity) = 0, 0, SUM(total_cost) / SUM(quantity)), MAX(id), NOW(), NOW()
   FROM stock_movements
  GROUP BY product_id, warehouse_id;
+
+-- FIFO layers: one per opening stock movement that was kept, without batch sale prices.
+INSERT INTO stock_layers (product_id, warehouse_id, batch_id, layer_date, unit_cost, remaining_quantity, remaining_value, created_at, updated_at)
+SELECT product_id, warehouse_id, batch_id, movement_date, unit_cost, quantity, total_cost, NOW(), NOW()
+  FROM stock_movements
+ WHERE quantity > 0
+ ORDER BY movement_date, id;
 
 SET FOREIGN_KEY_CHECKS = 1;
 

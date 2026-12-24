@@ -35,6 +35,7 @@ class ProductFactory extends Factory
             'is_purchasable' => true,
             'reorder_level' => '0',
             'reorder_quantity' => '0',
+            'negative_stock_limit' => '0',
             'standard_cost' => '0',
             'status' => 'active',
         ];

@@ -77,6 +77,7 @@ class OfflineResolver {
   Future<Map<String, dynamic>?> post(String path, Object? body) async {
     if (!await _store.hasData) return null;
     if (path == 'pricing/discount-check') return {'data': await _discountCheck(asMap(body) ?? const {})};
+    if (path == 'sales/invoices/price-preview') return {'data': await _pricePreview(asMap(body) ?? const {})};
     return null;
   }
 
@@ -225,6 +226,65 @@ class OfflineResolver {
       'explanation': price == null
           ? 'No price was saved for this product and unit in this morning\'s download.'
           : 'Price from this morning\'s download (${list?['code']}). The server checks it again when the invoice is synchronised.',
+    };
+  }
+
+  // --- Batch prices: same rules as BatchPricingService --------------------------------------
+
+  Future<Map<String, dynamic>> _pricePreview(Map<String, dynamic> body) async {
+    final warehouseId = asString(body['warehouse_id']);
+    final products = await _store.list('products');
+    final layers = await _store.list('stock_layers');
+
+    Future<List<Map<String, dynamic>>> tranches(Map<String, dynamic> item) async {
+      final productId = asString(item['product_id']);
+      final unitId = asString(item['unit_id']);
+      final lookup = await _priceLookup({'product_id': productId, 'unit_id': unitId, 'customer_id': body['customer_id']});
+      final listId = asString(asMap(lookup['price_list'])?['id']);
+      final listPrice = asString(asMap(lookup['price'])?['price']);
+      final product = products.where((p) => p['id'] == productId).firstOrNull;
+      Dec factorOf(String? id) {
+        for (final u in asMapList(product?['units'])) {
+          if (asString(asMap(u['unit'])?['id']) == id) return Dec.tryParse(asString(u['factor_to_base'])) ?? Dec.fromInt(1);
+        }
+        return Dec.fromInt(1);
+      }
+
+      final factor = factorOf(unitId);
+      var wanted = Dec.parse(asString(item['quantity']));
+      final places = wanted == wanted.round(0) ? 0 : 4;
+      final out = <Map<String, dynamic>>[];
+      void add(Dec quantity, String? price, String source) {
+        if (out.isNotEmpty && out.last['unit_price'] == price && out.last['source'] == source) {
+          out.last['quantity'] = (Dec.parse(asString(out.last['quantity'])) + quantity).toFixed(4);
+        } else {
+          out.add({'quantity': quantity.toFixed(4), 'unit_price': price, 'source': source});
+        }
+      }
+
+      for (final layer in layers.where((l) => l['product_id'] == productId && l['warehouse_id'] == warehouseId)) {
+        if (wanted <= Dec.zero) break;
+        final available = Dec.parse(asString(layer['quantity']));
+        if (available <= Dec.zero) continue;
+        final units = available.ceilDiv(factor, places);
+        final take = units < wanted ? units : wanted;
+        final records = asMapList(layer['prices']).where((p) => p['price_list_id'] == listId).toList();
+        final record = records.where((p) => p['unit_id'] == unitId).firstOrNull ?? records.firstOrNull;
+        if (record == null) {
+          add(take, listPrice, 'list');
+        } else {
+          final price = Dec.parse(asString(record['price']));
+          final from = asString(record['unit_id']);
+          add(take, (from == unitId ? price : price.mulDiv(factor, factorOf(from))).toFixed(4), 'batch');
+        }
+        wanted = wanted - take;
+      }
+      if (wanted > Dec.zero) add(wanted, listPrice, 'list');
+      return out;
+    }
+
+    return {
+      'items': [for (final item in asMapList(body['items'])) await tranches(item)],
     };
   }
 

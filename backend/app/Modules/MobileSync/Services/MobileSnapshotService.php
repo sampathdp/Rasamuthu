@@ -55,7 +55,7 @@ class MobileSnapshotService
         $ownBranchId = SalesRepresentative::query()->where('user_id', $user->id)->value('branch_id');
         $products = Product::query()
             ->when($ownBranchId !== null, fn ($q) => $q->forBranch((int) $ownBranchId))
-            ->with(['branch', 'category', 'baseUnit', 'salesUnit', 'purchaseUnit', 'taxCategory', 'units.unit'])
+            ->with(['branch', 'category', 'baseUnit', 'salesUnit', 'purchaseUnit', 'taxCategory', 'units.unit', 'freeIssueScheme.freeProduct.baseUnit'])
             ->where('is_sellable', true)->where('status', 'active')
             ->orderBy('name')->get();
 
@@ -80,6 +80,7 @@ class MobileSnapshotService
             'stock' => $this->stock($user, $warehouses->pluck('id')->all()),
             'price_lists' => $this->priceLists(),
             'prices' => $this->prices($today),
+            'stock_layers' => $this->stockLayers($user, $warehouses->pluck('id')->all()),
             'category_price_lists' => $this->categoryPriceLists(),
             'pricing' => [
                 'use_customer_category_price_list' => (bool) config('erp.pricing.use_customer_category_price_list', false),
@@ -156,6 +157,41 @@ class MobileSnapshotService
             ->get()
             ->map(fn ($row): array => (array) $row)
             ->all();
+    }
+
+    /**
+     * Stock of each warehouse in the order it is sold (FIFO), with the batch prices, so the phone
+     * can price a sale without a connection. Quantities are in the product's base unit.
+     *
+     * @param  list<int>  $warehouseIds
+     * @return list<array<string, mixed>>
+     */
+    private function stockLayers(User $user, array $warehouseIds): array
+    {
+        $allowed = $this->inventoryVisibility->restrictedWarehouseIds($user);
+        $layers = DB::table('stock_layers as l')
+            ->join('products as p', 'p.id', '=', 'l.product_id')
+            ->join('warehouses as w', 'w.id', '=', 'l.warehouse_id')
+            ->whereIn('l.warehouse_id', $allowed === null ? $warehouseIds : (array_values(array_intersect($allowed, $warehouseIds)) ?: [0]))
+            ->where('l.remaining_quantity', '>', 0)
+            ->orderBy('l.layer_date')->orderBy('l.id')
+            ->get(['l.id', 'p.ulid as product_id', 'w.ulid as warehouse_id', 'l.remaining_quantity']);
+        $prices = DB::table('stock_layer_prices as sp')
+            ->join('price_lists as pl', 'pl.id', '=', 'sp.price_list_id')
+            ->join('units_of_measure as u', 'u.id', '=', 'sp.unit_id')
+            ->whereIn('sp.stock_layer_id', $layers->pluck('id'))
+            ->orderBy('sp.id')
+            ->get(['sp.stock_layer_id', 'pl.ulid as price_list_id', 'u.ulid as unit_id', 'sp.price'])
+            ->groupBy('stock_layer_id');
+
+        return $layers->map(fn (object $layer): array => [
+            'product_id' => $layer->product_id,
+            'warehouse_id' => $layer->warehouse_id,
+            'quantity' => (string) $layer->remaining_quantity,
+            'prices' => array_values($prices->get($layer->id, collect())->map(fn (object $price): array => [
+                'price_list_id' => $price->price_list_id, 'unit_id' => $price->unit_id, 'price' => (string) $price->price,
+            ])->all()),
+        ])->all();
     }
 
     /**

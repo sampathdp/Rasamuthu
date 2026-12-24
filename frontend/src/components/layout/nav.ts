@@ -23,6 +23,7 @@ import {
   Landmark,
   LayoutDashboard,
   Package,
+  PackagePlus,
   Receipt,
   Ruler,
   Settings,
@@ -76,6 +77,7 @@ export const NAV: NavSection[] = [
       { href: "/inventory/movements", label: "Stock Movements", icon: ArrowLeftRight, permission: "inventory.view" },
       { href: "/inventory/loading-sheets", label: "Loading Sheets", icon: ClipboardCheck, permission: "inventory.view" },
       { href: "/inventory/rep-stock", label: "Rep Stock", icon: Truck, permission: "inventory.view_all" },
+      { href: "/inventory/opening-stock", label: "Opening Stock", icon: PackagePlus, permission: "inventory.adjust.post" },
     ],
   },
   {

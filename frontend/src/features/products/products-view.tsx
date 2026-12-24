@@ -391,6 +391,7 @@ export function ProductsView() {
                   ["Selling price", viewingPrice !== undefined ? money(viewingPrice) : "Not priced"],
                   ["Margin on cost", viewingPrice !== undefined && viewingPrice > 0 ? pct(((viewingPrice - viewingCost) / viewingPrice) * 100, 1) : "—"],
                   ["Reorder level", qty(num(viewing.reorder_level))],
+                  ["Negative billing limit", qty(num(viewing.negative_stock_limit))],
                   ["Flags", [viewing.is_sellable && "Sellable", viewing.is_purchasable && "Purchasable", viewing.is_stock_tracked && "Stock tracked"].filter(Boolean).join(" · ") || "—"],
                 ]}
               />

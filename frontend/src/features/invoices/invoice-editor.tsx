@@ -103,9 +103,45 @@ const newLine = (): Line => ({ key: `l${++lineSeq}`, productId: "", qty: NaN, un
 const newReturn = (): ReturnLine => ({ key: `r${++lineSeq}`, productId: "", qty: NaN, unitPrice: NaN, condition: "expired" });
 const decimal = (n: number, places: number) => String(Number(n.toFixed(places)));
 
+/** Quantity and unit price the server would invoice part of a line at. */
+interface Tranche {
+  quantity: string;
+  unit_price: string | null;
+}
+
+/** Goods the entered lines earn free under the products' rules, in base units. */
+interface FreeIssue {
+  product_id: string;
+  product_code: string;
+  product_name: string;
+  quantity: string;
+}
+
+/**
+ * The server splits a line when it runs across batches with different prices. Joined again for
+ * editing, so it is priced afresh when saved.
+ */
+function joinSplitLines(items: NonNullable<SalesInvoice["items"]>): NonNullable<SalesInvoice["items"]> {
+  const out: NonNullable<SalesInvoice["items"]> = [];
+  const priced = (i: (typeof out)[number]) => i.price_source === "batch" || i.price_source === "list";
+  for (const i of items) {
+    const at = out.findIndex(
+      (x) => priced(x) && priced(i) && x.product_id === i.product_id && x.unit?.id === i.unit?.id && x.is_free_issue === i.is_free_issue && x.discount_percent === i.discount_percent,
+    );
+    if (at < 0) {
+      out.push(i);
+      continue;
+    }
+    const sum = (a: string, b: string) => String(num(a) + num(b));
+    out[at] = { ...out[at], quantity: sum(out[at].quantity, i.quantity), gross_amount: sum(out[at].gross_amount, i.gross_amount), discount_amount: sum(out[at].discount_amount, i.discount_amount) };
+  }
+  return out;
+}
+
 /** The editor's form values for an invoice being edited. */
 function draftFrom(invoice: SalesInvoice): Draft {
-  const items = invoice.items ?? [];
+  // Free lines of a product's rule are not editable: the server adds them again on save.
+  const items = (invoice.items ?? []).filter((i) => !i.is_scheme_free_issue);
   // An invoice-level discount is spread over the lines, so take each line's share back out.
   const invoiceDiscount = num(invoice.invoice_discount_amount);
   const chargeable = items.filter((i) => !i.is_free_issue);
@@ -120,14 +156,15 @@ function draftFrom(invoice: SalesInvoice): Draft {
     notes: invoice.notes ?? "",
     returns: [],
     reason: "",
-    lines: items.map((i) => {
+    lines: joinSplitLines(items).map((i) => {
       const percent = num(i.discount_percent);
       const flat = Math.round((num(i.gross_amount) - (num(i.gross_amount) - num(i.discount_amount)) / keep) * 100) / 100;
       return {
         key: `l${++lineSeq}`,
         productId: i.product_id ?? "",
         qty: num(i.quantity),
-        unitPrice: i.is_free_issue ? NaN : num(i.unit_price),
+        // Only a price someone chose is kept; batch and list prices are worked out again.
+        unitPrice: i.is_free_issue || i.price_source === "batch" || i.price_source === "list" ? NaN : num(i.unit_price),
         discountPct: percent,
         unit: i.unit ? { id: i.unit.id, code: i.unit.code } : undefined,
         isFree: i.is_free_issue,
@@ -258,8 +295,43 @@ export function InvoiceEditor({ presetCustomerId, invoice, onExit, onSaved }: { 
     const p = prices.data?.get(productId);
     return p?.found && p.price ? num(p.price.minimum_price) : null;
   };
-  /** Effective price for a line: the manual price when entered, else the price list price. */
-  const linePrice = (l: Line): number | null => (Number.isFinite(l.unitPrice) ? l.unitPrice : l.productId ? listPriceOf(l.productId) : null);
+  const unitOf = (l: Line) => l.unit?.id ?? products.get(l.productId)?.base_unit?.id;
+  const previewLines = filled.filter((l) => l.qty > 0 && unitOf(l));
+  const previewBody =
+    v.customerId && warehouseId && invoiceDate && previewLines.length
+      ? {
+          customer_id: v.customerId,
+          warehouse_id: warehouseId,
+          invoice_date: invoiceDate,
+          items: previewLines.map((l) => ({ product_id: l.productId, unit_id: unitOf(l), quantity: decimal(l.qty, 4), is_free_issue: !!l.isFree })),
+        }
+      : null;
+  const preview = useQuery<{ tranches: Map<string, Tranche[]>; free: FreeIssue[] }>(
+    previewBody ? `sales/invoices/price-preview:${JSON.stringify(previewBody)}` : null,
+    async () => {
+      const res = await api.post<{ data: { items: Tranche[][]; free_issues: FreeIssue[] } }>(`${PATHS.invoices}/price-preview`, previewBody!);
+      return { tranches: new Map(previewLines.map((l, i) => [l.key, res.data.items[i] ?? []])), free: res.data.free_issues };
+    },
+  );
+  /** Batch prices of a line, oldest stock first, unless a price was typed. */
+  const tranchesOf = (l: Line): Tranche[] | null => {
+    if (Number.isFinite(l.unitPrice) || l.isFree) return null;
+    const parts = preview.data?.tranches.get(l.key);
+    return parts?.length && parts.every((x) => x.unit_price != null) ? parts : null;
+  };
+  /** Effective price for a line: the manual price when entered, else the average of its batch prices. */
+  const linePrice = (l: Line): number | null => {
+    if (Number.isFinite(l.unitPrice)) return l.unitPrice;
+    const parts = tranchesOf(l);
+    if (parts) return parts.reduce((a, x) => a + num(x.quantity) * num(x.unit_price!), 0) / parts.reduce((a, x) => a + num(x.quantity), 0);
+    return l.productId ? listPriceOf(l.productId) : null;
+  };
+
+  const freeIssues = preview.data?.free ?? [];
+  /** Base quantity of a product leaving stock: what is billed plus what is given free. */
+  const issuedOf = (productId: string) =>
+    filled.reduce((sum, l) => sum + (l.productId === productId && l.qty > 0 && (!l.unit || l.unit.id === products.get(productId)?.base_unit?.id) ? l.qty : 0), 0) +
+    freeIssues.reduce((sum, f) => sum + (f.product_id === productId ? num(f.quantity) : 0), 0);
 
   const estimate = filled.reduce(
     (acc, l) => {
@@ -364,7 +436,8 @@ export function InvoiceEditor({ presetCustomerId, invoice, onExit, onSaved }: { 
     if (replacing && !v.reason.trim()) e.reason = "Say why this invoice is being edited.";
     v.lines.forEach((l, i) => {
       const min = l.productId && !l.isFree ? minPriceOf(l.productId) : null;
-      if (Number.isFinite(l.unitPrice) && min != null && l.unitPrice < min && !e[`line.${i}.unitPrice`]) e[`line.${i}.unitPrice`] = `Minimum price is ${amount(min)}.`;
+      const batchPrice = preview.data?.tranches.get(l.key)?.some((x) => x.unit_price != null && num(x.unit_price) === l.unitPrice);
+      if (Number.isFinite(l.unitPrice) && min != null && l.unitPrice < min && !batchPrice && !e[`line.${i}.unitPrice`]) e[`line.${i}.unitPrice`] = `Minimum price is ${amount(min)}.`;
     });
     setErrors(e);
     if (Object.keys(e).length) {
@@ -388,7 +461,7 @@ export function InvoiceEditor({ presetCustomerId, invoice, onExit, onSaved }: { 
         description={
           replacing
             ? "Saving reverses this invoice and posts a corrected one under a new invoice number."
-            : "Prices come from the customer's price list unless you enter a price, which cannot be below the minimum selling price. The server applies discount limits and taxes. Posting deducts stock."
+            : "Prices come from the oldest batch in stock (or the price list when it has none) unless you enter a price. The server applies discount limits and taxes. Posting deducts stock."
         }
         actions={
           <Button icon={ArrowLeft} variant="ghost" onClick={exit}>
@@ -509,15 +582,19 @@ export function InvoiceEditor({ presetCustomerId, invoice, onExit, onSaved }: { 
                     const listPrice = l.productId ? listPriceOf(l.productId) : null;
                     const minPrice = l.productId ? minPriceOf(l.productId) : null;
                     const price = l.isFree ? 0 : linePrice(l);
+                    const parts = tranchesOf(l);
+                    const batchPrices = preview.data?.tranches.get(l.key)?.map((x) => (x.unit_price == null ? null : num(x.unit_price))) ?? [];
                     const overridden = Number.isFinite(l.unitPrice);
-                    const belowMin = overridden && minPrice != null && l.unitPrice < minPrice;
+                    const belowMin = overridden && minPrice != null && l.unitPrice < minPrice && !batchPrices.includes(l.unitPrice);
                     const priceErr = errors[`line.${i}.unitPrice`] ?? (belowMin ? `Below minimum ${amount(minPrice)}.` : undefined);
                     const lookup = prices.data?.get(l.productId);
                     const onHand = p ? (stock.get(p.id) ?? 0) : 0;
                     const short = !!p && p.is_stock_tracked && !!balances.data && l.qty > onHand;
                     const gross = price != null && l.qty > 0 ? price * l.qty : 0;
                     const lineNet = gross - (l.discountAmount ?? (gross * (l.discountPct || 0)) / 100);
-                    const qtyErr = errors[`line.${i}.qty`] ?? (short ? `Only ${qty(onHand)} available here.` : undefined);
+                    const billable = p && !p.is_batch_tracked ? onHand + num(p.negative_stock_limit) : onHand;
+                    const shortMsg = l.qty > billable ? `Only ${qty(Math.max(billable, 0))} can be billed here.` : `Stock will go ${qty(l.qty - onHand)} below zero.`;
+                    const qtyErr = errors[`line.${i}.qty`] ?? (short ? shortMsg : undefined);
                     return (
                       <tr key={l.key} className="border-b border-border align-top last:border-0">
                         <td className="px-3 py-3 text-fg-subtle tnum">{i + 1}</td>
@@ -556,9 +633,9 @@ export function InvoiceEditor({ presetCustomerId, invoice, onExit, onSaved }: { 
                               <NumberInput
                                 aria-label={`Unit price for line ${i + 1}`}
                                 value={l.unitPrice}
-                                placeholder={listPrice != null ? amount(listPrice) : "Price"}
+                                placeholder={parts ? amount(num(parts[0].unit_price!)) : listPrice != null ? amount(listPrice) : "Price"}
                                 onValueChange={(n) => setLine(i, { unitPrice: n })}
-                                invalid={!!priceErr || (!overridden && !!lookup && !lookup.found)}
+                                invalid={!!priceErr || (!overridden && !parts && !!lookup && !lookup.found)}
                                 min={0}
                                 step={0.01}
                               />
@@ -568,7 +645,11 @@ export function InvoiceEditor({ presetCustomerId, invoice, onExit, onSaved }: { 
                                 <button type="button" className="mt-1 text-[11px] text-fg-subtle underline hover:text-fg" onClick={() => setLine(i, { unitPrice: NaN })}>
                                   List {amount(listPrice)} · reset
                                 </button>
-                              ) : !overridden && lookup && !lookup.found ? (
+                              ) : parts && parts.length > 1 ? (
+                                <p className="mt-1 text-right text-[11px] text-fg-subtle">
+                                  {parts.map((x) => `${qty(num(x.quantity))} × ${amount(num(x.unit_price!))}`).join(" + ")}
+                                </p>
+                              ) : !overridden && !parts && lookup && !lookup.found ? (
                                 <p className="mt-1 text-[12px] text-danger" title={lookup.explanation}>
                                   No price set, enter one
                                 </p>
@@ -602,6 +683,39 @@ export function InvoiceEditor({ presetCustomerId, invoice, onExit, onSaved }: { 
                             className="hover:text-danger"
                           />
                         </td>
+                      </tr>
+                    );
+                  })}
+                  {/* Added by the server on save; shown here so the user sees what leaves stock. */}
+                  {freeIssues.map((f, i) => {
+                    const p = products.get(f.product_id);
+                    const onHand = stock.get(f.product_id) ?? 0;
+                    const issued = issuedOf(f.product_id);
+                    const short = !!p && p.is_stock_tracked && !!balances.data && issued > onHand;
+                    const billable = p && !p.is_batch_tracked ? onHand + num(p.negative_stock_limit) : onHand;
+                    return (
+                      <tr key={`free-${f.product_id}-${i}`} className="border-b border-border bg-surface-2/40 align-top last:border-0">
+                        <td className="px-3 py-3 text-fg-subtle tnum">{v.lines.length + i + 1}</td>
+                        <td className="px-3 py-2">
+                          <p className="font-medium">{f.product_name}</p>
+                          <p className="mt-0.5 text-[11px] text-fg-subtle">
+                            {f.product_code}
+                            {balances.data && ` · Available ${qty(onHand)} ${p?.base_unit?.code ?? ""}`}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-success">Free issue · from the product&apos;s rule</p>
+                        </td>
+                        <td className="px-3 py-3 text-right tnum">
+                          {qty(num(f.quantity))}
+                          {short && (
+                            <p className="mt-1 text-[12px] text-warning">
+                              {issued > billable ? `Only ${qty(Math.max(billable, 0))} can be billed here, ${qty(issued)} needed.` : `Stock will go ${qty(issued - onHand)} below zero.`}
+                            </p>
+                          )}
+                        </td>
+                        <td className="px-3 py-3 text-right text-fg-subtle">—</td>
+                        <td className="px-3 py-3 text-right text-fg-subtle">—</td>
+                        <td className="px-3 py-3 text-right font-medium tnum">{amount(0)}</td>
+                        <td />
                       </tr>
                     );
                   })}

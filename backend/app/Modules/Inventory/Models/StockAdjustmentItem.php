@@ -12,6 +12,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $base_quantity
  * @property string $unit_cost
  * @property string $total_cost
+ * @property string|null $batch_reference
+ * @property list<array{price_list_id: int, unit_id: int, price: string}>|null $sale_prices
  */
 class StockAdjustmentItem extends Model
 {
@@ -22,6 +24,7 @@ class StockAdjustmentItem extends Model
         return [
             'quantity' => 'decimal:4', 'conversion_factor' => 'decimal:8', 'base_quantity' => 'decimal:4',
             'unit_cost' => 'decimal:6', 'total_cost' => 'decimal:4',
+            'sale_prices' => 'array',
         ];
     }
 

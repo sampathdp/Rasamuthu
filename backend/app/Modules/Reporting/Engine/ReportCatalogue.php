@@ -42,6 +42,8 @@ class ReportCatalogue
         Inventory\StockOverviewReport::class,
         Inventory\StockMovementReport::class,
         Inventory\StockValuationReport::class,
+        Inventory\StockBatchesReport::class,
+        Inventory\StockAgeingReport::class,
         Inventory\LowStockReport::class,
         Inventory\WarehouseStockReport::class,
         Financial\ProfitAndLossStatement::class,

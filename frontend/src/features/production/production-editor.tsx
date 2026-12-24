@@ -13,7 +13,7 @@ import { Notice } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, api, errorMessage } from "@/lib/api/client";
 import { invalidate } from "@/lib/api/query";
-import { PATHS, byId, stockIndex, useBalances, useProducts, useWarehouses } from "@/lib/api/resources";
+import { PATHS, byId, stockIndex, useAllCurrentPrices, useBalances, usePriceLists, useProducts, useWarehouses } from "@/lib/api/resources";
 import type { Product, ProductType, ProductionEntry, Ref } from "@/lib/api/types";
 import { amount, money, num, qty } from "@/lib/format";
 import { useSession } from "@/lib/session";
@@ -31,6 +31,8 @@ interface Line {
   unitId: string;
   qty: number;
   unitCost: number;
+  /** Sale price per price list id. Missing = the current price; NaN = cleared. */
+  prices: Record<string, number>;
 }
 
 interface Draft {
@@ -44,7 +46,7 @@ interface Draft {
 type Errors = Record<string, string>;
 
 let lineSeq = 0;
-const newLine = (): Line => ({ key: `l${++lineSeq}`, productId: "", unitId: "", qty: NaN, unitCost: NaN });
+const newLine = (): Line => ({ key: `l${++lineSeq}`, productId: "", unitId: "", qty: NaN, unitCost: NaN, prices: {} });
 
 /** Units a product can be entered in: its base unit plus its sales unit when different. */
 function unitsFor(p: Product | undefined): Ref[] {
@@ -105,6 +107,10 @@ export function ProductionEditor({
   const productsQuery = useProducts();
   const warehouses = useWarehouses();
   const balances = useBalances(can("inventory.view"));
+  const showPrices = can("pricing.view");
+  const mayPrice = can("pricing.manage");
+  const priceLists = usePriceLists();
+  const lists = useMemo(() => (showPrices ? (priceLists.data ?? []).filter((l) => l.is_active) : []), [showPrices, priceLists.data]);
 
   const [v, setV] = useState<Draft>(() =>
     entry
@@ -113,7 +119,7 @@ export function ProductionEditor({
           warehouseId: entry.warehouse?.id ?? "",
           batchRef: entry.batch_reference ?? "",
           notes: entry.notes ?? "",
-          lines: (entry.items ?? []).map((l) => ({ ...newLine(), productId: l.product.id, unitId: l.unit.id, qty: num(l.quantity), unitCost: num(l.unit_cost) })),
+          lines: (entry.items ?? []).map((l) => ({ ...newLine(), productId: l.product.id, unitId: l.unit.id, qty: num(l.quantity), unitCost: num(l.unit_cost), prices: Object.fromEntries(l.prices.map((x) => [x.price_list.id, num(x.price)])) })),
         }
       : { date: "", warehouseId: "", batchRef: "", notes: "", lines: [newLine()] },
   );
@@ -125,6 +131,12 @@ export function ProductionEditor({
   const [busy, setBusy] = useState(false);
 
   const productionDate = v.date || today || "";
+  const currentPrices = useAllCurrentPrices(productionDate || null, showPrices);
+  const listPrice = (l: Line, listId: string) => {
+    const found = currentPrices.data?.find((x) => x.price_list?.id === listId && x.product?.id === l.productId && x.unit?.id === l.unitId);
+    return found ? num(found.price) : NaN;
+  };
+  const salePrice = (l: Line, listId: string) => (listId in l.prices ? l.prices[listId] : listPrice(l, listId));
   const products = useMemo(() => byId(productsQuery.data), [productsQuery.data]);
   const producible = useMemo(
     () => (productsQuery.data ?? []).filter((p) => p.status === "active" && p.is_stock_tracked && PRODUCIBLE_PRODUCT_TYPES.includes(p.product_type)),
@@ -159,7 +171,10 @@ export function ProductionEditor({
       notes: draft.notes.trim() || null,
       items: draft.lines
         .filter((l) => l.productId)
-        .map((l) => ({ product_id: l.productId, unit_id: l.unitId || null, quantity: decimal(l.qty, 4), unit_cost: decimal(l.unitCost, 6) })),
+        .map((l) => ({ product_id: l.productId, unit_id: l.unitId || null, quantity: decimal(l.qty, 4), unit_cost: decimal(l.unitCost, 6),
+          // Only prices entered here are sent; the server fills the rest from the price lists.
+          prices: mayPrice ? Object.entries(l.prices).map(([id, price]) => ({ price_list_id: id, price: Number.isFinite(price) ? decimal(price, 4) : null })) : [],
+        })),
     };
     setBusy(true);
     let saved: ProductionEntry;
@@ -264,7 +279,7 @@ export function ProductionEditor({
               }
             />
             <div className="relative overflow-x-auto">
-              <table className="w-full min-w-[720px] text-[13px]">
+              <table className="w-full text-[13px]" style={{ minWidth: 720 + lists.length * 128 }}>
                 <thead>
                   <tr className="border-b border-border bg-surface-2/70 text-left text-[11px] font-semibold uppercase tracking-wider text-fg-subtle">
                     <th className="w-8 px-3 py-2">#</th>
@@ -272,6 +287,11 @@ export function ProductionEditor({
                     <th className="w-28 px-3 py-2">Unit</th>
                     <th className="w-28 px-3 py-2 text-right">Quantity</th>
                     <th className="w-32 px-3 py-2 text-right">Unit cost</th>
+                    {lists.map((list) => (
+                      <th key={list.id} className="w-32 px-3 py-2 text-right">
+                        {list.name} price
+                      </th>
+                    ))}
                     <th className="w-32 px-3 py-2 text-right">Line cost</th>
                     <th className="w-10 px-2 py-2">
                       <span className="sr-only">Remove</span>
@@ -299,6 +319,7 @@ export function ProductionEditor({
                               const baseCost = prod ? num(prod.standard_cost) : NaN;
                               setLine(i, {
                                 productId: pid,
+                                prices: {},
                                 unitId: unit?.id ?? "",
                                 unitCost: unit && unit.id === prod?.base_unit?.id && baseCost > 0 ? baseCost : l.unitCost,
                               });
@@ -313,7 +334,7 @@ export function ProductionEditor({
                           )}
                         </td>
                         <td className="px-3 py-2">
-                          <Select aria-label={`Unit for line ${i + 1}`} value={l.unitId} disabled={units.length < 2} onChange={(e) => setLine(i, { unitId: e.target.value })}>
+                          <Select aria-label={`Unit for line ${i + 1}`} value={l.unitId} disabled={units.length < 2} onChange={(e) => setLine(i, { unitId: e.target.value, prices: {} })}>
                             {units.length === 0 && <option value="">—</option>}
                             {units.map((u) => (
                               <option key={u.id} value={u.id}>
@@ -344,6 +365,22 @@ export function ProductionEditor({
                           />
                           {errors[`line.${i}.unitCost`] && <p className="mt-1 text-[12px] text-danger">{errors[`line.${i}.unitCost`]}</p>}
                         </td>
+                        {lists.map((list) => {
+                          const price = l.productId ? salePrice(l, list.id) : NaN;
+                          return (
+                            <td key={list.id} className="px-3 py-2">
+                              <NumberInput
+                                aria-label={`${list.name} price for line ${i + 1}`}
+                                value={price}
+                                onValueChange={(n) => setLine(i, { prices: { ...l.prices, [list.id]: n } })}
+                                disabled={!mayPrice || !l.productId}
+                                step={0.01}
+                                min={0}
+                              />
+                              {price < l.unitCost && <p className="mt-1 text-[12px] text-danger">Below unit cost</p>}
+                            </td>
+                          );
+                        })}
                         <td className="px-3 py-3 text-right font-medium tnum">{amount(lineCost)}</td>
                         <td className="px-2 py-2">
                           <IconButton

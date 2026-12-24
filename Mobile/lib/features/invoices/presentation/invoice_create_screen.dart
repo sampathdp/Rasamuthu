@@ -226,6 +226,7 @@ class _InvoiceCreateScreenState extends ConsumerState<InvoiceCreateScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   for (final l in draft.lines) ...[_LineEditor(line: l), const SizedBox(height: 10)],
+                  for (final f in draft.freeIssues) ...[_FreeIssueCard(free: f), const SizedBox(height: 10)],
                   OutlinedButton.icon(
                     onPressed: draft.customer == null ? null : _addProduct,
                     icon: const Icon(Icons.add_rounded),
@@ -477,6 +478,11 @@ class _LineEditor extends ConsumerWidget {
                 if (line.netPreview != null) Text(moneyDec(line.netPreview!), style: const TextStyle(fontWeight: FontWeight.w700)),
               ],
             ),
+          if (line.batchTiers.length > 1)
+            Text(
+              line.batchTiers.map((t) => '${quantity2(t.quantity.toFixed(4))} × ${moneyDec(t.price)}').join(' + '),
+              style: const TextStyle(color: AppColors.fgMuted, fontSize: 12.5),
+            ),
           if (line.discount.isLoading) const Text('Checking discount limit…', style: TextStyle(color: AppColors.fgMuted, fontSize: 12.5)),
           if (line.discount.value != null && line.hasDiscount)
             Text(
@@ -492,7 +498,7 @@ class _LineEditor extends ConsumerWidget {
               'Tax preview: ${line.tax.value!.components.map((c) => '${c.label} ${quantity(c.rate)}% ${money(c.amount, withCurrency: false)}').join(', ')}',
               style: const TextStyle(fontSize: 12.5, color: AppColors.fgMuted),
             ),
-          for (final w in line.warnings)
+          for (final w in line.warningsWith(ref.watch(invoiceDraftProvider.select((d) => d.freeQuantityOf(line.product.id)))))
             Padding(
               padding: const EdgeInsets.only(top: 6),
               child: Notice(tone: NoticeTone.warning, message: w),
@@ -506,6 +512,59 @@ class _LineEditor extends ConsumerWidget {
       ),
     );
   }
+}
+
+/// A free line from a product's rule: shown, not editable.
+class _FreeIssueCard extends ConsumerWidget {
+  const _FreeIssueCard({required this.free});
+
+  final DraftFreeIssue free;
+
+  /// A free product that is not on a line has no stock warning of its own, so check it here.
+  String? _shortage(WidgetRef ref) {
+    final productId = free.rule.freeProduct.id;
+    final warehouseId = ref.watch(invoiceDraftProvider.select((d) => d.warehouse?.id));
+    final onALine = ref.watch(invoiceDraftProvider.select((d) => d.lines.any((l) => l.product.id == productId)));
+    if (onALine || warehouseId == null || !ref.watch(sessionProvider.select((s) => s.can(Perm.inventoryView)))) return null;
+    final stock = ref.watch(productAvailabilityProvider(warehouseId)).valueOrNull;
+    if (stock == null) return null;
+    final available = Dec.tryParse(stock[productId]?.quantity) ?? Dec.zero;
+    final needed = ref.watch(invoiceDraftProvider.select((d) => d.freeQuantityOf(productId)));
+    return needed > available ? 'Only ${quantity(available.toFixed(4))} ${free.rule.freeUnitCode} in stock for the free issue.' : null;
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final shortage = _shortage(ref);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _card(),
+        if (shortage != null) Padding(padding: const EdgeInsets.only(top: 6), child: Notice(tone: NoticeTone.warning, message: shortage)),
+      ],
+    );
+  }
+
+  Widget _card() => Container(
+    padding: const EdgeInsets.all(12),
+    decoration: BoxDecoration(color: AppColors.surface2, borderRadius: BorderRadius.circular(12)),
+    child: Row(
+      children: [
+        const Icon(Icons.card_giftcard_rounded, color: AppColors.success),
+        const SizedBox(width: 10),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(free.rule.freeProduct.name ?? free.rule.freeProduct.code ?? 'Item', style: const TextStyle(fontWeight: FontWeight.w600)),
+              const Text('Free issue', style: TextStyle(color: AppColors.success, fontSize: 12.5)),
+            ],
+          ),
+        ),
+        Text('${quantity(free.quantity.toFixed(4))} ${free.rule.freeUnitCode}', style: const TextStyle(fontWeight: FontWeight.w700)),
+      ],
+    ),
+  );
 }
 
 class _ReturnEditor extends ConsumerWidget {
@@ -699,6 +758,21 @@ class _ReviewSheet extends StatelessWidget {
                       children: [
                         Expanded(child: Text('${l.product.name}  ×${quantity(l.quantity?.toFixed(4))}', overflow: TextOverflow.ellipsis)),
                         Text(l.netPreview == null ? '—' : moneyDec(l.netPreview!, withCurrency: false)),
+                      ],
+                    ),
+                  ),
+                for (final f in draft.freeIssues)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${f.rule.freeProduct.name ?? f.rule.freeProduct.code}  ×${quantity(f.quantity.toFixed(4))}',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                        const Text('Free'),
                       ],
                     ),
                   ),

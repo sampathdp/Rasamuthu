@@ -60,6 +60,7 @@ SalesInvoice? provisionalInvoice(OutboxEntry entry) {
           unitPrice: asString(lines[i]['unit_price']),
           discountAmount: asString(lines[i]['discount_amount']),
           lineTotal: asString(lines[i]['line_total']),
+          isFreeIssue: asBool(lines[i]['is_free_issue']),
         ),
     ],
   );

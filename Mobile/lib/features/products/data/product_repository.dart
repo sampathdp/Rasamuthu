@@ -70,6 +70,23 @@ class ProductRepository {
           })) ??
           const {});
 
+  /// The batch prices a quantity would be sold at, oldest stock first.
+  Future<List<PriceTier>> priceTiers({
+    required String productId,
+    required String unitId,
+    required String warehouseId,
+    required String customerId,
+    required String quantity,
+  }) async =>
+      PriceTier.listFromPreview(await _api.postPreview('sales/invoices/price-preview', body: {
+        'customer_id': customerId,
+        'warehouse_id': warehouseId,
+        'invoice_date': todayColombo(),
+        'items': [
+          {'product_id': productId, 'unit_id': unitId, 'quantity': quantity},
+        ],
+      }));
+
   Future<ProductEligibility> eligibility(String productId, {String? customerId}) async => ProductEligibility.fromJson(
       asMap(await _api.getData('commercial/products/$productId/eligibility', query: {'customer_id': customerId})) ?? const {});
 

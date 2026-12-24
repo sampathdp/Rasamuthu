@@ -616,7 +616,7 @@ export function FinancialOverviewView() {
             </CardBody>
           </Card>
         </div>
-        {seesCost && <p className="mt-3 text-[12px] text-fg-subtle">Cost of sales is the weighted average cost recorded when each invoice was posted.</p>}
+        {seesCost && <p className="mt-3 text-[12px] text-fg-subtle">Cost of sales is the stock cost recorded when each invoice was posted.</p>}
       </QueryGate>
       </div>
     </>

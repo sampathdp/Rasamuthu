@@ -74,6 +74,7 @@ class SalesInvoiceResource extends JsonResource
                 'unit' => $item->relationLoaded('unit') ? PublicReference::of($item->unit) : null,
                 'quantity' => (string) $item->quantity,
                 'unit_price' => (string) $item->unit_price,
+                'price_source' => $item->price_source,
                 'discount_percent' => (string) $item->discount_percent,
                 'gross_amount' => (string) $item->gross_amount,
                 'discount_amount' => (string) $item->discount_amount,
@@ -81,6 +82,8 @@ class SalesInvoiceResource extends JsonResource
                 'tax_amount' => (string) $item->tax_amount,
                 'line_total' => (string) $item->line_total,
                 'is_free_issue' => $item->is_free_issue,
+                // Added by a free-issue scheme: the server works it out again when the invoice is saved.
+                'is_scheme_free_issue' => $item->free_issue_scheme_id !== null,
                 'taxes' => $item->relationLoaded('taxes') ? $item->taxes->map(fn ($tax): array => [
                     'tax_type_id' => $tax->tax_type_id, 'rate' => (string) $tax->rate,
                     'taxable_amount' => (string) $tax->taxable_amount, 'tax_amount' => (string) $tax->tax_amount,

@@ -27,6 +27,7 @@ class SnapshotStore {
     'categories',
     'warehouses',
     'stock',
+    'stock_layers',
     'price_lists',
     'prices',
     'category_price_lists', 'issuer',
@@ -43,7 +44,7 @@ class SnapshotStore {
   static const historyVersionKey = 'history_version';
 
   /// Bump when a new section is added, so an updated app downloads it on its first sync.
-  static const historyVersion = '3';
+  static const historyVersion = '4';
 
   /// Saves recent invoices and receipts for the dashboard and lists. Kept apart from [save] so a
   /// failed history download never removes the daily copy.
@@ -135,6 +136,7 @@ class SnapshotStore {
     final products = {for (final p in await list('products')) p['id'] as String: p};
     final stock = await list('stock');
     final warehouseId = asString(payload['warehouse_id']);
+    final layers = await list('stock_layers');
 
     for (final item in asMapList(payload['items'])) {
       final product = products[item['product_id']];
@@ -145,11 +147,21 @@ class SnapshotStore {
       for (final u in asMapList(product['units'])) {
         if (asString(asMap(u['unit'])?['code']) == item['unit_code']) factor = Dec.tryParse(asString(u['factor_to_base'])) ?? factor;
       }
+      // Oldest batch first, so the next offline bill starts at the right price.
+      var left = quantity * factor;
+      for (final layer in layers.where((l) => l['product_id'] == item['product_id'] && l['warehouse_id'] == warehouseId)) {
+        if (left <= Dec.zero) break;
+        final available = Dec.parse(asString(layer['quantity']));
+        final take = available < left ? available : left;
+        layer['quantity'] = (available - take).toFixed(4);
+        left = left - take;
+      }
       final row = stock.where((s) => s['product_id'] == item['product_id'] && s['warehouse_id'] == warehouseId).firstOrNull;
       if (row == null) continue;
       row['quantity'] = (Dec.parse(asString(row['quantity'])) - quantity * factor).toFixed(4);
     }
     await _write('stock', stock);
+    await _write('stock_layers', layers);
 
     if (payload['sale_type'] == 'credit' && netTotal != null) {
       final balances = Map<String, dynamic>.from(await map('customer_balances'));

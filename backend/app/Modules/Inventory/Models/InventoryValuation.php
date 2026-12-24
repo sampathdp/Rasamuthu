@@ -5,7 +5,7 @@ namespace App\Modules\Inventory\Models;
 use Illuminate\Database\Eloquent\Model;
 
 /**
- * Weighted-average valuation per (product, warehouse).
+ * Quantity, FIFO value and average cost per (product, warehouse).
  *
  * @property string $quantity
  * @property string $total_value

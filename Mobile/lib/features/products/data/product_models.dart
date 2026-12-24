@@ -1,3 +1,4 @@
+import '../../../core/utils/decimal.dart';
 import '../../../core/utils/json.dart';
 
 class ProductUnitOption {
@@ -12,6 +13,52 @@ class ProductUnitOption {
         factorToBase: asString(j['factor_to_base']),
         isSalesUnit: asBool(j['is_sales_unit']),
       );
+}
+
+/// "Buy [buyQuantity], get [freeQuantity] free", both in base units.
+class FreeIssueRule {
+  const FreeIssueRule({
+    required this.code,
+    required this.buyQuantity,
+    required this.freeQuantity,
+    required this.freeProduct,
+    required this.freeUnitCode,
+    this.validFrom,
+    this.validTo,
+  });
+
+  final String code;
+  final Dec buyQuantity;
+  final Dec freeQuantity;
+  final Ref freeProduct;
+  final String freeUnitCode;
+
+  /// `yyyy-MM-dd`; null means no limit.
+  final String? validFrom;
+  final String? validTo;
+
+  bool validOn(String date) => (validFrom == null || date.compareTo(validFrom!) >= 0) && (validTo == null || date.compareTo(validTo!) <= 0);
+
+  /// Null when the product has no rule, or its free product can no longer be given.
+  static FreeIssueRule? fromJson(Object? json) {
+    final j = asMap(json);
+    if (j == null || !asBool(j['free_product_available'])) return null;
+    final code = asString(j['code']);
+    final buy = Dec.tryParse(asString(j['buy_quantity']));
+    final free = Dec.tryParse(asString(j['free_quantity']));
+    final product = Ref.fromJson(j['free_product']);
+    final unit = Ref.fromJson(j['free_unit'])?.code;
+    if (code == null || buy == null || buy <= Dec.zero || free == null || product == null || unit == null) return null;
+    return FreeIssueRule(
+      code: code,
+      buyQuantity: buy,
+      freeQuantity: free,
+      freeProduct: product,
+      freeUnitCode: unit,
+      validFrom: asString(j['valid_from']),
+      validTo: asString(j['valid_to']),
+    );
+  }
 }
 
 /// `ProductResource`. Cost fields returned by the backend are deliberately not mapped.
@@ -29,9 +76,12 @@ class Product {
     this.salesUnit,
     this.taxCategory,
     this.isStockTracked = false,
+    this.isBatchTracked = false,
+    this.negativeStockLimit,
     this.isSellable = false,
     this.status = 'active',
     this.units = const [],
+    this.freeIssue,
   });
 
   final String id;
@@ -46,14 +96,27 @@ class Product {
   final Ref? salesUnit;
   final Ref? taxCategory;
   final bool isStockTracked;
+  final bool isBatchTracked;
+
+  /// How far billing may take stock below zero, in the base unit.
+  final String? negativeStockLimit;
   final bool isSellable;
   final String status;
   final List<ProductUnitOption> units;
+  final FreeIssueRule? freeIssue;
 
   bool get isActive => status == 'active';
 
   /// Unit used on invoices: the sales unit, else the base unit (same rule as the backend).
   Ref? get invoiceUnit => salesUnit ?? baseUnit;
+
+  /// Base units in one invoice unit, or null when the conversion is unknown.
+  Dec? get invoiceUnitFactor {
+    for (final u in units) {
+      if (u.unit.code == invoiceUnit?.code) return Dec.tryParse(u.factorToBase);
+    }
+    return invoiceUnit?.code == baseUnit?.code ? Dec.fromInt(1) : null;
+  }
 
   factory Product.fromJson(Map<String, dynamic> j) => Product(
         id: asString(j['id']) ?? '',
@@ -68,9 +131,12 @@ class Product {
         salesUnit: Ref.fromJson(j['sales_unit']),
         taxCategory: Ref.fromJson(j['tax_category']),
         isStockTracked: asBool(j['is_stock_tracked']),
+        isBatchTracked: asBool(j['is_batch_tracked']),
+        negativeStockLimit: asString(j['negative_stock_limit']),
         isSellable: asBool(j['is_sellable']),
         status: asString(j['status']) ?? 'active',
         units: asMapList(j['units']).map(ProductUnitOption.fromJson).toList(),
+        freeIssue: FreeIssueRule.fromJson(j['free_issue']),
       );
 }
 
@@ -266,4 +332,27 @@ class TaxPreview {
                 ))
             .toList(),
       );
+}
+
+/// Part of a line sold at one price: the oldest batch in stock is sold first, so a quantity can
+/// run into a batch with another price.
+class PriceTier {
+  const PriceTier({required this.quantity, required this.price});
+
+  final Dec quantity;
+  final Dec price;
+
+  /// Empty when any part has no price, so the configured price is used instead.
+  static List<PriceTier> listFromPreview(Object? data) {
+    final items = asMap(data)?['items'];
+    if (items is! List || items.isEmpty) return const [];
+    final out = <PriceTier>[];
+    for (final row in asMapList(items.first)) {
+      final q = Dec.tryParse(asString(row['quantity']));
+      final p = Dec.tryParse(asString(row['unit_price']));
+      if (q == null || p == null) return const [];
+      out.add(PriceTier(quantity: q, price: p));
+    }
+    return out;
+  }
 }

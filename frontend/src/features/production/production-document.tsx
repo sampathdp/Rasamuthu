@@ -29,6 +29,7 @@ export function ProductionDocument({ entry, onBack, onEdit }: { entry: Productio
   const draft = entry.status === "draft";
   const items = entry.items ?? [];
   const total = num(entry.total_cost);
+  const priceLists = [...new Map(items.flatMap((l) => l.prices.map((x) => [x.price_list.id, x.price_list] as const))).values()];
 
   const run = async (action: "post" | "cancel", body?: object) => {
     setBusy(true);
@@ -119,6 +120,11 @@ export function ProductionDocument({ entry, onBack, onEdit }: { entry: Productio
                 <th className="py-2 pr-2">Item</th>
                 <th className="py-2 pr-2 text-right">Qty</th>
                 <th className="py-2 pr-2 text-right">Unit cost</th>
+                {priceLists.map((list) => (
+                  <th key={list.id} className="py-2 pr-2 text-right">
+                    {list.name} price
+                  </th>
+                ))}
                 <th className="py-2 text-right">Amount</th>
               </tr>
             </thead>
@@ -134,6 +140,14 @@ export function ProductionDocument({ entry, onBack, onEdit }: { entry: Productio
                     {qty(num(l.quantity))} <span className="text-fg-subtle">{l.unit.code}</span>
                   </td>
                   <td className="py-2 pr-2 text-right tnum">{amount(num(l.unit_cost))}</td>
+                  {priceLists.map((list) => {
+                    const price = l.prices.find((x) => x.price_list.id === list.id);
+                    return (
+                      <td key={list.id} className="py-2 pr-2 text-right tnum">
+                        {price ? amount(num(price.price)) : "—"}
+                      </td>
+                    );
+                  })}
                   <td className="py-2 text-right font-medium tnum">{amount(num(l.total_cost))}</td>
                 </tr>
               ))}

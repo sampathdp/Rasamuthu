@@ -85,6 +85,42 @@ void main() {
     resolver = OfflineResolver(container.read(snapshotStoreProvider));
   });
 
+  test('offline prices come from the oldest batch and move on as stock is sold', () async {
+    final store = container.read(snapshotStoreProvider);
+    Map<String, dynamic> layer(String price) => {
+          'product_id': _prod,
+          'warehouse_id': _wh,
+          'quantity': '10.0000',
+          'prices': [
+            {'price_list_id': _list, 'unit_id': _unit, 'price': price},
+          ],
+        };
+    await store.save({..._snapshot(), 'stock_layers': [layer('100.0000'), layer('110.0000')]});
+
+    Future<List<String>> preview(String quantity) async {
+      final answer = await OfflineResolver(store).post('sales/invoices/price-preview', {
+        'customer_id': _cust,
+        'warehouse_id': _wh,
+        'items': [
+          {'product_id': _prod, 'unit_id': _unit, 'quantity': quantity},
+        ],
+      });
+      final parts = ((answer!['data'] as Map)['items'] as List).first as List;
+      return [for (final p in parts) '${(p as Map)['quantity']}@${p['unit_price']}'];
+    }
+
+    expect(await preview('15'), ['10.0000@100.0000', '5.0000@110.0000']);
+
+    await store.applyOfflineInvoice({
+      'warehouse_id': _wh,
+      'sale_type': 'cash',
+      'items': [
+        {'product_id': _prod, 'unit_code': 'BTL', 'quantity': '12.0000'},
+      ],
+    });
+    expect(await preview('2'), ['2.0000@110.0000']);
+  });
+
   test('without a saved download nothing is answered', () async {
     final empty = OfflineResolver(makeContainer(FakeApi()).read(snapshotStoreProvider));
     expect(await empty.get('master-data/customers', null), isNull);

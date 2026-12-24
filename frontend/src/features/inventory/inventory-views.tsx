@@ -130,7 +130,7 @@ export function StockOverviewView() {
       <PageHeader
         crumbs={[{ label: "Inventory" }, { label: "Stock Overview" }]}
         title="Stock Overview"
-        description="Quantity on hand for every active stock-tracked product, valued at weighted average cost."
+        description="Quantity on hand for every active stock-tracked product, valued at FIFO cost."
         actions={
           <Button
             icon={Download}
@@ -299,7 +299,7 @@ export function StockByWarehouseView() {
         </Card>
         {w && (
           <p className="mt-3 text-[12px] text-fg-subtle">
-            {[w.branch?.name, w.address, w.allow_negative_stock ? "Negative stock allowed" : null].filter(Boolean).join(" · ")}
+            {[w.branch?.name, w.address].filter(Boolean).join(" · ")}
           </p>
         )}
       </QueryGate>

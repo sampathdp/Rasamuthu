@@ -41,7 +41,7 @@ class StockAdjustmentService
     ) {}
 
     /**
-     * @param  array{branch_id: int, warehouse_id: int, stock_adjustment_reason_id: int, adjustment_date: string, notes?: string|null, items: array<array-key, array{product_id: int, unit_id: int, direction: string, quantity: string, unit_cost?: string|null, location_id?: int|null, batch_id?: int|null, notes?: string|null}>}  $data
+     * @param  array{branch_id: int, warehouse_id: int, stock_adjustment_reason_id: int, adjustment_date: string, notes?: string|null, items: array<array-key, array{product_id: int, unit_id: int, direction: string, quantity: string, unit_cost?: string|null, location_id?: int|null, batch_id?: int|null, batch_reference?: string|null, sale_prices?: list<array{price_list_id: int, unit_id: int, price: string}>, notes?: string|null}>}  $data
      */
     public function createDraft(array $data): StockAdjustment
     {
@@ -72,6 +72,8 @@ class StockAdjustmentService
                     'product_id' => $product->id,
                     'location_id' => $item['location_id'] ?? $warehouse->defaultLocationId(),
                     'batch_id' => $item['batch_id'] ?? null,
+                    'batch_reference' => $item['batch_reference'] ?? null,
+                    'sale_prices' => $item['sale_prices'] ?? null,
                     'direction' => $item['direction'],
                     'unit_id' => $item['unit_id'],
                     'quantity' => $item['quantity'],
@@ -118,6 +120,8 @@ class StockAdjustmentService
                         : null,
                     batchId: $item->batch_id !== null ? (int) $item->batch_id : null,
                     sourceLineId: (int) $item->id,
+                    batchReference: $item->batch_reference,
+                    salePrices: $item->sale_prices ?? [],
                 );
             })->all();
 

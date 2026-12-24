@@ -10,7 +10,7 @@ use Illuminate\Validation\Rule;
 
 /**
  * References (category, units, tax category) are public ULIDs. The valuation method is not
- * accepted: it is fixed to weighted average (ADR-0006).
+ * accepted: it is fixed to FIFO (ADR-0014).
  */
 class StoreProductRequest extends FormRequest
 {
@@ -47,7 +47,15 @@ class StoreProductRequest extends FormRequest
             'shelf_life_days' => ['sometimes', 'nullable', 'integer', 'min:1', 'max:65535'],
             'reorder_level' => ['sometimes', 'decimal:0,4', 'min:0', 'max:99999999999999'],
             'reorder_quantity' => ['sometimes', 'decimal:0,4', 'min:0', 'max:99999999999999'],
+            'negative_stock_limit' => ['sometimes', 'decimal:0,4', 'min:0', 'max:99999999999999'],
             'standard_cost' => ['sometimes', 'decimal:0,6', 'min:0', 'max:999999999999'],
+            // Giving goods away needs the free-issue permission, not only product editing.
+            'free_issue' => [Rule::prohibitedIf(! $this->user()?->can('sales.free_issue.create')), 'sometimes', 'nullable', 'array'],
+            'free_issue.buy_quantity' => ['required_with:free_issue', 'decimal:0,4', 'gt:0', 'max:99999999999999'],
+            'free_issue.free_quantity' => ['required_with:free_issue', 'decimal:0,4', 'gt:0', 'max:99999999999999'],
+            'free_issue.free_product_id' => ['nullable', ...$this->publicIdRule('products', 'status')],
+            'free_issue.valid_from' => ['nullable', 'date_format:Y-m-d'],
+            'free_issue.valid_to' => ['nullable', 'date_format:Y-m-d'],
             'units' => ['sometimes', 'array', 'max:20'],
             'units.*.unit_id' => ['required', 'distinct', ...$this->publicIdRule('units_of_measure', 'is_active')],
             'units.*.factor_to_base' => ['required', 'decimal:0,8', 'gt:0', 'max:999999999999'],
@@ -74,6 +82,10 @@ class StoreProductRequest extends FormRequest
             'tax_category_id' => ['tax_categories', 'tax_category_id'],
         ];
         $data = $this->resolvePublicIds($this->validated(), $map);
+
+        if (isset($data['free_issue'])) {
+            $data['free_issue'] = $this->resolvePublicIds($data['free_issue'], ['free_product_id' => ['products', 'free_product_id']]);
+        }
 
         if (isset($data['units'])) {
             $data['units'] = array_map(

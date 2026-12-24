@@ -158,8 +158,17 @@ export interface Product {
   is_manufactured: boolean;
   reorder_level: string;
   reorder_quantity: string;
+  negative_stock_limit: string;
   standard_cost: string;
   status: MasterStatus;
+  /** "Buy X get Y free", in base units. */
+  free_issue?: {
+    buy_quantity: string;
+    free_quantity: string;
+    free_product: Ref | null;
+    valid_from: string;
+    valid_to: string | null;
+  } | null;
   created_at: Timestamp | null;
   updated_at: Timestamp | null;
 }
@@ -292,6 +301,11 @@ export interface GoodsReceivedNote {
   }[];
 }
 
+export interface ProductionPrice {
+  price_list: Ref;
+  price: string;
+}
+
 export interface ProductionEntry {
   id: Ulid;
   entry_number: string;
@@ -313,6 +327,7 @@ export interface ProductionEntry {
     base_quantity: string;
     unit_cost: string;
     total_cost: string;
+    prices: ProductionPrice[];
   }[];
 }
 
@@ -363,6 +378,7 @@ export interface SalesInvoice {
     unit?: { id: Ulid; code: string | null; name: string | null } | null;
     quantity: string;
     unit_price: string;
+    price_source?: "batch" | "list" | "manual" | "printed" | "free" | null;
     discount_percent: string;
     gross_amount: string;
     discount_amount: string;
@@ -370,6 +386,8 @@ export interface SalesInvoice {
     tax_amount: string;
     line_total: string;
     is_free_issue: boolean;
+    /** Added by a free-issue rule; the server works it out again on save. */
+    is_scheme_free_issue?: boolean;
   }[];
 }
 

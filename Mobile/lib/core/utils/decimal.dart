@@ -54,6 +54,21 @@ class Dec implements Comparable<Dec> {
   bool get isZero => _units == BigInt.zero;
   bool get isNegative => _units < BigInt.zero;
 
+  /// `this / divisor` rounded up to [places] decimals. Both must be positive.
+  Dec ceilDiv(Dec divisor, int places) {
+    final step = BigInt.from(10).pow(places);
+    final n = _units * step;
+    final q = n ~/ divisor._units;
+    final up = n.remainder(divisor._units) == BigInt.zero ? q : q + BigInt.one;
+    return Dec._(up * _factor ~/ step);
+  }
+
+  /// How many whole times [divisor] fits into this value. Both must be positive.
+  Dec wholeTimes(Dec divisor) => Dec.fromInt((_units ~/ divisor._units).toInt());
+
+  /// `this * times / divisor`, rounded half away from zero.
+  Dec mulDiv(Dec times, Dec divisor) => Dec._(_divRound(_units * times._units, divisor._units));
+
   /// Rounds half away from zero to [places] decimals.
   Dec round(int places) {
     final step = BigInt.from(10).pow(scale - places);

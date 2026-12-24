@@ -5,6 +5,7 @@ namespace App\Modules\Production\Http\Resources;
 use App\Modules\Core\Http\PublicReference;
 use App\Modules\Production\Models\ProductionEntry;
 use App\Modules\Production\Models\ProductionEntryItem;
+use App\Modules\Production\Models\ProductionEntryItemPrice;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
 
@@ -38,6 +39,10 @@ class ProductionEntryResource extends JsonResource
                 'base_quantity' => (string) $item->base_quantity,
                 'unit_cost' => (string) $item->unit_cost,
                 'total_cost' => (string) $item->total_cost,
+                'prices' => $item->prices->map(fn (ProductionEntryItemPrice $price): array => [
+                    'price_list' => PublicReference::of($price->priceList),
+                    'price' => (string) $price->price,
+                ])->values(),
             ])->values()),
         ];
     }

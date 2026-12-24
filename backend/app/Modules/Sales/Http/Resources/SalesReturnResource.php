@@ -46,6 +46,8 @@ class SalesReturnResource extends JsonResource
                 'net_amount' => (string) $item->net_amount,
                 'tax_amount' => (string) $item->tax_amount,
                 'line_total' => (string) $item->line_total,
+                // Already taken off line_total; negative when an earlier deduction is given back.
+                'free_issue_deduction' => (string) $item->free_issue_deduction,
             ])),
         ];
     }

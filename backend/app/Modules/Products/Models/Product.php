@@ -7,6 +7,7 @@ use App\Modules\Core\Models\Concerns\BelongsToBranch;
 use App\Modules\Core\Models\Concerns\HasPublicUlid;
 use App\Modules\Core\Models\Concerns\HasUserStamps;
 use App\Modules\Products\Enums\ProductType;
+use App\Modules\Sales\Models\FreeIssueScheme;
 use App\Modules\Tax\Models\TaxCategory;
 use Database\Factories\ProductFactory;
 use Illuminate\Database\Eloquent\Attributes\UseFactory;
@@ -15,6 +16,7 @@ use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Support\Carbon;
 
@@ -29,6 +31,7 @@ use Illuminate\Support\Carbon;
  * @property bool $is_manufactured
  * @property string $reorder_level
  * @property string $reorder_quantity
+ * @property string $negative_stock_limit
  * @property string $standard_cost
  * @property string|null $net_weight_grams
  */
@@ -58,6 +61,7 @@ class Product extends Model
             'is_manufactured' => 'boolean',
             'reorder_level' => 'decimal:4',
             'reorder_quantity' => 'decimal:4',
+            'negative_stock_limit' => 'decimal:4',
             'standard_cost' => 'decimal:6',
             'net_weight_grams' => 'decimal:4',
         ];
@@ -107,6 +111,12 @@ class Product extends Model
     public function units(): HasMany
     {
         return $this->hasMany(ProductUnit::class);
+    }
+
+    /** @return HasOne<FreeIssueScheme, $this> */
+    public function freeIssueScheme(): HasOne
+    {
+        return $this->hasOne(FreeIssueScheme::class)->where('is_active', true);
     }
 
     /** @return BelongsTo<TaxCategory, $this> */

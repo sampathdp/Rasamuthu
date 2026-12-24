@@ -27,7 +27,7 @@ class ProductImportService
         'tax_category_code' => ['tax_categories', 'tax_category_id'],
     ];
 
-    private const FIELDS = ['name', 'barcode', 'short_name', 'description', 'net_weight_grams', 'shelf_life_days', 'reorder_level', 'reorder_quantity', 'standard_cost'];
+    private const FIELDS = ['name', 'barcode', 'short_name', 'description', 'net_weight_grams', 'shelf_life_days', 'reorder_level', 'reorder_quantity', 'negative_stock_limit', 'standard_cost'];
 
     private const FLAGS = ['is_stock_tracked', 'is_batch_tracked', 'is_sellable', 'is_purchasable', 'is_manufactured'];
 
@@ -91,6 +91,7 @@ class ProductImportService
             'shelf_life_days' => ['nullable', 'integer', 'min:1', 'max:65535'],
             'reorder_level' => ['nullable', 'decimal:0,4', 'min:0', 'max:99999999999999'],
             'reorder_quantity' => ['nullable', 'decimal:0,4', 'min:0', 'max:99999999999999'],
+            'negative_stock_limit' => ['nullable', 'decimal:0,4', 'min:0', 'max:99999999999999'],
             'standard_cost' => ['nullable', 'decimal:0,6', 'min:0', 'max:999999999999'],
         ]);
 

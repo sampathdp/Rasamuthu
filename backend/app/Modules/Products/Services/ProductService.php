@@ -10,6 +10,8 @@ use App\Modules\Core\Support\Decimal;
 use App\Modules\MasterData\Enums\MasterDataStatus;
 use App\Modules\Products\Models\Product;
 use App\Modules\Products\Models\ProductUnit;
+use App\Modules\Sales\Models\FreeIssueScheme;
+use App\Modules\Sales\Services\FreeIssueSchemeService;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 
@@ -26,23 +28,28 @@ class ProductService
     /** Fields locked once the product has stock movements. */
     private const LEDGER_LOCKED_FIELDS = ['base_unit_id', 'is_stock_tracked', 'is_batch_tracked'];
 
-    /** Price history is owned by the product and does not count as transactional usage. */
-    private const ARCHIVE_IGNORED_TABLES = ['product_prices'];
+    /**
+     * Price history and free-issue rules are owned by the product and do not count as
+     * transactional usage. Another product giving this one away is checked separately.
+     */
+    private const ARCHIVE_IGNORED_TABLES = ['product_prices', 'free_issue_schemes'];
 
     public function __construct(
         private readonly AuditLogger $auditLogger,
         private readonly ReferenceGuard $references,
         private readonly UnitConversionService $conversions,
+        private readonly FreeIssueSchemeService $freeIssues,
     ) {}
 
     /**
-     * @param  array<string, mixed>  $data  product columns plus optional "units"
+     * @param  array<string, mixed>  $data  product columns plus optional "units" and "free_issue"
      */
     public function create(array $data): Product
     {
         return DB::transaction(function () use ($data): Product {
             $units = $data['units'] ?? null;
-            unset($data['units']);
+            $freeIssue = $data['free_issue'] ?? null;
+            unset($data['units'], $data['free_issue']);
 
             $data['branch_id'] ??= $this->defaultBranchId();
 
@@ -51,6 +58,9 @@ class ProductService
                 $this->replaceUnits($product, $units);
             }
             $this->assertUnitsConvertible($product);
+            if ($freeIssue !== null) {
+                $this->freeIssues->set($product, $freeIssue);
+            }
 
             $this->auditLogger->record('product_created', 'master_data', $product, newValues: $product->only(array_keys($data)) + ($units !== null ? ['units' => $units] : []));
 
@@ -59,14 +69,17 @@ class ProductService
     }
 
     /**
-     * @param  array<string, mixed>  $data  product columns plus optional "units"
+     * @param  array<string, mixed>  $data  product columns plus optional "units" and "free_issue"
      */
     public function update(Product $product, array $data): Product
     {
         return DB::transaction(function () use ($product, $data): Product {
             $product = Product::query()->whereKey($product->id)->lockForUpdate()->firstOrFail();
             $units = $data['units'] ?? null;
-            unset($data['units']);
+            // Absent leaves the free issue as it is; null removes it.
+            $hasFreeIssue = array_key_exists('free_issue', $data);
+            $freeIssue = $data['free_issue'] ?? null;
+            unset($data['units'], $data['free_issue']);
 
             $product->fill($data);
             if ($product->isDirty('branch_id') && DB::table('stock_movements')->where('product_id', $product->id)->exists()) {
@@ -91,6 +104,9 @@ class ProductService
                 }
             }
             $this->assertUnitsConvertible($product);
+            if ($hasFreeIssue) {
+                $this->freeIssues->set($product, $freeIssue);
+            }
 
             return $product;
         });
@@ -118,11 +134,15 @@ class ProductService
     {
         DB::transaction(function () use ($product): void {
             $usedIn = $this->references->usages('products', (int) $product->id, self::ARCHIVE_IGNORED_TABLES);
+            if (FreeIssueScheme::query()->where('free_product_id', $product->id)->where('product_id', '!=', $product->id)->where('is_active', true)->exists()) {
+                $usedIn[] = 'free_issue_schemes';
+            }
             if ($usedIn !== []) {
                 throw new BusinessRuleException('RECORD_IN_USE', "Product {$product->code} is used in transactions and cannot be archived. Deactivate it instead.", ['used_in' => $usedIn], 409);
             }
 
             $this->auditLogger->record('product_archived', 'master_data', $product, $product->only(['code', 'name', 'status']));
+            $this->freeIssues->set($product, null);
             $product->delete();
         });
     }

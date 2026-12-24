@@ -13,6 +13,7 @@ use App\Modules\Inventory\Services\InventoryVisibility;
 use App\Modules\Sales\Http\Requests\StoreSalesInvoiceRequest;
 use App\Modules\Sales\Http\Resources\SalesInvoiceResource;
 use App\Modules\Sales\Models\SalesInvoice;
+use App\Modules\Sales\Services\FreeIssueService;
 use App\Modules\Sales\Services\InvoiceVisibility;
 use App\Modules\Sales\Services\SalesInvoiceService;
 use App\Modules\Sales\Services\SalesReturnService;
@@ -29,6 +30,7 @@ class SalesInvoiceController extends Controller
 {
     public function __construct(
         private readonly SalesInvoiceService $invoices,
+        private readonly FreeIssueService $freeIssues,
         private readonly InvoiceVisibility $visibility,
         private readonly CustomerVisibility $customers,
         private readonly InventoryVisibility $stock,
@@ -75,6 +77,43 @@ class SalesInvoiceController extends Controller
             ->paginate($validated['per_page'] ?? 25);
 
         return SalesInvoiceResource::collection($invoices);
+    }
+
+    /**
+     * The quantities and unit prices these lines would be invoiced at: batch prices, oldest stock
+     * first, split where the price changes. "free_issues" lists the goods the lines earn free.
+     * Nothing is saved.
+     */
+    public function previewPrices(Request $request): JsonResponse
+    {
+        PublicIdInput::toInternalIds($request, [
+            'customer_id' => 'customers', 'warehouse_id' => 'warehouses',
+            'items.*.product_id' => 'products', 'items.*.unit_id' => 'units_of_measure',
+        ]);
+        $data = $request->validate([
+            'customer_id' => ['required', 'integer', 'exists:customers,id'],
+            'warehouse_id' => ['required', 'integer', 'exists:warehouses,id'],
+            'invoice_date' => ['required', 'date_format:Y-m-d'],
+            'items' => ['required', 'array', 'min:1', 'max:500'],
+            'items.*.product_id' => ['required', 'integer', 'exists:products,id'],
+            'items.*.unit_id' => ['required', 'integer', 'exists:units_of_measure,id'],
+            'items.*.quantity' => ['required', 'decimal:0,4', 'gt:0'],
+            'items.*.is_free_issue' => ['nullable', 'boolean'],
+        ]);
+        $user = $this->user($request);
+        $this->stock->assertMaySellFrom($user, (int) $data['warehouse_id']);
+        if (! $this->customers->canSee($user, Customer::query()->findOrFail($data['customer_id']))) {
+            throw new BusinessRuleException('CUSTOMER_NOT_FOUND', 'The customer was not found.', status: 404);
+        }
+
+        $free = array_map(fn (array $due): array => [
+            'product_id' => $due['free_product']->ulid,
+            'product_code' => $due['free_product']->code,
+            'product_name' => $due['free_product']->name,
+            'quantity' => (string) $due['quantity'],
+        ], $this->freeIssues->due(array_values($data['items']), $data['invoice_date']));
+
+        return ApiResponse::success(['items' => $this->invoices->previewPrices($data), 'free_issues' => $free]);
     }
 
     public function store(StoreSalesInvoiceRequest $request): JsonResponse
@@ -218,7 +257,9 @@ class SalesInvoiceController extends Controller
         $data = $this->withOwnRepresentativeScope($user, $data);
         $this->stock->assertMaySellFrom($user, (int) $data['warehouse_id']);
         $data['allow_price_override'] = $user->hasPermission('sales.prices.override');
-        $hasFreeIssue = array_filter($data['items'], fn (array $item): bool => (bool) ($item['is_free_issue'] ?? false)) !== [];
+        // Scheme free lines are worked out by the server; only manual ones need the permission.
+        $data['apply_free_issues'] = true;
+        $hasFreeIssue = array_filter($data['items'], fn (array $item): bool => (bool) ($item['is_free_issue'] ?? false) && empty($item['free_issue_scheme_id'])) !== [];
         if ($hasFreeIssue && ! $user->hasPermission('sales.free_issue.create')) {
             throw new BusinessRuleException('FREE_ISSUE_NOT_ALLOWED', 'You are not allowed to issue goods free of charge.', status: 403);
         }

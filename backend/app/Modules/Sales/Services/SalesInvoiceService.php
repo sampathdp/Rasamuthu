@@ -21,6 +21,7 @@ use App\Modules\Inventory\Enums\MovementType;
 use App\Modules\Inventory\Services\InventoryAccountResolver;
 use App\Modules\Inventory\Services\InventoryLedgerService;
 use App\Modules\Pricing\Services\DiscountPolicyService;
+use App\Modules\Pricing\Services\PriceResolutionService;
 use App\Modules\Products\Models\Product;
 use App\Modules\Products\Services\PriceResolver;
 use App\Modules\Products\Services\UnitConversionService;
@@ -41,6 +42,12 @@ use Illuminate\Support\Facades\DB;
 /**
  * Sales invoice lifecycle: draft (server-side pricing and tax) -> posted -> (reversed).
  *
+ * With "apply_free_issues" the free lines of the products' free-issue schemes are added by the
+ * server (FreeIssueService); otherwise those sent are only verified.
+ *
+ * A stock line is priced from the batches it will come out of, oldest first (BatchPricingService),
+ * and split when their prices differ; without a batch price the price list applies.
+ *
  * The server always recalculates discounts, tax and totals. A client's unit price is used only
  * on web invoices, or when the caller passes "trust_client_prices" (a mobile invoice from a
  * user holding sales.prices.override); it is never accepted below the minimum price.
@@ -50,7 +57,7 @@ use Illuminate\Support\Facades\DB;
  *
  * Posting, in ONE database transaction:
  *  - credit-limit check under a customer row lock (credit sales; CreditControlService);
- *  - stock issue through InventoryLedgerService (weighted-average cost, oversell protection);
+ *  - stock issue through InventoryLedgerService (FIFO cost, oversell protection);
  *  - journal:  Dr Accounts receivable (grand total)
  *              Dr Sales discounts      Cr Sales revenue (gross, excl. tax)
  *              Cr Output tax per tax type
@@ -75,7 +82,34 @@ class SalesInvoiceService
         private readonly CreditControlService $creditControl,
         private readonly DiscountPolicyService $discountPolicy,
         private readonly CashSaleSettlementService $cashSales,
+        private readonly BatchPricingService $batchPricing,
+        private readonly PriceResolutionService $priceResolution,
+        private readonly FreeIssueService $freeIssues,
     ) {}
+
+    /**
+     * The quantities and unit prices an invoice with these lines would get, without saving it.
+     *
+     * @param  array{customer_id: int, warehouse_id: int, invoice_date: string, price_list_id?: int|null, items: list<array<string, mixed>>}  $data
+     * @return list<list<array{quantity: string, unit_price: string|null, source: string}>>
+     */
+    public function previewPrices(array $data): array
+    {
+        $customer = Customer::query()->findOrFail($data['customer_id']);
+        $warehouse = Warehouse::query()->findOrFail($data['warehouse_id']);
+        $taken = [];
+
+        return array_map(function (array $item) use ($data, $customer, $warehouse, &$taken): array {
+            $product = Product::query()->findOrFail($item['product_id']);
+            [, $tranches] = $this->batchTranches($product, $item, $customer, $warehouse, $data['price_list_id'] ?? null, $data['invoice_date'], $taken);
+
+            return array_map(fn (array $tranche): array => [
+                'quantity' => (string) Decimal::quantity($tranche['quantity']),
+                'unit_price' => (bool) ($item['is_free_issue'] ?? false) ? '0.0000' : $tranche['price'],
+                'source' => $tranche['source'],
+            ], $tranches);
+        }, array_values($data['items']));
+    }
 
     /**
      * @param  array<string, mixed>  $data  validated invoice payload (see StoreSalesInvoiceRequest)
@@ -115,7 +149,6 @@ class SalesInvoiceService
                 $previous = $locked->items->first(fn ($line): bool => (int) $line->product_id === (int) $item['product_id']
                     && $line->is_free_issue === (bool) ($item['is_free_issue'] ?? false));
                 $data['items'][$key]['batch_id'] ??= $previous?->batch_id;
-                $data['items'][$key]['free_issue_scheme_id'] ??= $previous?->free_issue_scheme_id;
             }
             unset($data['invoice_number'], $data['client_reference']);
 
@@ -160,6 +193,7 @@ class SalesInvoiceService
             $warehouse = Warehouse::query()->findOrFail($data['warehouse_id']);
             $saleType = SaleType::from($data['sale_type']);
             $date = (string) $data['invoice_date'];
+            $data['items'] = $this->freeIssues->resolve(array_values($data['items']), $date, (bool) ($data['apply_free_issues'] ?? false));
             $priceListId = $data['price_list_id'] ?? $customer->price_list_id;
             $trustClientPrices = ($data['origin'] ?? 'web') === 'web' || ($data['trust_client_prices'] ?? false) === true;
             // Web callers say whether the user may enter their own price (sales.prices.override).
@@ -181,26 +215,42 @@ class SalesInvoiceService
 
             $lines = [];
             $pricesIncludeTax = null;
-            foreach (array_values($data['items']) as $index => $item) {
+            $taken = [];
+            foreach ($data['items'] as $item) {
                 $product = Product::query()->findOrFail($item['product_id']);
                 if (! $product->is_sellable || $product->status !== 'active') {
                     throw new BusinessRuleException('PRODUCT_NOT_SELLABLE', "Product {$product->code} cannot be sold.");
                 }
 
                 $isFree = (bool) ($item['is_free_issue'] ?? false);
-                $resolved = $this->prices->resolve($product->id, (int) $item['unit_id'], $data['price_list_id'] ?? null, $date, $customer);
-                $unitPrice = $this->determinePrice($product, $item, $resolved, $isFree, $trustClientPrices, $allowPriceOverride);
+                [$resolved, $tranches] = $this->batchTranches($product, $item, $customer, $warehouse, $data['price_list_id'] ?? null, $date, $taken);
+                $priced = $this->priceLines($product, $item, $resolved, $tranches, $warehouse, $isFree, $trustClientPrices, $allowPriceOverride);
                 $lineIncludesTax = $resolved['includes_tax'] ?? false;
                 $pricesIncludeTax ??= $lineIncludesTax;
-
                 $factor = $this->units->factorToBase($product, (int) $item['unit_id']);
-                $quantity = Decimal::quantity($item['quantity']);
-                $gross = Decimal::money($quantity->multipliedBy($unitPrice));
-                $discount = $isFree ? BigDecimal::zero() : $this->lineDiscount($gross, $item);
 
-                $lines[] = compact('index', 'product', 'item', 'isFree', 'unitPrice', 'factor', 'quantity', 'gross', 'discount') + [
-                    'includesTax' => $lineIncludesTax,
-                ];
+                $grosses = array_map(fn (array $part): BigDecimal => Decimal::money($part['quantity']->multipliedBy($part['price'])), $priced);
+                $gross = array_reduce($grosses, fn (BigDecimal $sum, BigDecimal $value): BigDecimal => $sum->plus($value), BigDecimal::zero());
+                // A flat line discount is entered once and shared over the split lines.
+                $flat = ! $isFree && isset($item['discount_amount']) ? $this->lineDiscount($gross, $item) : null;
+                $flatLeft = $flat;
+
+                foreach ($priced as $position => $part) {
+                    $share = match (true) {
+                        $isFree => BigDecimal::zero(),
+                        $flat === null => $this->lineDiscount($grosses[$position], $item),
+                        $position === array_key_last($priced) || $gross->isZero() => $flatLeft,
+                        default => Decimal::money($flat->multipliedBy($grosses[$position])->dividedBy($gross, 6, RoundingMode::HalfUp)),
+                    };
+                    $flatLeft = $flatLeft?->minus($share);
+
+                    $lines[] = [
+                        'index' => count($lines), 'product' => $product, 'item' => $item, 'isFree' => $isFree,
+                        'unitPrice' => $part['price'], 'priceSource' => $part['source'], 'factor' => $factor,
+                        'quantity' => $part['quantity'], 'gross' => $grosses[$position], 'discount' => $share,
+                        'includesTax' => $lineIncludesTax,
+                    ];
+                }
             }
 
             $this->allocateInvoiceDiscount($lines, Decimal::money($data['invoice_discount_amount'] ?? 0));
@@ -274,6 +324,7 @@ class SalesInvoiceService
                     'conversion_factor' => $line['factor'],
                     'base_quantity' => (string) Decimal::quantity($line['quantity']->multipliedBy($line['factor'])),
                     'unit_price' => (string) $line['unitPrice'],
+                    'price_source' => $line['priceSource'],
                     'gross_amount' => (string) $line['gross'],
                     'discount_percent' => (string) Decimal::of($line['item']['discount_percent'] ?? 0)->toScale(4),
                     'discount_amount' => (string) $line['discount'],
@@ -347,6 +398,7 @@ class SalesInvoiceService
             }
 
             $date = $locked->invoice_date->toDateString();
+            $this->assertBatchPricesCurrent($locked, $customer, $date);
             $stockLines = $locked->items->filter(fn ($item) => $item->product->is_stock_tracked)->values();
             $movements = $this->inventory->post(SalesInvoice::SOURCE_TYPE, $locked->id, $locked->invoice_number, $date,
                 $stockLines->map(fn ($item): StockMovementData => new StockMovementData(
@@ -619,46 +671,111 @@ class SalesInvoiceService
     }
 
     /**
+     * The price list record of a line and the batches its quantity would come from.
+     *
+     * @param  array<string, mixed>  $item
+     * @param  array<int, BigDecimal>  $taken  base quantity per product used by earlier lines
+     * @return array{0: array{price: string, minimum_price: string, includes_tax: bool, price_list_id: int}|null, 1: list<array{quantity: BigDecimal, price: string|null, source: string}>}
+     */
+    private function batchTranches(Product $product, array $item, Customer $customer, Warehouse $warehouse, ?int $documentPriceListId, string $date, array &$taken): array
+    {
+        $unitId = (int) $item['unit_id'];
+        $resolved = $this->prices->resolve($product->id, $unitId, $documentPriceListId, $date, $customer);
+        $quantity = Decimal::quantity($item['quantity']);
+        if (! $product->is_stock_tracked) {
+            return [$resolved, [['quantity' => $quantity, 'price' => $resolved !== null ? (string) Decimal::of($resolved['price'])->toScale(4) : null, 'source' => 'list']]];
+        }
+
+        $priceListId = $resolved['price_list_id'] ?? $documentPriceListId ?? $customer->price_list_id ?? $this->priceResolution->defaultPriceList()?->id;
+        $skip = $taken[$product->id] ?? BigDecimal::zero();
+        $tranches = $this->batchPricing->tranches(
+            $product, (int) $warehouse->id, $unitId, $this->units->factorToBase($product, $unitId), $quantity,
+            $priceListId !== null ? (int) $priceListId : null, $resolved['price'] ?? null,
+            isset($item['batch_id']) ? (int) $item['batch_id'] : null, $skip,
+        );
+        $taken[$product->id] = $skip;
+
+        return [$resolved, $tranches];
+    }
+
+    /**
+     * The invoice lines one requested item becomes, each with its unit price.
+     *
      * @param  array<string, mixed>  $item
      * @param  array{price: string, minimum_price: string, includes_tax: bool, price_list_id: int}|null  $resolved
+     * @param  list<array{quantity: BigDecimal, price: string|null, source: string}>  $tranches
+     * @return list<array{quantity: BigDecimal, price: BigDecimal, source: string}>
      */
-    private function determinePrice(Product $product, array $item, ?array $resolved, bool $isFree, bool $trustClientPrices, bool $allowPriceOverride = true): BigDecimal
+    private function priceLines(Product $product, array $item, ?array $resolved, array $tranches, Warehouse $warehouse, bool $isFree, bool $trustClientPrices, bool $allowPriceOverride): array
     {
+        $quantity = Decimal::quantity($item['quantity']);
+        $single = fn (BigDecimal|string $price, string $source): array => [['quantity' => $quantity, 'price' => Decimal::of($price)->toScale(4), 'source' => $source]];
         if ($isFree) {
-            return BigDecimal::zero();
+            return $single('0', 'free');
         }
 
-        $requested = isset($item['unit_price']) ? Decimal::of($item['unit_price']) : null;
-
-        if ($trustClientPrices && ! $allowPriceOverride && $requested !== null) {
-            // The user may confirm the configured price but not replace it.
-            if ($resolved === null) {
-                throw new BusinessRuleException('PRICE_NOT_FOUND', "No selling price is configured for {$product->code} on this date.");
-            }
-            if (! $requested->isEqualTo($resolved['price'])) {
-                throw new BusinessRuleException('PRICE_OVERRIDE_NOT_ALLOWED', "You are not allowed to change the price of {$product->code}; the configured price is {$resolved['price']}.", status: 403);
-            }
-
-            return Decimal::of($resolved['price'])->toScale(4);
+        // A price already on the customer's printed receipt is kept, so a sync is never refused.
+        if (isset($item['printed_price']) && $this->batchPricing->isKnownPrice(
+            $product, (int) $warehouse->id, (int) $item['unit_id'], $this->units->factorToBase($product, (int) $item['unit_id']), (string) $item['printed_price'])) {
+            return $single((string) $item['printed_price'], 'printed');
         }
 
-        if ($resolved === null) {
-            if ($requested === null || ! $trustClientPrices) {
+        $requested = $trustClientPrices && isset($item['unit_price']) ? Decimal::of($item['unit_price']) : null;
+        $prices = array_column($tranches, 'price');
+        $unpriced = in_array(null, $prices, true);
+        $confirms = $requested !== null && ! $unpriced && array_filter($prices, fn (string $price): bool => ! $requested->isEqualTo($price)) === [];
+
+        if ($requested === null || $confirms) {
+            if ($unpriced) {
                 throw new BusinessRuleException('PRICE_NOT_FOUND', "No selling price is configured for {$product->code} on this date.");
             }
 
-            return $requested->toScale(4);
+            return array_map(fn (array $tranche): array => ['quantity' => $tranche['quantity'], 'price' => Decimal::of($tranche['price'])->toScale(4), 'source' => $tranche['source']], $tranches);
         }
 
-        if ($requested === null || ! $trustClientPrices) {
-            return Decimal::of($resolved['price'])->toScale(4);
+        if (! $allowPriceOverride) {
+            if (array_filter($prices) === []) {
+                throw new BusinessRuleException('PRICE_NOT_FOUND', "No selling price is configured for {$product->code} on this date.");
+            }
+            $configured = implode(' and ', array_unique(array_filter($prices)));
+
+            throw new BusinessRuleException('PRICE_OVERRIDE_NOT_ALLOWED', "You are not allowed to change the price of {$product->code}; the configured price is {$configured}.", status: 403);
         }
 
-        if ($requested->isLessThan($resolved['minimum_price'])) {
+        // An older batch may be cheaper than today's minimum; its own price is always allowed.
+        $isBatchPrice = array_filter($prices, fn (?string $price): bool => $price !== null && $requested->isEqualTo($price)) !== [];
+        if ($resolved !== null && ! $isBatchPrice && $requested->isLessThan($resolved['minimum_price'])) {
             throw new BusinessRuleException('PRICE_BELOW_MINIMUM', "The price of {$product->code} is below the minimum selling price {$resolved['minimum_price']}.");
         }
 
-        return $requested->toScale(4);
+        return $single($requested, 'manual');
+    }
+
+    /**
+     * Stock may have been sold since a draft was priced; its batch prices must still be the ones
+     * the goods will come from.
+     */
+    private function assertBatchPricesCurrent(SalesInvoice $invoice, Customer $customer, string $date): void
+    {
+        $taken = [];
+        foreach ($invoice->items->sortBy('line_number') as $line) {
+            if (! $line->product->is_stock_tracked) {
+                continue;
+            }
+            [, $tranches] = $this->batchTranches($line->product, [
+                'unit_id' => $line->unit_id, 'quantity' => (string) $line->quantity, 'batch_id' => $line->batch_id,
+            ], $customer, $invoice->warehouse, $invoice->price_list_id !== null ? (int) $invoice->price_list_id : null, $date, $taken);
+
+            if (! in_array($line->price_source, ['batch', 'list'], true)) {
+                continue;
+            }
+            foreach ($tranches as $tranche) {
+                $fromBatch = $line->price_source === 'batch' || $tranche['source'] === 'batch';
+                if ($fromBatch && ($tranche['price'] === null || ! Decimal::of($line->unit_price)->isEqualTo($tranche['price']))) {
+                    throw new BusinessRuleException('PRICE_CHANGED', "The batch price of {$line->product->code} has changed since this draft was saved. Open the invoice, save it again and check the prices.", status: 409);
+                }
+            }
+        }
     }
 
     /**

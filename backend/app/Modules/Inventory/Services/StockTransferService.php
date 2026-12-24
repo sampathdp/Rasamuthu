@@ -24,7 +24,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Warehouse-to-warehouse transfers, including representative loading and unloading.
  *
- * Stock leaves the source at its weighted-average cost and enters the destination at that
+ * Stock leaves the source at its FIFO cost and enters the destination at that
  * same cost. A journal is posted only when the two warehouses use different inventory GL
  * accounts; otherwise the total inventory value is unchanged.
  */

@@ -20,6 +20,7 @@ use App\Modules\Identity\Http\Controllers\AuthController;
 use App\Modules\Identity\Http\Controllers\UserController;
 use App\Modules\Inventory\Http\Controllers\InventoryController;
 use App\Modules\Inventory\Http\Controllers\LoadingSheetController;
+use App\Modules\Inventory\Http\Controllers\OpeningStockController;
 use App\Modules\Inventory\Http\Controllers\StockAdjustmentController;
 use App\Modules\Inventory\Http\Controllers\StockTransferController;
 use App\Modules\MasterData\Http\Controllers\CashBankAccountController;
@@ -331,6 +332,8 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
                 Route::get('adjustments/{stockAdjustment}', [StockAdjustmentController::class, 'show'])->middleware('can:inventory.view')->name('adjustments.show');
                 Route::post('adjustments/{stockAdjustment}/post', [StockAdjustmentController::class, 'post'])->middleware(['can:inventory.adjust.post', 'idempotent'])->name('adjustments.post');
 
+                Route::post('opening-stock/import', [OpeningStockController::class, 'import'])->middleware(['can:inventory.adjust', 'can:inventory.adjust.post', 'idempotent'])->name('opening-stock.import');
+
                 Route::post('transfers', [StockTransferController::class, 'store'])->middleware(['can:inventory.transfer', 'idempotent'])->name('transfers.store');
                 Route::get('transfers/{stockTransfer}', [StockTransferController::class, 'show'])->middleware('can:inventory.view')->name('transfers.show');
                 Route::post('transfers/{stockTransfer}/post', [StockTransferController::class, 'post'])->middleware(['can:inventory.transfer', 'idempotent'])->name('transfers.post');
@@ -381,6 +384,7 @@ Route::prefix('v1')->name('api.v1.')->group(function (): void {
 
             // Sales & collections
             Route::get('sales/invoices', [SalesInvoiceController::class, 'index'])->middleware('can:sales.invoices.view')->name('sales.invoices.index');
+            Route::post('sales/invoices/price-preview', [SalesInvoiceController::class, 'previewPrices'])->middleware('can:sales.invoices.create')->name('sales.invoices.price-preview');
             Route::post('sales/invoices', [SalesInvoiceController::class, 'store'])->middleware(['can:sales.invoices.create', 'idempotent'])->name('sales.invoices.store');
             Route::get('sales/invoices/{salesInvoice}', [SalesInvoiceController::class, 'show'])->middleware('can:sales.invoices.view')->name('sales.invoices.show');
             Route::put('sales/invoices/{salesInvoice}', [SalesInvoiceController::class, 'update'])->middleware(['can:sales.invoices.edit', 'idempotent'])->name('sales.invoices.update');

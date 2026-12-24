@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, NumberInput, Select, Textarea } from "@/components/ui/form";
 import { Dialog } from "@/components/ui/overlay";
+import { Notice } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { api, errorMessage } from "@/lib/api/client";
 import { invalidate } from "@/lib/api/query";
@@ -78,6 +79,11 @@ export function ReturnDialog({ invoice, open, onClose }: { invoice: SalesInvoice
       }
     >
       <div className="space-y-3">
+        {invoice.items?.some((i) => i.is_scheme_free_issue) && (
+          <Notice tone="warning">
+            This invoice gave free goods. If the goods kept no longer earn them and they are not returned too, their value is deducted, so the credit can be less than shown.
+          </Notice>
+        )}
         <div className="divide-y divide-border rounded-md border border-border">
           {items.map((i) => (
             <div key={i.line_number} className="grid grid-cols-[1fr_6.5rem_7rem] items-center gap-2 px-3 py-2">

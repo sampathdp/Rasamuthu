@@ -47,6 +47,7 @@ export const PATHS = {
   gpsLatest: "gps/latest",
   gpsHistory: "gps/history",
   balances: "inventory/balances",
+  openingStock: "inventory/opening-stock",
   movements: "inventory/movements",
   loadingSheets: "inventory/loading-sheets",
   stockDashboard: "inventory/dashboard",
@@ -92,7 +93,7 @@ export const useCustomerCategories = () => useList<Lookup>(PATHS.customerCategor
 export const usePriceLists = () => useList<Lookup>(PATHS.priceLists);
 export const useSalesRoutes = () => useList<Lookup>(PATHS.salesRoutes);
 
-/** Current stock and weighted-average value per product and warehouse. */
+/** Current stock and FIFO value per product and warehouse. */
 export function useBalances(enabled = true) {
   return useQuery<StockBalance[]>(enabled ? `${PATHS.balances}:all` : null, () => fetchAll<StockBalance>(PATHS.balances, undefined, 200, 100));
 }
@@ -155,6 +156,11 @@ export function useCurrentPrices(date: string | null, priceListId: string | unde
   return useQuery<ProductPrice[]>(enabled && date && priceListId ? `pricing/prices:${priceListId}:${date}` : null, () =>
     fetchAll<ProductPrice>("pricing/prices", { price_list_id: priceListId, effective_on: date, is_active: 1 }),
   );
+}
+
+/** Active selling prices on a date across all price lists. */
+export function useAllCurrentPrices(date: string | null, enabled = true) {
+  return useQuery<ProductPrice[]>(enabled && date ? `pricing/prices:all:${date}` : null, () => fetchAll<ProductPrice>("pricing/prices", { effective_on: date, is_active: 1 }));
 }
 
 /** Selling price per product id (first active price found; base-unit prices win). */

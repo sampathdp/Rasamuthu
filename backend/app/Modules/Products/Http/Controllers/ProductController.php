@@ -26,7 +26,7 @@ use Illuminate\Validation\Rule;
  */
 class ProductController extends Controller
 {
-    private const RELATIONS = ['branch', 'category', 'baseUnit', 'salesUnit', 'purchaseUnit', 'taxCategory', 'units.unit'];
+    private const RELATIONS = ['branch', 'category', 'baseUnit', 'salesUnit', 'purchaseUnit', 'taxCategory', 'units.unit', 'freeIssueScheme.freeProduct.baseUnit'];
 
     public function __construct(private readonly ProductService $products) {}
 

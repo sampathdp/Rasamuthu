@@ -19,6 +19,7 @@ use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Data\StockMovementData;
 use App\Modules\Inventory\Enums\MovementType;
 use App\Modules\Inventory\Models\InventoryValuation;
+use App\Modules\Inventory\Models\StockMovement;
 use App\Modules\Inventory\Services\InventoryAccountResolver;
 use App\Modules\Inventory\Services\InventoryLedgerService;
 use App\Modules\Inventory\Services\InventoryVisibility;
@@ -46,6 +47,7 @@ use Illuminate\Support\Facades\DB;
  *
  * Against a posted invoice: restocked into the invoice warehouse at the original cost, and the
  * credit is applied to what the invoice still owes; the rest stays on the customer account.
+ * Free goods the kept purchase no longer earns are taken off the credit (FreeIssueReturnService).
  *
  * Without an invoice (goods sold before the system went live): the credit goes to the customer
  * account only, restocked at the current average cost into the chosen warehouse.
@@ -70,6 +72,7 @@ class SalesReturnService
         private readonly InventoryVisibility $stock,
         private readonly InvoiceVisibility $visibility,
         private readonly UnsellableReturnStore $unsellable,
+        private readonly FreeIssueReturnService $freeIssueReturns,
     ) {}
 
     /**
@@ -142,19 +145,36 @@ class SalesReturnService
             $taxByType = [];
             $taxComponents = [];
             $stockMovements = [];
+            $restocked = [];
             $store = $this->unsellable->forBranch((int) $invoice->branch_id);
 
+            // Amounts first, so free goods no longer earned can be taken off before anything is written.
             foreach ($lines as $index => $line) {
                 $item = $line['item'];
                 // Cumulative share keeps the sum of all partial returns equal to the invoice line.
                 $share = fn (string $amount): BigDecimal => Decimal::money($this->portion($amount, $line['returnedBefore']->plus($line['baseQuantity']), $line['invoiced']))
                     ->minus(Decimal::money($this->portion($amount, $line['returnedBefore'], $line['invoiced'])));
 
-                $net = $share((string) $item->net_amount);
-                $tax = $share((string) $item->tax_amount);
+                $lines[$index]['net'] = $share((string) $item->net_amount);
+                $lines[$index]['tax'] = $share((string) $item->tax_amount);
+                $lines[$index]['deduction'] = Decimal::money(0);
+                $lines[$index]['taxes'] = [];
+                foreach ($item->taxes as $itemTax) {
+                    $lines[$index]['taxes'][(int) $itemTax->tax_rate_id] = [
+                        'type' => (int) $itemTax->tax_type_id, 'rate' => (string) $itemTax->rate,
+                        'tax' => $this->portionDelta((string) $itemTax->tax_amount, $line['returnedBefore'], $line['baseQuantity'], $line['invoiced']),
+                        'taxable' => $this->portionDelta((string) $itemTax->taxable_amount, $line['returnedBefore'], $line['baseQuantity'], $line['invoiced']),
+                    ];
+                }
+            }
+            $lines = $this->freeIssueReturns->apply($invoice, $lines);
+
+            foreach ($lines as $index => $line) {
+                $item = $line['item'];
+                $net = $line['net'];
+                $tax = $line['tax'];
                 $unitCost = Decimal::cost($item->unit_cost);
                 $restock = $line['input']['stock_condition'] === 'sellable' && $item->product->is_stock_tracked;
-                $cost = $restock ? Decimal::money($unitCost->multipliedBy($line['baseQuantity'])) : BigDecimal::zero();
                 $toStore = $line['input']['stock_condition'] !== 'sellable'
                     && $this->unsellable->accepts($item->product, $item->batch_id !== null ? (int) $item->batch_id : null) ? $store : null;
 
@@ -174,22 +194,20 @@ class SalesReturnService
                     'net_amount' => (string) $net,
                     'tax_amount' => (string) $tax,
                     'line_total' => (string) $net->plus($tax),
+                    'free_issue_deduction' => (string) $line['deduction'],
                     'unit_cost' => (string) $unitCost,
                 ]);
 
-                foreach ($item->taxes as $itemTax) {
-                    $taxPart = $this->portionDelta((string) $itemTax->tax_amount, $line['returnedBefore'], $line['baseQuantity'], $line['invoiced']);
-                    $taxablePart = $this->portionDelta((string) $itemTax->taxable_amount, $line['returnedBefore'], $line['baseQuantity'], $line['invoiced']);
-                    $taxByType[$itemTax->tax_type_id] = ($taxByType[$itemTax->tax_type_id] ?? BigDecimal::zero())->plus($taxPart);
+                foreach ($line['taxes'] as $rateId => $part) {
+                    $taxByType[$part['type']] = ($taxByType[$part['type']] ?? BigDecimal::zero())->plus($part['tax']);
                     $taxComponents[] = new TaxComponent(
-                        (int) $itemTax->tax_type_id, '', (int) $itemTax->tax_rate_id, (string) $itemTax->rate,
-                        (string) $taxablePart, (string) $taxPart, null, null, null, true,
+                        $part['type'], '', (int) $rateId, $part['rate'],
+                        (string) $part['taxable'], (string) $part['tax'], null, null, null, true,
                     );
                 }
 
                 $totals['net'] = $totals['net']->plus($net);
                 $totals['tax'] = $totals['tax']->plus($tax);
-                $totals['cost'] = $totals['cost']->plus($cost);
 
                 if ($restock) {
                     $stockMovements[] = new StockMovementData(
@@ -204,7 +222,9 @@ class SalesReturnService
                         unitCost: (string) $unitCost,
                         batchId: $item->batch_id !== null ? (int) $item->batch_id : null,
                         sourceLineId: (int) $row->id,
+                        returnOfMovementId: $this->issueMovementId((int) $invoice->id, (int) $item->id),
                     );
+                    $restocked[(int) $row->id] = ['row' => $row, 'free' => (bool) $item->is_free_issue];
                 } elseif ($toStore !== null) {
                     $stockMovements[] = $this->unsellable->receipt($toStore, $row);
                 }
@@ -215,36 +235,44 @@ class SalesReturnService
             $grandTotal = Decimal::money($totals['net']->plus($totals['tax']));
             $date = $return->return_date->toDateString();
 
-            $this->inventory->post(SalesReturn::SOURCE_TYPE, (int) $return->id, $return->return_number, $date, $stockMovements);
+            $posted = $this->inventory->post(SalesReturn::SOURCE_TYPE, (int) $return->id, $return->return_number, $date, $stockMovements);
 
+            // The cost that went back into stock is what the FIFO layers say, not the line average.
             $cogs = BigDecimal::zero();
             $freeIssueCost = BigDecimal::zero();
-            foreach ($lines as $line) {
-                if ($line['input']['stock_condition'] !== 'sellable' || ! $line['item']->product->is_stock_tracked) {
+            foreach ($posted as $movement) {
+                $restock = $restocked[(int) $movement->source_line_id] ?? null;
+                if ($restock === null) {
                     continue;
                 }
-                $cost = Decimal::money(Decimal::cost($line['item']->unit_cost)->multipliedBy($line['baseQuantity']));
-                if ($line['item']->is_free_issue) {
+                $cost = Decimal::money($movement->total_cost);
+                $restock['row']->forceFill(['unit_cost' => (string) $movement->unit_cost])->save();
+                $totals['cost'] = $totals['cost']->plus($cost);
+                if ($restock['free']) {
                     $freeIssueCost = $freeIssueCost->plus($cost);
                 } else {
                     $cogs = $cogs->plus($cost);
                 }
             }
 
-            $journal = $this->journals->post($this->buildJournal(
-                $return, $invoice->warehouse, "against {$invoice->invoice_number}", $totals['net'], $taxByType, $grandTotal, $cogs, $freeIssueCost,
-            ));
+            // Nothing to post when the credit is zero and no stock value comes back.
+            $journal = null;
+            if ($grandTotal->isPositive() || Decimal::money($cogs->plus($freeIssueCost))->isPositive()) {
+                $journal = $this->journals->post($this->buildJournal(
+                    $return, $invoice->warehouse, "against {$invoice->invoice_number}", $totals['net'], $taxByType, $grandTotal, $cogs, $freeIssueCost,
+                ));
 
-            $this->customerLedger->record(
-                (int) $invoice->customer_id, $date, SalesReturn::SOURCE_TYPE, (int) $return->id, $return->return_number,
-                BigDecimal::zero(), $grandTotal, (int) $journal->id,
-                $invoice->sales_representative_id !== null ? (int) $invoice->sales_representative_id : null,
-                "Return {$return->return_number} against {$invoice->invoice_number}",
-            );
-            $this->taxRecorder->record(
-                $taxComponents, TaxRecorder::OUTPUT, SalesReturn::SOURCE_TYPE, (int) $return->id, $return->return_number,
-                $date, (int) $journal->id, customerId: (int) $invoice->customer_id, negate: true,
-            );
+                $this->customerLedger->record(
+                    (int) $invoice->customer_id, $date, SalesReturn::SOURCE_TYPE, (int) $return->id, $return->return_number,
+                    BigDecimal::zero(), $grandTotal, (int) $journal->id,
+                    $invoice->sales_representative_id !== null ? (int) $invoice->sales_representative_id : null,
+                    "Return {$return->return_number} against {$invoice->invoice_number}",
+                );
+                $this->taxRecorder->record(
+                    $taxComponents, TaxRecorder::OUTPUT, SalesReturn::SOURCE_TYPE, (int) $return->id, $return->return_number,
+                    $date, (int) $journal->id, customerId: (int) $invoice->customer_id, negate: true,
+                );
+            }
 
             $this->creditInvoice($invoice, $grandTotal);
 
@@ -261,12 +289,22 @@ class SalesReturnService
             $this->auditLogger->record('sales_return_posted', 'sales', $return, newValues: [
                 'return_number' => $return->return_number,
                 'invoice_number' => $invoice->invoice_number,
-                'journal_entry' => $journal->entry_number,
+                'journal_entry' => $journal?->entry_number,
                 'grand_total' => (string) $grandTotal,
             ]);
 
             return $return;
         });
+    }
+
+    private function issueMovementId(int $invoiceId, int $invoiceItemId): ?int
+    {
+        $id = StockMovement::query()
+            ->where('source_type', SalesInvoice::SOURCE_TYPE)->where('source_id', $invoiceId)
+            ->where('source_line_id', $invoiceItemId)->where('movement_type', MovementType::SalesIssue->value)
+            ->value('id');
+
+        return $id !== null ? (int) $id : null;
     }
 
     /**

@@ -6,6 +6,7 @@ use App\Modules\Products\Models\Product;
 use App\Modules\Products\Models\UnitOfMeasure;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
  * @property string $quantity
@@ -24,6 +25,12 @@ class ProductionEntryItem extends Model
             'quantity' => 'decimal:4', 'conversion_factor' => 'decimal:8', 'base_quantity' => 'decimal:4',
             'unit_cost' => 'decimal:6', 'total_cost' => 'decimal:4',
         ];
+    }
+
+    /** @return HasMany<ProductionEntryItemPrice, $this> */
+    public function prices(): HasMany
+    {
+        return $this->hasMany(ProductionEntryItemPrice::class)->orderBy('price_list_id');
     }
 
     /** @return BelongsTo<Product, $this> */

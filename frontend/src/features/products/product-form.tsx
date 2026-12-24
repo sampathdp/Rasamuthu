@@ -1,6 +1,6 @@
 "use client";
 
-import { Coins, Package, Save } from "lucide-react";
+import { Coins, Gift, Package, Save } from "lucide-react";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Field, FormActions, FormSection, Input, Select, Textarea, Toggle } from "@/components/ui/form";
@@ -9,7 +9,7 @@ import { Notice } from "@/components/ui/states";
 import { useToast } from "@/components/ui/toast";
 import { ApiError, api, errorMessage } from "@/lib/api/client";
 import { invalidate } from "@/lib/api/query";
-import { PATHS, useBranches, useCategories, useCurrentPrices, usePriceLists, useTaxCategories, useUnits } from "@/lib/api/resources";
+import { PATHS, useBranches, useCategories, useCurrentPrices, usePriceLists, useProducts, useTaxCategories, useUnits } from "@/lib/api/resources";
 import type { Product, ProductType } from "@/lib/api/types";
 import { useSession } from "@/lib/session";
 import { useToday } from "@/lib/use-today";
@@ -49,6 +49,7 @@ interface FormValues {
   tax_category_id: string;
   standard_cost: string;
   reorder_level: string;
+  negative_stock_limit: string;
   reorder_quantity: string;
   is_sellable: boolean;
   is_purchasable: boolean;
@@ -58,6 +59,13 @@ interface FormValues {
   selling_price: string;
   /** Start date of a changed price; empty means today. */
   price_from: string;
+  /** Free issue: buy this many and get free_quantity free. Both empty means none. */
+  buy_quantity: string;
+  free_quantity: string;
+  /** Empty means the product itself. */
+  free_product_id: string;
+  free_from: string;
+  free_to: string;
 }
 
 function toValues(p: Product | null): FormValues {
@@ -74,6 +82,7 @@ function toValues(p: Product | null): FormValues {
     tax_category_id: p?.tax_category?.id ?? "",
     standard_cost: p ? String(Number(p.standard_cost)) : "",
     reorder_level: p ? String(Number(p.reorder_level)) : "0",
+    negative_stock_limit: p ? String(Number(p.negative_stock_limit)) : "100",
     reorder_quantity: p ? String(Number(p.reorder_quantity)) : "0",
     is_sellable: p?.is_sellable ?? defaults.is_sellable,
     is_purchasable: p?.is_purchasable ?? defaults.is_purchasable,
@@ -82,6 +91,11 @@ function toValues(p: Product | null): FormValues {
     description: p?.description ?? "",
     selling_price: "",
     price_from: "",
+    buy_quantity: p?.free_issue ? String(Number(p.free_issue.buy_quantity)) : "",
+    free_quantity: p?.free_issue ? String(Number(p.free_issue.free_quantity)) : "",
+    free_product_id: p?.free_issue?.free_product && p.free_issue.free_product.id !== p.id ? p.free_issue.free_product.id : "",
+    free_from: p?.free_issue?.valid_from ?? "",
+    free_to: p?.free_issue?.valid_to ?? "",
   };
 }
 
@@ -118,6 +132,7 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
   const units = useUnits();
   const taxCategories = useTaxCategories();
   const priceLists = usePriceLists();
+  const products = useProducts();
   const [v, setV] = useState<FormValues>(() => toValues(product));
   const [errors, setErrors] = useState<Partial<Record<keyof FormValues, string>>>({});
   const [formError, setFormError] = useState<string | null>(null);
@@ -130,6 +145,9 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
   const current = prices.data?.find((p) => p.product?.id === product?.id && p.unit?.id === v.base_unit_id);
   // When editing, wait for the current price so a change keeps its minimum price.
   const priceReady = !product || prices.data !== undefined;
+
+  const canFreeIssue = can("sales.free_issue.create") && v.is_sellable;
+  const hasFreeIssue = v.buy_quantity !== "" || v.free_quantity !== "";
 
   const set = <K extends keyof FormValues>(key: K, value: FormValues[K]) => {
     setV((prev) => ({ ...prev, [key]: value }));
@@ -144,13 +162,18 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
     if (chooseBranch && !product && !v.branch_id) e.branch_id = "Select the branch.";
     if (!v.category_id) e.category_id = "Select a category.";
     if (!v.base_unit_id) e.base_unit_id = "Select the base unit.";
-    for (const key of ["standard_cost", "reorder_level", "reorder_quantity"] as const) {
+    for (const key of ["standard_cost", "reorder_level", "reorder_quantity", "negative_stock_limit"] as const) {
       if (v[key] !== "" && !(Number(v[key]) >= 0)) e[key] = "Enter 0 or more.";
     }
     if (canPrice && v.selling_price !== "") {
       if (v.price_from && today && v.price_from < today) e.price_from = "Choose today or a later date.";
       if (!(Number(v.selling_price) >= 0)) e.selling_price = "Enter 0 or more.";
       else if (v.standard_cost !== "" && Number(v.selling_price) < Number(v.standard_cost)) e.selling_price = "The selling price is below the standard cost.";
+    }
+    if (canFreeIssue && hasFreeIssue) {
+      if (!(Number(v.buy_quantity) > 0)) e.buy_quantity = "Enter more than 0.";
+      if (!(Number(v.free_quantity) > 0)) e.free_quantity = "Enter more than 0.";
+      if (v.free_from && v.free_to && v.free_to < v.free_from) e.free_to = "Cannot end before it starts.";
     }
     setErrors(e);
     return Object.keys(e).length === 0;
@@ -172,11 +195,28 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
       standard_cost: v.standard_cost === "" ? "0" : Number(v.standard_cost).toFixed(2),
       reorder_level: Number(v.reorder_level || 0).toFixed(2),
       reorder_quantity: Number(v.reorder_quantity || 0).toFixed(2),
+      negative_stock_limit: Number(v.negative_stock_limit || 0).toFixed(2),
       is_sellable: v.is_sellable,
       is_purchasable: v.is_purchasable,
       is_manufactured: v.is_manufactured,
       is_stock_tracked: v.product_type === "service" ? false : v.is_stock_tracked,
       description: v.description.trim() || null,
+      // Not sent: unchanged. Null: removed.
+      ...(!canFreeIssue
+        ? {}
+        : hasFreeIssue
+          ? {
+              free_issue: {
+                buy_quantity: Number(v.buy_quantity).toFixed(4),
+                free_quantity: Number(v.free_quantity).toFixed(4),
+                free_product_id: v.free_product_id || null,
+                ...(v.free_from ? { valid_from: v.free_from } : {}),
+                valid_to: v.free_to || null,
+              },
+            }
+          : product?.free_issue
+            ? { free_issue: null }
+            : {}),
       ...(product ? {} : { units: [{ unit_id: v.base_unit_id, factor_to_base: "1", is_sales_unit: true, is_purchase_unit: true }] }),
     };
     try {
@@ -216,6 +256,10 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
         const mapped: Partial<Record<keyof FormValues, string>> = {};
         for (const [key, message] of Object.entries(err.fieldErrors)) {
           if (key.startsWith("units.")) mapped.base_unit_id ??= message;
+          else if (key === "free_issue.free_product_id") mapped.free_product_id ??= message;
+          else if (key === "free_issue.valid_from") mapped.free_from ??= message;
+          else if (key === "free_issue.valid_to") mapped.free_to ??= message;
+          else if (key.startsWith("free_issue")) mapped[key === "free_issue.free_quantity" ? "free_quantity" : "buy_quantity"] ??= message;
           else mapped[key as keyof FormValues] ??= message;
         }
         setErrors(mapped);
@@ -323,6 +367,9 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
         <Field label="Standard cost (LKR)" error={errors.standard_cost}>
           {(p) => <Input {...p} type="number" min={0} step="0.01" inputMode="decimal" value={v.standard_cost} onChange={(e) => set("standard_cost", e.target.value)} />}
         </Field>
+        <Field label="Negative billing limit" error={errors.negative_stock_limit} hint="How far billing may take stock below zero. 0 blocks it.">
+          {(p) => <Input {...p} type="number" min={0} step="any" inputMode="decimal" value={v.negative_stock_limit} onChange={(e) => set("negative_stock_limit", e.target.value)} />}
+        </Field>
         <Field label="Reorder level" error={errors.reorder_level}>
           {(p) => <Input {...p} type="number" min={0} step="any" inputMode="decimal" value={v.reorder_level} onChange={(e) => set("reorder_level", e.target.value)} />}
         </Field>
@@ -355,6 +402,35 @@ function ProductForm({ product, onClose, onSaved }: { product: Product | null; o
           />
         </div>
       </FormSection>
+
+      {canFreeIssue && (
+        <FormSection title="Free issue" description="Buy a quantity, get some free. Quantities are in base units. Leave empty for none." icon={Gift} columns={3}>
+          <Field label="Buy quantity" error={errors.buy_quantity} hint="Example: 10">
+            {(p) => <Input {...p} type="number" min={0} step="any" inputMode="decimal" value={v.buy_quantity} onChange={(e) => set("buy_quantity", e.target.value)} />}
+          </Field>
+          <Field label="Free quantity" error={errors.free_quantity} hint="Example: 1. Repeats for every full buy quantity.">
+            {(p) => <Input {...p} type="number" min={0} step="any" inputMode="decimal" value={v.free_quantity} onChange={(e) => set("free_quantity", e.target.value)} />}
+          </Field>
+          <Field label="Free product" error={errors.free_product_id}>
+            {(p) => (
+              <Select {...p} value={v.free_product_id} onChange={(e) => set("free_product_id", e.target.value)}>
+                <option value="">Same product</option>
+                {products.data?.filter((x) => x.id !== product?.id && ((x.is_sellable && x.status === "active") || x.id === v.free_product_id)).map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.code} · {x.name}
+                  </option>
+                ))}
+              </Select>
+            )}
+          </Field>
+          <Field label="Valid from" error={errors.free_from} hint="Empty means today.">
+            {(p) => <Input {...p} type="date" value={v.free_from} onChange={(e) => set("free_from", e.target.value)} />}
+          </Field>
+          <Field label="Valid to" error={errors.free_to} hint="Empty means no end.">
+            {(p) => <Input {...p} type="date" value={v.free_to} onChange={(e) => set("free_to", e.target.value)} />}
+          </Field>
+        </FormSection>
+      )}
 
       <FormActions>
         <Button onClick={onClose} disabled={saving}>

@@ -1,34 +1,34 @@
 # Stock Valuation
 
-Method: **perpetual weighted average per product per warehouse** ([ADR-0006](../architecture/ADR/0006-weighted-average-costing.md)). Requires accountant confirmation as policy.
+Method: **perpetual FIFO per warehouse** ([ADR-0014](../architecture/ADR/0014-fifo-costing.md)). Requires accountant confirmation as policy.
 
-## Formulas
+## Layers
 
-Let Q, V be the valuation quantity and value before a movement.
+A receipt creates a layer: quantity, unit cost, date, batch reference and batch sale prices. Issues take the oldest layer first (date, then creation order). `inventory_valuations` holds the total quantity and value per product and warehouse; its average cost is for information and for receipts that state no cost.
 
-| Movement | Unit cost used | New Q | New V |
-|---|---|---|---|
-| Receipt of q at cost c | c (given) | Q + q | V + q·c |
-| Issue of q (q < Q) | V / Q at scale 6 | Q − q | V − q·(V/Q) |
-| Issue of the last units (q = Q) | V / Q | 0 | **0**: the whole remaining value is issued, so no residue is left behind |
-| Transfer in | exact total cost of the paired transfer out | Q + q | V + cost_out |
-| Reversal | original movement's unit cost | | |
+| Movement | Effect on layers |
+|---|---|
+| Receipt, production, opening, gain | New layer at the given cost |
+| Sale, write-off, loss | Oldest layers first |
+| Transfer | The same layers move, keeping date, cost and prices |
+| Return against an invoice | Back into the layers the sale took, last taken first |
+| Return without an invoice | New layer dated the return day, at the average cost |
+| Reversal | Exact opposite, per layer. Refused if the stock has since been used |
 
-Precision:
-
-- unit cost DECIMAL(18,6);
-- movement total cost and valuation value DECIMAL(20,4);
-- journal amounts are rounded to 2 decimals (HALF_UP) when posted.
-
-Any difference between Σ rounded journal amounts and the 4-decimal inventory value appears in the reconciliation `gl_difference`. With 2-decimal costs (the normal case) it is zero.
+Precision: unit cost DECIMAL(18,6); movement total and layer value DECIMAL(20,4); taking the rest of a layer takes its whole remaining value, so no residue is left. Journal amounts are rounded to 2 decimals (HALF_UP).
 
 ## Worked example (from `InventoryLedgerTest`)
 
-| Step | Q | V | Avg |
-|---|---|---|---|
-| Receive 100 @ 50.00 | 100 | 5,000.0000 | 50.000000 |
-| Receive 50 @ 62.00 | 150 | 8,100.0000 | 54.000000 |
-| Issue 30 | 120 | 6,480.0000 | 54.000000 (issue cost 1,620.0000) |
+| Step | Layers | Issue cost |
+|---|---|---|
+| Receive 100 @ 50.00 | 100@50 | |
+| Receive 50 @ 62.00 | 100@50, 50@62 | |
+| Issue 30 | 70@50, 50@62 | 1,500.0000 |
+| Issue 80 | 40@62 | 4,120.0000 |
+
+## Cutover from weighted average
+
+Migration `2027_01_02_000100` made one opening layer per product, warehouse and batch, dated the migration day, with the quantity and value then held. Earlier documents and journals are unchanged.
 
 ## Packaging-level costing for manufactured goods
 
@@ -36,4 +36,4 @@ Phase 2 production will receive finished goods at actual cost: raw materials + p
 
 ## Negative stock
 
-Disallowed by default. If a warehouse is configured with `allow_negative_stock`, issues below zero cost at the current average. **The value of negative stock is an estimate**, and later receipts true it up. Enabling it requires business approval.
+Not allowed. A layer cannot be below zero, so the warehouse setting `allow_negative_stock` is no longer applied and was removed from the screens. The cutover migration stops if any stock is negative.

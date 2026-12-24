@@ -5,6 +5,7 @@ namespace Tests\Feature\Production;
 use App\Modules\Inventory\Services\InventoryLedgerService;
 use App\Modules\Inventory\Services\InventoryReconciliationService;
 use App\Modules\Products\Enums\ProductType;
+use App\Modules\Products\Models\PriceList;
 use App\Modules\Products\Models\Product;
 use App\Modules\Warehouses\Enums\WarehouseType;
 use App\Modules\Warehouses\Models\Warehouse;
@@ -167,6 +168,31 @@ class ProductionEntryApiTest extends TestCase
         $this->actingWithPermissions(['production.view', 'production.create']);
         $id = $this->postJson('/api/v1/production/entries', $this->draftPayload())->assertCreated()->json('data.id');
         $this->postJson("/api/v1/production/entries/{$id}/post")->assertForbidden();
+    }
+
+    public function test_batch_sale_prices_default_to_the_price_list_and_only_price_managers_change_them(): void
+    {
+        $this->actingWithPermissions(self::ALL_PERMISSIONS);
+        $retail = PriceList::query()->where('code', 'RETAIL')->firstOrFail();
+        $line = ['product_id' => $this->sambol->ulid, 'quantity' => '10', 'unit_cost' => '12.50'];
+        $priced = fn (string $price): array => $this->draftPayload(['items' => [$line + ['prices' => [['price_list_id' => $retail->ulid, 'price' => $price]]]]]);
+
+        $draft = $this->postJson('/api/v1/production/entries', $this->draftPayload(['items' => [$line]]))->assertCreated();
+        $current = $draft->json('data.items.0.prices.0.price');
+        $this->assertNotNull($current);
+
+        $this->postJson('/api/v1/production/entries', $priced('999'))
+            ->assertForbidden()->assertJsonPath('error.code', 'PRICE_CHANGE_NOT_ALLOWED');
+
+        $this->actingWithPermissions([...self::ALL_PERMISSIONS, 'pricing.manage']);
+        $id = $draft->json('data.id');
+        $this->putJson("/api/v1/production/entries/{$id}", $priced('999'))
+            ->assertOk()->assertJsonPath('data.items.0.prices.0.price', '999.0000');
+
+        // A later edit that does not mention prices keeps the batch price.
+        $this->actingWithPermissions(self::ALL_PERMISSIONS);
+        $this->putJson("/api/v1/production/entries/{$id}", $this->draftPayload(['items' => [$line]]))
+            ->assertOk()->assertJsonPath('data.items.0.prices.0.price', '999.0000');
     }
 
     public function test_list_filters_by_status_and_search(): void

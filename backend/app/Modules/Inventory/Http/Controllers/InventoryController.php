@@ -24,7 +24,7 @@ class InventoryController extends Controller
     public function __construct(private readonly InventoryVisibility $visibility) {}
 
     /**
-     * Current stock per product and warehouse. Weighted-average valuation (average_unit_cost,
+     * Current stock per product and warehouse. FIFO value (average_unit_cost,
      * total_value) is included only for users with "inventory.costs.view". Users without
      * "inventory.view_all" only see the stock of their own stock.
      */

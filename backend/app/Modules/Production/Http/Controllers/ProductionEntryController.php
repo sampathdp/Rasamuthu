@@ -20,7 +20,7 @@ use Illuminate\Validation\Rule;
  */
 class ProductionEntryController extends Controller
 {
-    private const RELATIONS = ['warehouse', 'items.product', 'items.unit'];
+    private const RELATIONS = ['warehouse', 'items.product', 'items.unit', 'items.prices.priceList'];
 
     public function __construct(private readonly ProductionEntryService $entries) {}
 

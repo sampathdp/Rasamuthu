@@ -41,6 +41,7 @@ class DraftLine {
     this.discountPercentText = '',
     this.priceText = '',
     this.price = const Remote.loading(),
+    this.tiers = const Remote.none(),
     this.stock = const Remote.none(),
     this.discount = const Remote.none(),
     this.tax = const Remote.none(),
@@ -54,6 +55,9 @@ class DraftLine {
   /// Unit price typed by the representative; empty means the configured price.
   final String priceText;
   final Remote<PriceLookup> price;
+
+  /// Batch prices of the quantity, oldest stock first.
+  final Remote<List<PriceTier>> tiers;
   final Remote<StockBalance?> stock;
   final Remote<DiscountCheck> discount;
   final Remote<TaxPreview> tax;
@@ -79,9 +83,18 @@ class DraftLine {
     return v;
   }
 
-  /// The unit price the invoice will use: the typed price, else the configured one.
+  /// The batch prices in force: none when a price was typed, or while they are out of date.
+  List<PriceTier> get batchTiers {
+    final parts = tiers.value;
+    if (hasPriceOverride || parts == null || parts.isEmpty) return const [];
+    return parts.fold(Dec.zero, (sum, t) => sum + t.quantity) == quantity ? parts : const [];
+  }
+
+  /// The unit price the invoice will use: the typed price, else the oldest batch's, else the
+  /// configured one.
   Dec? get unitPrice {
     if (hasPriceOverride) return overridePrice;
+    if (batchTiers.isNotEmpty) return batchTiers.first.price;
     final p = price.value;
     if (p == null || !p.found) return null;
     return Dec.tryParse(p.price);
@@ -90,6 +103,7 @@ class DraftLine {
   /// Price x quantity, both from the server/representative, rounded to 2 places.
   /// A preview only: the posted invoice carries the authoritative amounts.
   Dec? get grossPreview {
+    if (batchTiers.isNotEmpty) return batchTiers.fold<Dec>(Dec.zero, (sum, t) => sum + (t.price * t.quantity).round(2));
     final p = unitPrice;
     final q = quantity;
     if (p == null || q == null) return null;
@@ -125,7 +139,7 @@ class DraftLine {
     if (typed != null && minimum != null && typed < minimum) {
       out.add('Price is below the minimum selling price ${money(price.value!.minimumPrice)}.');
     }
-    if (!hasPriceOverride) {
+    if (!hasPriceOverride && batchTiers.isEmpty) {
       if (price.error != null) out.add(_errorText(price.error!));
       if (price.value != null && !price.value!.found) out.add('No selling price is configured for this product.');
     }
@@ -138,17 +152,31 @@ class DraftLine {
   }
 
   /// Non-blocking warnings (the server makes the final stock decision).
-  List<String> get warnings {
+  List<String> get warnings => warningsWith(Dec.zero);
+
+  /// [free] is what the invoice also gives away of this product, in base units: it leaves the
+  /// same stock.
+  List<String> warningsWith(Dec free) {
     final out = <String>[];
     final s = stock.value;
     if (product.isStockTracked && stock.hasValue && s == null) {
       // No balance row: nothing recorded in this warehouse.
       out.add('No stock recorded in the selected warehouse.');
     }
-    // Compare only when the balance is in the same unit as the invoice line.
-    if (s != null && quantity != null && product.invoiceUnit?.code == s.unit) {
+    // Compare only when the balance can be put in the same unit as the quantity.
+    if (s != null && quantity != null) {
+      final factor = s.unit == product.baseUnit?.code ? product.invoiceUnitFactor : (s.unit == product.invoiceUnit?.code ? Dec.fromInt(1) : null);
       final available = Dec.tryParse(s.quantity);
-      if (available != null && quantity! > available) out.add('Only ${quantity2(s.quantity)} ${s.unit} in stock.');
+      if (factor != null && available != null) {
+        final needed = quantity! * factor + free;
+        if (needed > available) {
+          final limit = product.isBatchTracked ? Dec.zero : Dec.tryParse(product.negativeStockLimit ?? '') ?? Dec.zero;
+          final withFree = free.isZero ? '' : ' ${quantity2(needed.toFixed(4))} needed with the free issue.';
+          out.add(needed > available + limit
+              ? 'Only ${quantity2(s.quantity)} ${s.unit} in stock.$withFree This is over the negative billing limit.'
+              : 'Only ${quantity2(s.quantity)} ${s.unit} in stock.$withFree Stock will go below zero.');
+        }
+      }
     }
     return out;
   }
@@ -158,6 +186,7 @@ class DraftLine {
     String? discountPercentText,
     String? priceText,
     Remote<PriceLookup>? price,
+    Remote<List<PriceTier>>? tiers,
     Remote<StockBalance?>? stock,
     Remote<DiscountCheck>? discount,
     Remote<TaxPreview>? tax,
@@ -168,6 +197,7 @@ class DraftLine {
     discountPercentText: discountPercentText ?? this.discountPercentText,
     priceText: priceText ?? this.priceText,
     price: price ?? this.price,
+    tiers: tiers ?? this.tiers,
     stock: stock ?? this.stock,
     discount: discount ?? this.discount,
     tax: tax ?? this.tax,
@@ -177,6 +207,16 @@ class DraftLine {
 }
 
 String quantity2(String? v) => quantity(v);
+
+/// Goods a line earns free under its product's rule. Added by the app, never typed.
+class DraftFreeIssue {
+  const DraftFreeIssue({required this.rule, required this.quantity});
+
+  final FreeIssueRule rule;
+
+  /// In the free product's base unit.
+  final Dec quantity;
+}
 
 /// Goods the customer hands back with this sale; their value is deducted from the invoice.
 class DraftReturn {
@@ -275,6 +315,25 @@ class InvoiceDraft {
   final bool submitting;
   final SubmitOutcome? lastOutcome;
 
+  /// What the lines earn free today, by the same rule as the server: every full buy quantity.
+  List<DraftFreeIssue> get freeIssues {
+    final today = todayColombo();
+    final out = <DraftFreeIssue>[];
+    for (final l in lines) {
+      final rule = l.product.freeIssue;
+      final entered = l.quantity;
+      final factor = l.product.invoiceUnitFactor;
+      if (rule == null || entered == null || factor == null || !rule.validOn(today)) continue;
+      final free = (entered * factor).wholeTimes(rule.buyQuantity) * rule.freeQuantity;
+      if (free > Dec.zero) out.add(DraftFreeIssue(rule: rule, quantity: free));
+    }
+    return out;
+  }
+
+  /// Base units of a product given away on this invoice.
+  Dec freeQuantityOf(String productId) =>
+      freeIssues.fold(Dec.zero, (sum, f) => f.rule.freeProduct.id == productId ? sum + f.quantity : sum);
+
   Dec? get grossPreview => _sum((l) => l.grossPreview);
   Dec? get discountPreview => _sum((l) => l.discountPreview);
   Dec? get netPreview => _sum((l) => l.netPreview);
@@ -320,7 +379,7 @@ class InvoiceDraft {
 
   bool get pricesIncludeTax => lines.any((l) => l.price.value?.pricesIncludeTax == true);
 
-  bool get anyLoading => lines.any((l) => (l.price.isLoading && !l.hasPriceOverride) || l.discount.isLoading) || credit.isLoading;
+  bool get anyLoading => lines.any((l) => ((l.price.isLoading || l.tiers.isLoading) && !l.hasPriceOverride) || l.discount.isLoading) || credit.isLoading;
 
   List<String> get problems {
     final out = <String>[];
@@ -441,6 +500,7 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
     state = state.copyWith(warehouse: warehouse);
     for (final l in state.lines) {
       _loadStock(l.key);
+      _reprice(l.key);
     }
   }
 
@@ -475,9 +535,7 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
 
   void updateQuantity(int key, String text) {
     _patch(key, (l) => l.copyWith(quantityText: text.trim()));
-    _refreshDiscount(key);
-    _refreshTax(key);
-    _refreshCredit();
+    _reprice(key);
   }
 
   void updateDiscount(int key, String text) {
@@ -542,12 +600,44 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
         date: todayColombo(),
       );
       _patch(key, (l) => l.copyWith(price: Remote.data(p)));
-      await _refreshDiscount(key);
-      await _refreshTax(key);
-      _refreshCredit();
+      await _reprice(key);
     } catch (e) {
       _patch(key, (l) => l.copyWith(price: Remote.error(e)));
     }
+  }
+
+  /// Fetches the batch prices of the current quantity, then everything worked out from them.
+  Future<void> _reprice(int key) async {
+    await _loadTiers(key);
+    await _refreshDiscount(key);
+    await _refreshTax(key);
+    await _refreshCredit();
+  }
+
+  Future<void> _loadTiers(int key) async {
+    final line = _line(key);
+    final customer = state.customer;
+    final warehouse = state.warehouse;
+    final unit = line?.product.invoiceUnit;
+    final q = line?.quantity;
+    if (line == null || customer == null || warehouse == null || unit == null || q == null || !line.product.isStockTracked) return;
+    final text = line.quantityText;
+    _patch(key, (l) => l.copyWith(tiers: const Remote.loading()));
+    Remote<List<PriceTier>> result;
+    try {
+      result = Remote.data(await _products.priceTiers(
+        productId: line.product.id,
+        unitId: unit.id,
+        warehouseId: warehouse.id,
+        customerId: customer.id,
+        quantity: q.toFixed(4),
+      ));
+    } catch (e) {
+      // The configured price is shown instead; the server prices the invoice either way.
+      result = Remote.error(e);
+    }
+    // Ignore stale answers when the representative kept typing.
+    if (_line(key)?.quantityText == text) _patch(key, (l) => l.copyWith(tiers: result));
   }
 
   Future<void> _loadStock(int key) async {
@@ -635,14 +725,30 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
       if (latitude != null && longitude != null) 'longitude': double.parse(longitude.toStringAsFixed(7)),
       if (d.notes.trim().isNotEmpty) 'notes': d.notes.trim(),
       'items': [
+        // One item per batch price, so the server charges exactly what is printed here.
         for (final l in d.lines)
+          for (final part in [
+            if (l.batchTiers.isEmpty)
+              (quantity: l.quantity!, price: l.hasPriceOverride ? l.overridePrice : null)
+            else
+              for (final t in l.batchTiers) (quantity: t.quantity, price: t.price),
+          ])
+            {
+              'product_id': l.product.id,
+              'unit_code': l.product.invoiceUnit?.code,
+              'quantity': part.quantity.toFixed(4),
+              if (l.hasDiscount) 'discount_percent': l.discountPercent.toFixed(4),
+              if (part.price != null) 'unit_price': part.price!.toFixed(4),
+              'is_free_issue': false,
+            },
+        // Sent exactly as printed; the server checks them against the paid lines.
+        for (final f in d.freeIssues)
           {
-            'product_id': l.product.id,
-            'unit_code': l.product.invoiceUnit?.code,
-            'quantity': l.quantity!.toFixed(4),
-            if (l.hasDiscount) 'discount_percent': l.discountPercent.toFixed(4),
-            if (l.hasPriceOverride) 'unit_price': l.overridePrice!.toFixed(4),
-            'is_free_issue': false,
+            'product_id': f.rule.freeProduct.id,
+            'unit_code': f.rule.freeUnitCode,
+            'quantity': f.quantity.toFixed(4),
+            'is_free_issue': true,
+            'free_issue_scheme_code': f.rule.code,
           },
       ],
       if (d.creditPayments.isNotEmpty)
@@ -727,17 +833,45 @@ class InvoiceDraftController extends AutoDisposeNotifier<InvoiceDraft> {
             },
         ],
       'lines': [
-        for (final l in d.lines)
+        for (final l in d.lines) ..._receiptLines(l),
+        for (final f in d.freeIssues)
           {
-            'code': l.product.code,
-            'name': l.product.name,
-            'quantity': l.quantity?.toFixed(4),
-            'unit_price': l.unitPrice?.toFixed(2),
-            'discount_amount': l.discountPreview?.toFixed(2),
-            'line_total': l.netPreview?.toFixed(2),
+            'code': f.rule.freeProduct.code,
+            'name': f.rule.freeProduct.name,
+            'quantity': f.quantity.toFixed(4),
+            'unit_price': '0.00',
+            'discount_amount': '0.00',
+            'line_total': '0.00',
+            'is_free_issue': true,
           },
       ],
     };
+  }
+
+  /// A line split over batch prices prints once per price; the last part takes what rounding
+  /// leaves of the discount.
+  List<Map<String, dynamic>> _receiptLines(DraftLine l) {
+    final tiers = l.batchTiers;
+    final parts = tiers.length < 2
+        ? [(quantity: l.quantity, price: l.unitPrice, gross: l.grossPreview)]
+        : [for (final t in tiers) (quantity: t.quantity, price: t.price, gross: (t.price * t.quantity).round(2))];
+    var discountLeft = l.discountPreview;
+    return [
+      for (var i = 0; i < parts.length; i++)
+        () {
+          final gross = parts[i].gross;
+          final discount = i == parts.length - 1 || gross == null ? discountLeft : gross.percent(l.discountPercent).round(2);
+          if (discount != null) discountLeft = discountLeft == null ? null : discountLeft! - discount;
+          return <String, dynamic>{
+            'code': l.product.code,
+            'name': l.product.name,
+            'quantity': parts[i].quantity?.toFixed(4),
+            'unit_price': parts[i].price?.toFixed(2),
+            'discount_amount': discount?.toFixed(2),
+            'line_total': gross == null || discount == null ? null : (gross - discount).toFixed(2),
+          };
+        }(),
+    ];
   }
 
   /// Saves the invoice to the outbox and sends it once. Guarded against double taps.

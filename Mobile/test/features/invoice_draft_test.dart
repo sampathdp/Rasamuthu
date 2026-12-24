@@ -271,6 +271,50 @@ void main() {
     expect(((ctrl.buildPayload()['items'] as List).single as Map).containsKey('unit_price'), isFalse);
   });
 
+  test('a product rule adds free goods for every full buy quantity', () async {
+    final api = FakeApi();
+    _stubPricing(api);
+    final c = _container(api);
+    final ctrl = c.read(invoiceDraftProvider.notifier);
+    ctrl.setCustomer(Customer.fromJson(customerJson()));
+    ctrl.setWarehouse(_warehouse);
+    final json = productJson();
+    ctrl.addProduct(Product.fromJson({
+      ...json,
+      'free_issue': {
+        'code': 'FI-TEST',
+        'buy_quantity': '10.0000',
+        'free_quantity': '1.0000',
+        'free_product': {'id': json['id'], 'code': json['code'], 'name': json['name']},
+        'free_unit': json['base_unit'],
+        'free_product_available': true,
+        'valid_from': '2020-01-01',
+        'valid_to': null,
+      },
+    }));
+    final key = c.read(invoiceDraftProvider).lines.single.key;
+
+    ctrl.updateQuantity(key, '9');
+    await settleDraft(c);
+    expect(c.read(invoiceDraftProvider).freeIssues, isEmpty);
+    expect((ctrl.buildPayload()['items'] as List).length, 1);
+
+    ctrl.updateQuantity(key, '25');
+    await settleDraft(c);
+    expect(c.read(invoiceDraftProvider).freeIssues.single.quantity.toFixed(4), '2.0000');
+    final free = (ctrl.buildPayload()['items'] as List).last as Map;
+    expect(free['quantity'], '2.0000');
+    expect(free['is_free_issue'], isTrue);
+    expect(free['free_issue_scheme_code'], 'FI-TEST');
+
+    // The free goods leave the same stock: 25 sold and 2 free need 27.
+    ctrl.updateQuantity(key, '25');
+    final draft = c.read(invoiceDraftProvider);
+    final line = draft.lines.single;
+    expect(draft.freeQuantityOf(line.product.id).toFixed(4), '2.0000');
+    expect(line.warningsWith(draft.freeQuantityOf(line.product.id)).single, contains('27 needed with the free issue'));
+  });
+
   test('without the override permission the price cannot be changed', () async {
     final api = FakeApi();
     _stubPricing(api);

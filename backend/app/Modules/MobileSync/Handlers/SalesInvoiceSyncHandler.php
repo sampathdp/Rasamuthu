@@ -16,6 +16,7 @@ use App\Modules\MobileSync\Services\SyncTenderResolver;
 use App\Modules\Products\Models\Product;
 use App\Modules\Products\Models\UnitOfMeasure;
 use App\Modules\Sales\Enums\DocumentStatus;
+use App\Modules\Sales\Models\FreeIssueScheme;
 use App\Modules\Sales\Models\SalesInvoice;
 use App\Modules\Sales\Services\SalesInvoiceService;
 use App\Modules\Sales\Services\SalesReturnService;
@@ -25,12 +26,15 @@ use App\Modules\Warehouses\Models\Warehouse;
  * Creates and posts a sales invoice captured offline. Discount limits, tax and totals are
  * recalculated by SalesInvoiceService; client amounts are ignored.
  *
- * A line's "unit_price" is used only when the user holds "sales.prices.override", and never
- * below the product's minimum price; for anyone else it is ignored and the configured price is
- * charged, so an invoice captured offline is never rejected just for carrying a price.
+ * A line's "unit_price" that is a batch price or list price the phone holds is charged as printed.
+ * Any other value is used only when the user holds "sales.prices.override", and never below the
+ * product's minimum price; for anyone else it is ignored and the configured price is charged, so an invoice captured offline is never rejected just for carrying a price.
  *
- * The customer must be assigned to the uploading representative, and free-issue lines need
- * "sales.free_issue.create" (a representative cannot give goods away at zero price by flag).
+ * The customer must be assigned to the uploading representative. A free line earned under a
+ * product's free-issue rule names it ("free_issue_scheme_code") and is accepted only when the
+ * paid lines earn it; the server never adds one, so the invoice matches the printed receipt.
+ * Any other free line needs "sales.free_issue.create" (a representative cannot give goods away
+ * at zero price by flag).
  *
  * A credit sale may carry part payments ("payments": cash, cheque, bank transfer). They need
  * "collections.receipts.create" and are recorded as one receipt, allocated to the invoice in
@@ -83,6 +87,7 @@ class SalesInvoiceSyncHandler implements SyncHandler
             'items.*.quantity' => ['required', 'decimal:0,4', 'gt:0'],
             'items.*.discount_percent' => ['nullable', 'decimal:0,4', 'between:0,100'],
             'items.*.is_free_issue' => ['nullable', 'boolean'],
+            'items.*.free_issue_scheme_code' => ['nullable', 'string', 'max:30', 'exists:free_issue_schemes,code'],
             'items.*.unit_price' => ['nullable', 'decimal:0,4', 'gt:0', 'max:99999999999999'],
         ] + SyncTenderResolver::rules();
     }
@@ -93,7 +98,7 @@ class SalesInvoiceSyncHandler implements SyncHandler
         if (! $this->customers->canSee($context->user, $customer)) {
             throw new BusinessRuleException('CUSTOMER_NOT_ASSIGNED', "Customer {$customer->code} is not assigned to your sales representative.", status: 403);
         }
-        $hasFreeIssue = array_filter($payload['items'], fn (array $item): bool => (bool) ($item['is_free_issue'] ?? false)) !== [];
+        $hasFreeIssue = array_filter($payload['items'], fn (array $item): bool => (bool) ($item['is_free_issue'] ?? false) && empty($item['free_issue_scheme_code'])) !== [];
         if ($hasFreeIssue && ! $context->user->hasPermission('sales.free_issue.create')) {
             throw new BusinessRuleException('FREE_ISSUE_NOT_ALLOWED', 'You are not allowed to issue goods free of charge.', status: 403);
         }
@@ -131,6 +136,8 @@ class SalesInvoiceSyncHandler implements SyncHandler
         $products = Product::query()->whereIn('ulid', array_column($payload['items'], 'product_id'))->pluck('id', 'ulid');
         $units = UnitOfMeasure::query()->whereIn('code', array_column($payload['items'], 'unit_code'))->pluck('id', 'code');
 
+        $schemes = FreeIssueScheme::query()->whereIn('code', array_filter(array_column($payload['items'], 'free_issue_scheme_code')))->pluck('id', 'code');
+
         $invoice = $this->invoices->createDraft([
             'branch_id' => $warehouse->branch_id,
             'customer_id' => $customer->id,
@@ -154,7 +161,9 @@ class SalesInvoiceSyncHandler implements SyncHandler
                 'quantity' => $item['quantity'],
                 'discount_percent' => $item['discount_percent'] ?? 0,
                 'is_free_issue' => (bool) ($item['is_free_issue'] ?? false),
-            ] + ($canOverridePrice && isset($item['unit_price']) ? ['unit_price' => $item['unit_price']] : []), $payload['items']),
+                'free_issue_scheme_id' => isset($item['free_issue_scheme_code']) ? $schemes[$item['free_issue_scheme_code']] : null,
+            ] + (isset($item['unit_price']) ? ['printed_price' => $item['unit_price']] : [])
+                + ($canOverridePrice && isset($item['unit_price']) ? ['unit_price' => $item['unit_price']] : []), $payload['items']),
         ]);
 
         if ($invoice->status === DocumentStatus::Draft) {

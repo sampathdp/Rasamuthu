@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\DB;
  * Proves that the stock projections equal the movement ledger:
  *  - inventory_balances.quantity_on_hand  = SUM(stock_movements.quantity) per bucket
  *  - inventory_valuations.quantity / total_value = SUM(quantity) / SUM(total_cost) per product+warehouse
+ *  - stock_layers remaining quantity and value  = inventory_valuations per product+warehouse
  * and compares the total inventory value with the Inventory GL control account.
  *
  * It never "fixes" data automatically: discrepancies are reported for investigation
@@ -23,7 +24,7 @@ class InventoryReconciliationService
     public function __construct(private readonly AccountResolver $accounts) {}
 
     /**
-     * @return array{balanced: bool, ledger_matches_projections: bool, gl_matches_inventory: bool|null, bucket_mismatches: list<array<string, mixed>>, valuation_mismatches: list<array<string, mixed>>, inventory_value: string, gl_inventory_balance: string|null, gl_difference: string|null}
+     * @return array{balanced: bool, ledger_matches_projections: bool, gl_matches_inventory: bool|null, bucket_mismatches: list<array<string, mixed>>, valuation_mismatches: list<array<string, mixed>>, layer_mismatches: list<array<string, mixed>>, inventory_value: string, gl_inventory_balance: string|null, gl_difference: string|null}
      */
     public function reconcile(): array
     {
@@ -55,6 +56,21 @@ class InventoryReconciliationService
                 OR COALESCE(MAX(x.ledger_value), 0) <> COALESCE(MAX(x.valuation_value), 0)
         SQL);
 
+        $layerMismatches = DB::select(<<<'SQL'
+            SELECT x.product_id, x.warehouse_id,
+                   COALESCE(MAX(x.layer_qty), 0) AS layer_quantity, COALESCE(MAX(x.valuation_qty), 0) AS valuation_quantity,
+                   COALESCE(MAX(x.layer_value), 0) AS layer_value, COALESCE(MAX(x.valuation_value), 0) AS valuation_value
+            FROM (
+                SELECT product_id, warehouse_id, SUM(remaining_quantity) AS layer_qty, SUM(remaining_value) AS layer_value, NULL AS valuation_qty, NULL AS valuation_value
+                FROM stock_layers GROUP BY product_id, warehouse_id
+                UNION ALL
+                SELECT product_id, warehouse_id, NULL, NULL, quantity, total_value FROM inventory_valuations
+            ) x
+            GROUP BY x.product_id, x.warehouse_id
+            HAVING COALESCE(MAX(x.layer_qty), 0) <> COALESCE(MAX(x.valuation_qty), 0)
+                OR COALESCE(MAX(x.layer_value), 0) <> COALESCE(MAX(x.valuation_value), 0)
+        SQL);
+
         $inventoryValue = Decimal::money(DB::table('inventory_valuations')->sum('total_value'));
 
         $glBalance = null;
@@ -80,11 +96,12 @@ class InventoryReconciliationService
         $toArray = fn (array $rows): array => array_map(fn ($row): array => (array) $row, $rows);
 
         return [
-            'balanced' => $bucketMismatches === [] && $valuationMismatches === [] && ($glDifference === null || Decimal::equals($glDifference, '0')),
-            'ledger_matches_projections' => $bucketMismatches === [] && $valuationMismatches === [],
+            'balanced' => $bucketMismatches === [] && $valuationMismatches === [] && $layerMismatches === [] && ($glDifference === null || Decimal::equals($glDifference, '0')),
+            'ledger_matches_projections' => $bucketMismatches === [] && $valuationMismatches === [] && $layerMismatches === [],
             'gl_matches_inventory' => $glDifference === null ? null : Decimal::equals($glDifference, '0'),
             'bucket_mismatches' => $toArray($bucketMismatches),
             'valuation_mismatches' => $toArray($valuationMismatches),
+            'layer_mismatches' => $toArray($layerMismatches),
             'inventory_value' => (string) $inventoryValue,
             'gl_inventory_balance' => $glBalance,
             'gl_difference' => $glDifference,

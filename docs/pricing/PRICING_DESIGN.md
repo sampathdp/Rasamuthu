@@ -75,7 +75,8 @@ The switches live in `config/erp.php` (`ERP_PRICING_USE_CUSTOMER_CATEGORY_LIST`,
 - **No applicable limit: the discount is not restricted.** This is the Phase 1 behaviour. Limits are a business decision and none are seeded.
 - If a limit is exceeded, the result is `422 DISCOUNT_LIMIT_EXCEEDED` with the violated limits. A user with `sales.discounts.override` may exceed a limit. The override is audited as `discount_limit_overridden` against the invoice.
 - `POST pricing/discount-check` previews the result for one line.
-- Free-issue schemes (`free_issue_schemes`) are **not** implemented. Discounts and free issues keep their Phase 1 accounting. See [ACCOUNTING_INTEGRATION.md](../accounting/ACCOUNTING_INTEGRATION.md).
+- Free-issue schemes (`free_issue_schemes`) are set on the product (buy X, get Y free; base units; repeats per full X). Web invoices add the free lines on the server (`FreeIssueService`). The mobile app adds them itself, so they are on the printed receipt, and the server only checks them; a replaced rule is honoured for 7 more days. A rule is never edited in place:  a change ends it and starts a new one.
+- Returns against an invoice: free goods the kept quantity no longer earns, and not returned, are taken off the credit (same product: at the price paid; other product: at list price) and given back if returned later. Discounts and free issues keep their Phase 1 accounting. See [ACCOUNTING_INTEGRATION.md](../accounting/ACCOUNTING_INTEGRATION.md).
 
 ## Decisions awaiting the business
 

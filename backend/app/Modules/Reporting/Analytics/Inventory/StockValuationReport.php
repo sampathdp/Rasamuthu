@@ -21,7 +21,7 @@ class StockValuationReport extends InventoryReport
 
     public function description(): string
     {
-        return 'Weighted-average cost and value of current stock, as the inventory ledger holds them.';
+        return 'Cost and value of current stock (FIFO), as the inventory ledger holds them.';
     }
 
     public function permissions(): array
@@ -62,6 +62,6 @@ class StockValuationReport extends InventoryReport
 
     public function summary(ReportContext $context, array $totals, int $rowCount): array
     {
-        return [$this->card('Stock value', $totals['value'] ?? '0.00', note: 'Weighted-average cost')];
+        return [$this->card('Stock value', $totals['value'] ?? '0.00', note: 'FIFO cost')];
     }
 }

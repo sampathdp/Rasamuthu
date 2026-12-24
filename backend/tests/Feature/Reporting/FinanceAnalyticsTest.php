@@ -207,6 +207,31 @@ class FinanceAnalyticsTest extends TestCase
         $this->getJson('/api/v1/reports/run/stock-overview')->assertOk()->assertJsonCount(0, 'data.rows');
     }
 
+    public function test_stock_batch_and_ageing_reports_show_the_fifo_layers(): void
+    {
+        $this->actAsAccountant();
+
+        $batches = $this->report('stock-batches');
+        $this->assertSame('85.0000', $batches['rows'][0]['quantity']);
+        $this->assertSame(49, $batches['rows'][0]['age_days']);
+        $this->assertSame('5100.00', $batches['totals']['value']);
+
+        $ageing = $this->report('stock-ageing')['rows'][0];
+        $this->assertSame('0.0000', $ageing['age_0_30']);
+        $this->assertSame('85.0000', $ageing['age_31_60']);
+        $this->assertSame('5100.00', $ageing['value']);
+
+        foreach (['stock-batches', 'stock-ageing'] as $key) {
+            $this->get("/api/v1/reports/export/{$key}?format=xlsx")->assertOk();
+            $this->get("/api/v1/reports/export/{$key}?format=csv")->assertOk();
+        }
+
+        // Without the cost permission the quantities are shown and the costs are not.
+        $this->actingWithPermissions(['reports.inventory.view', 'inventory.view_all']);
+        $this->assertArrayNotHasKey('unit_cost', $this->report('stock-batches')['rows'][0]);
+        $this->assertArrayNotHasKey('value', $this->report('stock-ageing')['rows'][0]);
+    }
+
     public function test_financial_reports_match_the_accounting_engine(): void
     {
         $this->actAsAccountant();

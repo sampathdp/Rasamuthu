@@ -43,6 +43,7 @@ class ProductResource extends JsonResource
             'shelf_life_days' => $this->shelf_life_days,
             'reorder_level' => (string) $this->reorder_level,
             'reorder_quantity' => (string) $this->reorder_quantity,
+            'negative_stock_limit' => (string) ($this->negative_stock_limit ?? '100.0000'),
             'standard_cost' => $this->when(CostVisibility::allows($request), fn (): string => (string) $this->standard_cost),
             'status' => $this->status,
             'units' => $this->whenLoaded('units', fn () => $this->units->map(fn (ProductUnit $unit): array => [
@@ -52,6 +53,18 @@ class ProductResource extends JsonResource
                 'is_sales_unit' => $unit->is_sales_unit,
                 'is_purchase_unit' => $unit->is_purchase_unit,
             ])->values()),
+            'free_issue' => $this->whenLoaded('freeIssueScheme', fn (): ?array => $this->freeIssueScheme === null ? null : [
+                'buy_quantity' => (string) $this->freeIssueScheme->buy_base_quantity,
+                'free_quantity' => (string) $this->freeIssueScheme->free_base_quantity,
+                'code' => $this->freeIssueScheme->code,
+                'free_product' => PublicReference::of($this->freeIssueScheme->freeProduct),
+                // The free quantity is in this unit (the free product's base unit).
+                'free_unit' => PublicReference::of($this->freeIssueScheme->freeProduct?->baseUnit),
+                'free_product_available' => $this->freeIssueScheme->freeProduct?->is_sellable === true
+                    && $this->freeIssueScheme->freeProduct->status === 'active',
+                'valid_from' => $this->freeIssueScheme->valid_from->toDateString(),
+                'valid_to' => $this->freeIssueScheme->valid_to?->toDateString(),
+            ]),
             'created_at' => $this->created_at?->toIso8601ZuluString(),
             'updated_at' => $this->updated_at?->toIso8601ZuluString(),
         ];

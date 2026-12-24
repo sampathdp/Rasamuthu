@@ -8,6 +8,7 @@ use App\Modules\AccessControl\Services\PermissionResolver;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Services\InventoryLedgerService;
 use App\Modules\Products\Models\Product;
+use App\Modules\Sales\Models\FreeIssueScheme;
 use App\Modules\Warehouses\Enums\WarehouseType;
 use App\Modules\Warehouses\Models\Warehouse;
 use Illuminate\Support\Facades\DB;
@@ -288,6 +289,32 @@ class MobileSyncTest extends TestCase
 
         $this->assertSame(0, DB::table('sales_invoices')->count());
         $this->assertSame('50.0000', app(InventoryLedgerService::class)->availableQuantity($this->productA->id, $this->repStore->id));
+    }
+
+    public function test_a_printed_scheme_free_line_is_accepted_only_when_earned(): void
+    {
+        FreeIssueScheme::query()->create([
+            'code' => 'FI-SYNC', 'name' => 'Buy 10 get 1', 'product_id' => $this->productA->id, 'free_product_id' => $this->productA->id,
+            'buy_base_quantity' => '10', 'free_base_quantity' => '1', 'valid_from' => '2026-01-01',
+            // Replaced on the server after the phone printed this sale.
+            'valid_to' => '2026-12-01', 'is_active' => false,
+        ]);
+        $withFree = function (string $paid, string $free): array {
+            $item = $this->invoiceItem((string) Str::ulid(), $paid);
+            $item['payload']['items'][] = [
+                'product_id' => $this->productA->ulid, 'unit_code' => 'PKT', 'quantity' => $free,
+                'is_free_issue' => true, 'free_issue_scheme_code' => 'FI-SYNC',
+            ];
+
+            return $item;
+        };
+
+        $this->sync([$withFree('9', '1')])->assertJsonPath('data.results.0.error_code', 'FREE_ISSUE_NOT_EARNED');
+        $this->sync([$withFree('10', '2')])->assertJsonPath('data.results.0.error_code', 'FREE_ISSUE_NOT_EARNED');
+        $this->sync([$withFree('10', '1')])->assertJsonPath('data.results.0.status', 'processed');
+
+        $this->assertSame('39.0000', app(InventoryLedgerService::class)->availableQuantity($this->productA->id, $this->repStore->id));
+        $this->assertSame('1200.00', DB::table('sales_invoices')->value('grand_total'));
     }
 
     public function test_each_transaction_type_needs_its_own_permission(): void

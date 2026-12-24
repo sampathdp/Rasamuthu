@@ -13,6 +13,7 @@ use App\Modules\Inventory\Models\StockMovement;
 use App\Modules\Products\Models\Product;
 use App\Modules\Warehouses\Models\Warehouse;
 use App\Modules\Warehouses\Models\WarehouseLocation;
+use Brick\Math\BigDecimal;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Auth;
@@ -27,8 +28,9 @@ use Illuminate\Support\Str;
  *  2. locks the affected valuation rows and balance rows with SELECT ... FOR UPDATE in a
  *     deterministic (sorted) order - concurrent postings serialise per product/warehouse and
  *     cannot deadlock against each other, and overselling is impossible;
- *  3. prices outbound quantities at the current weighted-average cost;
- *  4. rejects movements that would make stock negative (unless the warehouse allows it);
+ *  3. costs outbound quantities from the oldest stock layers first (FIFO, StockLayerService);
+ *  4. rejects movements that would make stock negative, except a sale within the product's
+ *     negative stock limit;
  *  5. appends immutable stock_movements rows and updates the balance/valuation projections.
  *
  * Because projections are only changed here, in the same transaction as the ledger insert,
@@ -36,6 +38,8 @@ use Illuminate\Support\Str;
  */
 class InventoryLedgerService
 {
+    public function __construct(private readonly StockLayerService $layers) {}
+
     /**
      * @param  list<StockMovementData>  $movements
      * @return list<StockMovement>
@@ -74,8 +78,7 @@ class InventoryLedgerService
     }
 
     /**
-     * Posts the exact opposite of every movement of a source document at the original unit
-     * cost. Each original movement can be reversed once (unique reverses_movement_id).
+     * Posts the exact opposite of every movement of a source document, layer by layer. Each original movement can be reversed once (unique reverses_movement_id).
      *
      * @return list<StockMovement>
      */
@@ -278,32 +281,31 @@ class InventoryLedgerService
         $valuationValue = Decimal::of($valuation->total_value);
         $bucketQuantity = Decimal::of($balance->quantity_on_hand);
 
-        if ($quantity->isNegative()) {
-            $newBucket = $bucketQuantity->plus($quantity);
-            $newWarehouseTotal = $valuationQuantity->plus($quantity);
-            if (! $warehouse->allow_negative_stock && ($newBucket->isNegative() || $newWarehouseTotal->isNegative())) {
-                throw InsufficientStockException::for(
-                    $product->code,
-                    $warehouse->code,
-                    (string) Decimal::quantity($bucketQuantity),
-                    (string) $quantity->negated(),
-                );
-            }
+        // Only a sale may go below zero, and never for batch tracked stock: there is no batch to owe.
+        $shortLimit = $movement->movementType === MovementType::SalesIssue && $movement->batchId === null
+            ? Decimal::of($product->negative_stock_limit)
+            : BigDecimal::zero();
+        $floor = $shortLimit->negated();
 
-            $unitCost = $movement->unitCost !== null ? Decimal::cost($movement->unitCost) : Decimal::cost($valuation->average_unit_cost);
-            $totalCost = Decimal::value($quantity->multipliedBy($unitCost));
-
-            if ($newWarehouseTotal->isZero()) {
-                // Last unit out takes the remaining value so no rounding residue is left behind.
-                $totalCost = $valuationValue->negated();
-            }
-        } elseif ($inheritedFrom !== null) {
-            $totalCost = Decimal::value(Decimal::of($inheritedFrom->total_cost)->abs());
-            $unitCost = Decimal::cost(Decimal::divide($totalCost, $quantity, 6));
-        } else {
-            $unitCost = Decimal::cost($movement->unitCost ?? $valuation->average_unit_cost);
-            $totalCost = Decimal::value($quantity->multipliedBy($unitCost));
+        if ($quantity->isNegative() && ($bucketQuantity->plus($quantity)->isLessThan($floor) || $valuationQuantity->plus($quantity)->isLessThan($floor))) {
+            throw InsufficientStockException::for(
+                $product->code,
+                $warehouse->code,
+                (string) Decimal::quantity($bucketQuantity),
+                (string) $quantity->negated(),
+            );
         }
+
+        $fallbackCost = Decimal::cost($valuation->average_unit_cost);
+        if ($fallbackCost->isZero() && $quantity->isNegative()) {
+            $fallbackCost = Decimal::cost($product->standard_cost);
+        }
+        $parts = $this->layers->plan($movement, $quantity, $movementDate, $fallbackCost, $inheritedFrom, $shortLimit->isPositive());
+        $totalCost = BigDecimal::zero();
+        foreach ($parts as $part) {
+            $totalCost = $totalCost->plus($part->value);
+        }
+        $unitCost = Decimal::cost(Decimal::divide($totalCost, $quantity, 6));
 
         $newValuationQuantity = $valuationQuantity->plus($quantity);
         $newValuationValue = $valuationValue->plus($totalCost);
@@ -342,6 +344,8 @@ class InventoryLedgerService
         } catch (UniqueConstraintViolationException $exception) {
             throw new BusinessRuleException('DUPLICATE_STOCK_POSTING', "Stock for {$sourceType}#{$sourceId} has already been posted.", status: 409, previous: $exception);
         }
+
+        $this->layers->record($stockMovement, $parts);
 
         $valuation->forceFill([
             'quantity' => (string) Decimal::quantity($newValuationQuantity),

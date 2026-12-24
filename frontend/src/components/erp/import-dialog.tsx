@@ -47,6 +47,10 @@ export function ImportDialog({
   columns,
   notes,
   onImported,
+  description = "Upload an Excel (.xlsx) or CSV file with one row per record. Rows whose code already exists update that record.",
+  url,
+  body,
+  templateRows,
 }: {
   open: boolean;
   onClose: () => void;
@@ -57,7 +61,15 @@ export function ImportDialog({
   path: string;
   columns: ImportColumn[];
   notes?: string[];
-  onImported: () => void;
+  /** Receives the response data of a successful import. */
+  onImported: (data: unknown) => void;
+  description?: string;
+  /** Endpoint for imports that are not `${path}/import`. Such an import reports its own success. */
+  url?: string;
+  /** Fields sent with the rows. */
+  body?: Record<string, unknown>;
+  /** Template rows in column order; the default is one example row. */
+  templateRows?: string[][];
 }) {
   const toast = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
@@ -109,10 +121,9 @@ export function ImportDialog({
     setRowErrors([]);
     setSubmitError("");
     try {
-      const res = await api.post<{ data: ImportResult }>(`${path}/import`, { rows: sheet.rows.map((r) => r.values) });
-      const { created, updated } = res.data;
-      toast.success(`${entity[0].toUpperCase()}${entity.slice(1)} imported`, `${created} created, ${updated} updated.`);
-      onImported();
+      const res = await api.post<{ data: ImportResult }>(url ?? `${path}/import`, { ...body, rows: sheet.rows.map((r) => r.values) });
+      if (!url) toast.success(`${entity[0].toUpperCase()}${entity.slice(1)} imported`, `${res.data.created} created, ${res.data.updated} updated.`);
+      onImported(res.data);
       reset();
       onClose();
     } catch (err) {
@@ -136,7 +147,7 @@ export function ImportDialog({
       `${entity}-import-template.xlsx`,
       entity,
       columns.map((c) => c.header),
-      [columns.map((c) => c.example ?? "")],
+      templateRows ?? [columns.map((c) => c.example ?? "")],
     );
 
   return (
@@ -144,7 +155,7 @@ export function ImportDialog({
       open={open}
       onClose={close}
       title={title}
-      description="Upload an Excel (.xlsx) or CSV file with one row per record. Rows whose code already exists update that record."
+      description={description}
       size="lg"
       footer={
         <>
