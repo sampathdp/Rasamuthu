@@ -86,7 +86,7 @@ class ReceiptLayout {
     }
     out.add(ReceiptLine(pair('Items: ${inv.items.length}', 'Qty: ${quantity(totalQty.toFixed(4))}', width)));
     out.add(ReceiptLine('-' * width));
-    out.add(ReceiptLine(leader('Sub Total', _amt(inv.grossTotal), width)));
+    out.add(ReceiptLine(pair('Sub Total', _amt(inv.grossTotal), width)));
     if (_nonZero(inv.discountTotal)) out.add(ReceiptLine(leader('Discount', '-${_amt(inv.discountTotal)}', width)));
     if (_nonZero(inv.taxTotal)) {
       out.add(ReceiptLine(leader(inv.pricesIncludeTax ? 'Tax (incl.)' : 'Tax', _amt(inv.taxTotal), width)));
@@ -115,7 +115,7 @@ class ReceiptLayout {
     if (!hasReturns && !balanceDue) {
       finalAmount('TOTAL', _amt(inv.grandTotal));
     } else {
-      out.add(ReceiptLine(leader('TOTAL', _amt(inv.grandTotal), width), ReceiptStyle.bold));
+      out.add(ReceiptLine(pair('TOTAL', _amt(inv.grandTotal), width), ReceiptStyle.bold));
       out.add(ReceiptLine('-' * width));
     }
     if (inv.returns.isNotEmpty) {

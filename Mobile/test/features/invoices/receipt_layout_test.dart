@@ -137,7 +137,7 @@ void main() {
     final text = lines.join('\n');
     expect(text, contains(RegExp(r'Returns \.+ -484\.00')));
     expect(text, contains(RegExp(r'NET \.+ 9,916\.00')));
-    expect(text, contains(RegExp(r'TOTAL \.+ 10,400\.00')));
+    expect(text, contains(RegExp(r'TOTAL +10,400\.00')));
   });
 
   test('a cash invoice without returns prints its total large', () {
