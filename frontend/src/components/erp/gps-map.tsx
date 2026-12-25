@@ -7,8 +7,7 @@ import { BaseMap, type BaseMapStyle } from "./base-map";
 
 /*
  * Web Mercator map: a vector background (BaseMap) with an SVG overlay for GPS paths and
- * representative markers. Only positions passed in are drawn. Customer locations are out of scope
- * and are never drawn here.
+ * representative or customer markers. Only positions passed in are drawn.
  *
  * Without WebGL the background falls back to OpenStreetMap image tiles. Zoom is fractional there
  * too: tiles of the nearest whole zoom level are scaled.
@@ -158,6 +157,7 @@ export function GpsMap({
   height = 420,
   className,
   emptyLabel = "No GPS points to show.",
+  label = "Map of uploaded GPS positions",
   fitTo,
   fitKey,
 }: {
@@ -166,6 +166,8 @@ export function GpsMap({
   height?: number;
   className?: string;
   emptyLabel?: string;
+  /** What the map shows, for screen readers. */
+  label?: string;
   /** Positions the default view must contain. Default: everything drawn. */
   fitTo?: LatLng[];
   /** The user's pan and zoom are kept until this changes. Default: derived from the positions. */
@@ -359,7 +361,7 @@ export function GpsMap({
       }}
       onKeyDown={onKeyDown}
       role="application"
-      aria-label="Map of uploaded GPS positions. Arrow keys move, plus and minus zoom, 0 shows everything."
+      aria-label={`${label}. Arrow keys move, plus and minus zoom, 0 shows everything.`}
     >
       {!rasterOnly && <BaseMap style={style} center={center} zoom={zoom} width={width} height={h} onUnavailable={() => setRasterOnly(true)} />}
       {tiles.map((t) => (

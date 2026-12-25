@@ -15,6 +15,7 @@ import '../../invoices/data/invoice_repository.dart';
 import '../../invoices/presentation/invoice_list_screen.dart';
 import '../data/customer_models.dart';
 import '../data/customer_repository.dart';
+import 'customer_map_screen.dart';
 
 class CustomerDetailScreen extends ConsumerWidget {
   const CustomerDetailScreen({super.key, required this.customerId});
@@ -284,9 +285,15 @@ class _ContactCard extends StatelessWidget {
           InfoRow(p.isPrimary ? 'Primary contact' : 'Contact',
               [p.name, p.designation, p.mobile ?? p.phone].where((e) => e != null && e.isNotEmpty).join(' · ')),
         const SizedBox(height: 6),
-        if (c.hasCoordinates)
-          InfoRow('Coordinates', '${c.latitude}, ${c.longitude}')
-        else
+        if (c.hasCoordinates) ...[
+          InfoRow('Coordinates', '${c.latitude}, ${c.longitude}'),
+          if (customerPosition(c) != null)
+            OutlinedButton.icon(
+              onPressed: () => context.push('/customers/map?id=${c.id}'),
+              icon: const Icon(Icons.map_outlined),
+              label: const Text('Show on map'),
+            ),
+        ] else
           const Notice(message: 'No location is stored for this customer in the ERP.', tone: NoticeTone.info),
       ]),
     );

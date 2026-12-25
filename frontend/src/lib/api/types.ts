@@ -115,6 +115,9 @@ export interface Customer {
   nic_number: string | null;
   phone: string | null;
   email: string | null;
+  /** Shop position in decimal degrees; null until it is saved. */
+  latitude: string | null;
+  longitude: string | null;
   credit: {
     is_credit_allowed: boolean;
     credit_limit: string;

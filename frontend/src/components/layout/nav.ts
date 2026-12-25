@@ -5,6 +5,7 @@ import {
   BookOpen,
   Smartphone,
   CalendarDays,
+  MapPin,
   MapPinned,
   Route,
   RotateCcw,
@@ -60,7 +61,8 @@ export const NAV: NavSection[] = [
   {
     title: "Master Data",
     items: [
-      { href: "/customers", label: "Customers", icon: Users, permission: "master_data.customers.view" },
+      { href: "/customers", label: "Customers", icon: Users, permission: "master_data.customers.view", exact: true },
+      { href: "/customers/map", label: "Customer Map", icon: MapPin, permission: "master_data.customers.view" },
       { href: "/products", label: "Products", icon: Package, permission: "master_data.products.view" },
       { href: "/categories", label: "Categories", icon: Tags, permission: "master_data.products.view" },
       { href: "/units", label: "Units of Measure", icon: Ruler, permission: "master_data.products.view" },

@@ -13,6 +13,7 @@ import '../../features/customers/data/customer_models.dart';
 import '../../features/customers/presentation/customer_detail_screen.dart';
 import '../../features/customers/presentation/customer_form_screen.dart';
 import '../../features/customers/presentation/customer_list_screen.dart';
+import '../../features/customers/presentation/customer_map_screen.dart';
 import '../../features/dashboard/presentation/dashboard_screen.dart';
 import '../../features/invoices/presentation/invoice_create_screen.dart';
 import '../../features/invoices/presentation/invoice_detail_screen.dart';
@@ -87,6 +88,7 @@ final routerProvider = Provider<GoRouter>((ref) {
         ],
       ),
       GoRoute(path: '/customers/new', builder: (_, _) => const CustomerFormScreen()),
+      GoRoute(path: '/customers/map', builder: (_, s) => CustomerMapScreen(initialCustomerId: s.uri.queryParameters['id'])),
       GoRoute(path: '/customers/:id/edit', builder: (_, s) => CustomerFormScreen(customerId: s.pathParameters['id']!)),
       GoRoute(path: '/customers/:id', builder: (_, s) => CustomerDetailScreen(customerId: s.pathParameters['id']!)),
       GoRoute(path: '/reports', builder: (_, _) => const ReportsScreen()),

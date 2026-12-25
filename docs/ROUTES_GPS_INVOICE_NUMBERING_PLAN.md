@@ -3,8 +3,9 @@
 Status: Phase A security fixes implemented. Offline invoice numbering is **blocked by the business
 decisions in section 5**. Phases B–D are planned and not started.
 
-Scope exclusion: customer GPS coordinates are out of scope. No customer latitude/longitude,
-location picker, geocoding or customer map pins will be added.
+Customer GPS coordinates were out of scope when this plan was written. Since then the mobile app
+saves a shop's position while billing, and saved positions are shown on a customer map (web:
+`/customers/map`; app: Customers, map button). A location picker and geocoding are still not planned.
 
 ---
 

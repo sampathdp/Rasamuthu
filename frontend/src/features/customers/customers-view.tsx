@@ -1,12 +1,12 @@
 "use client";
 
-import { CreditCard, Download, FileText, FileUp, Pencil, Plus, Power, Receipt, UserCheck, Users, Wallet } from "lucide-react";
+import { CreditCard, Download, FileText, FileUp, MapPin, Pencil, Plus, Power, Receipt, UserCheck, Users, Wallet } from "lucide-react";
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { Meter } from "@/components/charts/charts";
 import { ImportDialog, type ImportColumn } from "@/components/erp/import-dialog";
 import { Badge, StatusBadge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { Button, ButtonLink } from "@/components/ui/button";
 import { Card } from "@/components/ui/card";
 import { DataTable, type Column } from "@/components/ui/data-table";
 import { SearchInput, Select } from "@/components/ui/form";
@@ -25,9 +25,9 @@ import { useSession } from "@/lib/session";
 import { useHashRoute } from "@/lib/use-hash-route";
 import { useToday } from "@/lib/use-today";
 import { CustomerFormDialog } from "./customer-form";
+import { cityOf, locationOf } from "./customer-location";
 import { CustomerStatementView } from "./customer-statement";
 
-const cityOf = (c: Customer) => c.addresses?.find((a) => a.is_default)?.city ?? c.addresses?.[0]?.city ?? "";
 const contactOf = (c: Customer) => c.contacts?.find((x) => x.is_primary)?.name ?? c.contacts?.[0]?.name ?? "";
 
 const IMPORT_COLUMNS: ImportColumn[] = [
@@ -281,6 +281,9 @@ function CustomersList({ go }: { go: (hash: string) => void }) {
         description="Customer accounts, contacts and credit terms."
         actions={
           <>
+            <ButtonLink href="/customers/map" icon={MapPin}>
+              Map
+            </ButtonLink>
             <Button icon={Download} onClick={exportCsv} disabled={!rows.length}>
               Export CSV
             </Button>
@@ -487,6 +490,16 @@ function CustomersList({ go }: { go: (hash: string) => void }) {
                   ["Phone", <span key="p" className="tnum">{viewing.phone || "—"}</span>],
                   ["E-mail", viewing.email || "—"],
                   ["Address", [viewing.addresses?.[0]?.line1, cityOf(viewing)].filter(Boolean).join(", ") || "—"],
+                  [
+                    "Location",
+                    locationOf(viewing) ? (
+                      <Link key="l" href={`/customers/map#${viewing.id}`} className="inline-flex items-center gap-1 font-medium text-accent hover:underline">
+                        <MapPin className="size-3.5" aria-hidden /> Show on map
+                      </Link>
+                    ) : (
+                      "Not marked"
+                    ),
+                  ],
                   ["Branch", viewing.branch?.name ?? "—"],
                   ["Sales rep", viewing.sales_representative?.name ?? "Not assigned"],
                   ["Customer since", date(viewing.created_at)],

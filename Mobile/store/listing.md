@@ -29,4 +29,4 @@ Business
 ## Contact details
 Email: [support email]
 Website: [company website]
-Privacy policy: [public URL of privacy-policy.html]
+Privacy policy: https://rasamuthu.codeplaystudios.com/privacy-policy.html

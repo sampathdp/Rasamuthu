@@ -50,6 +50,12 @@ class _CustomerListScreenState extends ConsumerState<CustomerListScreen> {
       appBar: AppBar(
         title: Text(widget.pickMode ? 'Select customer' : 'Customers'),
         actions: [
+          if (!widget.pickMode)
+            IconButton(
+              tooltip: 'Customer map',
+              icon: const Icon(Icons.map_outlined),
+              onPressed: () => context.push('/customers/map'),
+            ),
           if (widget.todayRouteOnly)
             TextButton.icon(
               onPressed: () => askTodayRoute(context, ref, change: true),

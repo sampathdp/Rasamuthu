@@ -28,6 +28,16 @@ class CustomerRepository {
         'sort': 'name',
       });
 
+  /// Every customer visible to the user, read page by page (the server allows 100 per page).
+  Future<List<Customer>> all() async {
+    final customers = <Customer>[];
+    for (var page = 1;; page++) {
+      final result = await list(page: page, perPage: 100);
+      customers.addAll(result.items);
+      if (!result.hasMore) return customers;
+    }
+  }
+
   Future<Customer> get(String id) async =>
       Customer.fromJson(asMap(await _api.getData('master-data/customers/$id')) ?? const {});
 
@@ -76,6 +86,12 @@ final customerRepositoryProvider = Provider<CustomerRepository>((ref) => Custome
 
 /// Bumped after a customer is saved, so the list loads again.
 final customerRevisionProvider = StateProvider<int>((ref) => 0);
+
+/// All customers, for the map.
+final allCustomersProvider = FutureProvider.autoDispose<List<Customer>>((ref) {
+  ref.watch(customerRevisionProvider);
+  return ref.watch(customerRepositoryProvider).all();
+});
 
 final customerBranchesProvider =
     FutureProvider.autoDispose<List<Ref>>((ref) => ref.watch(customerRepositoryProvider).branches());

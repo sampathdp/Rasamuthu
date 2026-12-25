@@ -163,14 +163,14 @@ class _RouteMapState extends State<RouteMap> with SingleTickerProviderStateMixin
             right: 8,
             top: 8,
             child: Column(children: [
-              _MapButton(icon: Icons.add, label: 'Zoom in', onTap: () => _zoom(1)),
+              MapButton(icon: Icons.add, label: 'Zoom in', onTap: () => _zoom(1)),
               const SizedBox(height: 6),
-              _MapButton(icon: Icons.remove, label: 'Zoom out', onTap: () => _zoom(-1)),
+              MapButton(icon: Icons.remove, label: 'Zoom out', onTap: () => _zoom(-1)),
               const SizedBox(height: 6),
-              _MapButton(icon: Icons.my_location_rounded, label: 'Centre on current location', onTap: _recenter),
+              MapButton(icon: Icons.my_location_rounded, label: 'Centre on current location', onTap: _recenter),
               if (all.length > 1) ...[
                 const SizedBox(height: 6),
-                _MapButton(icon: Icons.fit_screen_rounded, label: 'Show whole route', onTap: () => _fit(all)),
+                MapButton(icon: Icons.fit_screen_rounded, label: 'Show whole route', onTap: () => _fit(all)),
               ],
             ]),
           ),
@@ -249,8 +249,8 @@ class _EndpointDot extends StatelessWidget {
       );
 }
 
-class _MapButton extends StatelessWidget {
-  const _MapButton({required this.icon, required this.label, required this.onTap});
+class MapButton extends StatelessWidget {
+  const MapButton({super.key, required this.icon, required this.label, required this.onTap});
 
   final IconData icon;
   final String label;
