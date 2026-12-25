@@ -14,9 +14,15 @@ class AppConfig {
   static const int defaultGpsIntervalSeconds =
       int.fromEnvironment('GPS_INTERVAL_SECONDS', defaultValue: 60);
 
-  /// Minimum distance in metres between two recorded points.
+  /// Longest time between positions requested from the phone. The saving interval is separate.
+  /// Android may switch the satellite receiver off between widely spaced requests; without
+  /// mobile data it then often gets no position at all.
+  static const int gpsRequestSeconds = int.fromEnvironment('GPS_REQUEST_SECONDS', defaultValue: 10);
+
+  /// Distance in metres the phone must move before Android reports a position. 0 because
+  /// GpsFilter decides what is movement, and needs a second position after an arrival.
   static const int gpsDistanceFilterMeters =
-      int.fromEnvironment('GPS_DISTANCE_FILTER_METERS', defaultValue: 25);
+      int.fromEnvironment('GPS_DISTANCE_FILTER_METERS', defaultValue: 0);
 
   /// Map tile URL template. The default is OpenStreetMap's public server, which is for light use
   /// only; production builds should point this at a tile provider under contract.

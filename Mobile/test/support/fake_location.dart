@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:rasamuthu_erp_mobile/features/location/data/location_platform.dart';
 
 class FakeLocationPlatform implements LocationPlatform {
+  Duration? lastInterval;
+  int? lastDistanceFilter;
   FakeLocationPlatform({this.access = LocationAccess.whileInUse, this.afterRequest});
 
   LocationAccess access;
@@ -49,6 +51,8 @@ class FakeLocationPlatform implements LocationPlatform {
 
   @override
   Stream<LocationFix> positions({required Duration interval, required int distanceFilterMeters}) {
+    lastInterval = interval;
+    lastDistanceFilter = distanceFilterMeters;
     streamsStarted++;
     return controller.stream;
   }

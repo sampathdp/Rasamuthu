@@ -48,7 +48,9 @@ Manifest permissions: `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `ACCESS_
 ## Sampling and battery
 
 - Interval selectable in the app: 30 s, 1 min (default), 2 min, 5 min; stored in shared preferences. Default can be changed at build time with `--dart-define=GPS_INTERVAL_SECONDS=...`.
-- Distance filter 25 m (`GPS_DISTANCE_FILTER_METERS`).
+- The interval controls how often a point is saved. Positions are requested from Android every 10 s (`GPS_REQUEST_SECONDS`) so the satellite receiver stays on: with widely spaced requests Android may switch it off between them, and without mobile data the phone then often gets no position. This uses more battery.
+- Distance filter 0 (`GPS_DISTANCE_FILTER_METERS`): `GpsFilter` decides what is movement and needs a second position after an arrival.
+- An approved device stays approved when the approval check gets no answer (no connection, server unavailable), so tracking continues. A check that failed is repeated every minute.
 - The controller drops fixes that arrive sooner than 80 % of the interval, even if the platform delivers faster.
 - A wake lock is held while the tracking service runs, so points are recorded with the screen off.
 - Upload runs every 2 × interval (between 60 s and 10 min) while tracking, plus on Start and once on Stop.

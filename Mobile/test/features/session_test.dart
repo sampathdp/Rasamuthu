@@ -32,6 +32,47 @@ void main() {
     expect(s.needsDeviceGate, isFalse);
   });
 
+  test('a weak signal during device registration does not cancel the saved approval', () async {
+    for (final reply in [const FakeReply.network(), const FakeReply(502, 'Bad gateway')]) {
+      final online = FakeApi();
+      stubSignIn(online);
+      final store = MemorySecureStore();
+      final first = makeContainer(online, store: store);
+      await first.read(sessionProvider.notifier).login('nimal', 'p@ss');
+      final saved = first.read(snapshotStoreProvider);
+
+      // The profile loads, then the signal drops before the device answer arrives.
+      final weak = FakeApi();
+      stubSignIn(weak);
+      weak.on('POST', 'mobile/devices', (_) => reply);
+      final second = makeContainer(weak, store: store, overrides: [snapshotStoreProvider.overrideWithValue(saved)]);
+      await second.read(sessionProvider.notifier).restore();
+      expect(second.read(sessionProvider).deviceActive, isTrue, reason: 'tracking and billing keep working');
+
+      // The next start, fully offline, still finds an approved phone.
+      final offline = FakeApi()..on('GET', 'auth/me', (_) => reply);
+      final third = makeContainer(offline, store: store, overrides: [snapshotStoreProvider.overrideWithValue(saved)]);
+      await third.read(sessionProvider.notifier).restore();
+      expect(third.read(sessionProvider).status, SessionStatus.authenticated);
+      expect(third.read(sessionProvider).deviceActive, isTrue);
+    }
+  });
+
+  test('a device the server reports as blocked is not kept active by the saved approval', () async {
+    final online = FakeApi();
+    stubSignIn(online);
+    final store = MemorySecureStore();
+    final first = makeContainer(online, store: store);
+    await first.read(sessionProvider.notifier).login('nimal', 'p@ss');
+    final saved = first.read(snapshotStoreProvider);
+
+    final blocked = FakeApi();
+    stubSignIn(blocked, deviceStatus: 'blocked');
+    final second = makeContainer(blocked, store: store, overrides: [snapshotStoreProvider.overrideWithValue(saved)]);
+    await second.read(sessionProvider.notifier).restore();
+    expect(second.read(sessionProvider).deviceActive, isFalse);
+  });
+
   test('with no connection and no saved download the login screen is shown', () async {
     final store = MemorySecureStore();
     store.values[SecureKeys.accessToken] = '1|secret-token';

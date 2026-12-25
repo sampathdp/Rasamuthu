@@ -3,13 +3,18 @@
 namespace App\Providers;
 
 use App\Modules\Accounting\Services\AccountResolver;
+use App\Modules\Collections\Console\AllocateMobileReceiptsCommand;
 use App\Modules\Collections\Console\ImportCustomerOpeningBalancesCommand;
 use App\Modules\Core\Console\CreateCompanyCommand;
 use App\Modules\Core\Console\GenerateSchemaDocsCommand;
+use App\Modules\GPS\Console\MatchGpsRoutesCommand;
+use App\Modules\GPS\MapMatching\MapMatcher;
+use App\Modules\GPS\MapMatching\NullMapMatcher;
+use App\Modules\GPS\MapMatching\OsrmMapMatcher;
 use App\Modules\Identity\Console\CreateAdministratorCommand;
 use App\Modules\Inventory\Console\ReconcileInventoryCommand;
-use App\Modules\MobileSync\Handlers\CustomerReceiptSyncHandler;
 use App\Modules\MobileSync\Handlers\CustomerLocationSyncHandler;
+use App\Modules\MobileSync\Handlers\CustomerReceiptSyncHandler;
 use App\Modules\MobileSync\Handlers\CustomerSyncHandler;
 use App\Modules\MobileSync\Handlers\ExpenseSyncHandler;
 use App\Modules\MobileSync\Handlers\GpsPointsSyncHandler;
@@ -18,10 +23,6 @@ use App\Modules\MobileSync\Handlers\SalesReturnSyncHandler;
 use App\Modules\MobileSync\Services\SyncHandlerRegistry;
 use App\Modules\Sales\Console\MoveUnsellableReturnsCommand;
 use App\Modules\Tax\Services\TaxCalculator;
-use App\Modules\GPS\Console\MatchGpsRoutesCommand;
-use App\Modules\GPS\MapMatching\MapMatcher;
-use App\Modules\GPS\MapMatching\NullMapMatcher;
-use App\Modules\GPS\MapMatching\OsrmMapMatcher;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Support\ServiceProvider;
 
@@ -66,6 +67,7 @@ class ModulesServiceProvider extends ServiceProvider
                 CreateCompanyCommand::class,
                 ReconcileInventoryCommand::class,
                 GenerateSchemaDocsCommand::class,
+                AllocateMobileReceiptsCommand::class,
                 ImportCustomerOpeningBalancesCommand::class,
                 MatchGpsRoutesCommand::class,
                 MoveUnsellableReturnsCommand::class,

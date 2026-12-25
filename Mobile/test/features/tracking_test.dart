@@ -123,6 +123,19 @@ void main() {
     await ctrl.stop();
   });
 
+  test('the phone is asked for positions often enough for satellite-only fixes, whatever the saving interval', () async {
+    final platform = FakeLocationPlatform();
+    final api = FakeApi();
+    _ackAll(api);
+    final c = _container(api, platform);
+    final ctrl = c.read(trackingProvider.notifier);
+    await ctrl.setInterval(60);
+    await ctrl.start();
+    expect(platform.lastInterval, const Duration(seconds: 10));
+    expect(platform.lastDistanceFilter, 0);
+    await ctrl.stop();
+  });
+
   test('network failure keeps points for the next upload', () async {
     final platform = FakeLocationPlatform();
     final api = FakeApi();

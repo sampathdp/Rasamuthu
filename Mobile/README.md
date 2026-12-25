@@ -43,7 +43,7 @@ Allow port 8000 through the Windows firewall for the phone case.
 
 Plain HTTP works in **debug builds only** (`android/app/src/debug/AndroidManifest.xml`). Release builds require HTTPS; use HTTPS for staging and production.
 
-Optional build values: `GPS_INTERVAL_SECONDS` (default 60), `GPS_DISTANCE_FILTER_METERS` (default 25).
+Optional build values: `GPS_INTERVAL_SECONDS` (default 60), `GPS_REQUEST_SECONDS` (default 10), `GPS_DISTANCE_FILTER_METERS` (default 0).
 
 ## Backend setup for a demo (development or demo database only)
 

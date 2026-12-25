@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' show min;
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -342,7 +343,9 @@ class TrackingController extends Notifier<TrackingState> {
   void _startStream() {
     _restartTimer?.cancel();
     _sub = _platform
-        .positions(interval: Duration(seconds: state.intervalSeconds), distanceFilterMeters: AppConfig.gpsDistanceFilterMeters)
+        .positions(
+            interval: Duration(seconds: min(state.intervalSeconds, AppConfig.gpsRequestSeconds)),
+            distanceFilterMeters: AppConfig.gpsDistanceFilterMeters)
         .listen(
       _onFix,
       onError: (Object e) {

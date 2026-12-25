@@ -5,6 +5,7 @@ namespace Tests\Feature\MobileSync;
 use App\Modules\AccessControl\Models\Permission;
 use App\Modules\AccessControl\Models\Role;
 use App\Modules\AccessControl\Services\PermissionResolver;
+use App\Modules\Collections\Services\CustomerOpeningBalanceService;
 use App\Modules\Identity\Models\User;
 use App\Modules\Inventory\Services\InventoryLedgerService;
 use App\Modules\Products\Models\Product;
@@ -246,6 +247,105 @@ class MobileSyncTest extends TestCase
             ->assertJsonPath('data.results.0.error_code', 'CUSTOMER_NOT_ASSIGNED');
 
         $this->assertSame(0, DB::table('customer_receipts')->count());
+    }
+
+    public function test_a_collection_sent_without_invoices_settles_the_oldest_debt(): void
+    {
+        $customer = $this->customer([
+            'default_sales_representative_id' => $this->representativeId,
+            'is_credit_allowed' => true, 'credit_limit' => '10000', 'credit_days' => 14,
+        ]);
+        $invoiceId = (string) Str::ulid();
+        $invoice = $this->invoiceItem($invoiceId);
+        $invoice['payload']['customer_id'] = $customer->ulid;
+        $invoice['payload']['sale_type'] = 'credit';
+        $receiptId = (string) Str::ulid();
+        $float = DB::table('cash_bank_accounts')->where('id', $this->representativeCashAccountId($this->representativeId))->value('ulid');
+
+        $this->sync([$invoice, [
+            'client_transaction_id' => $receiptId,
+            'type' => 'customer_receipt',
+            'payload' => [
+                'customer_id' => $customer->ulid,
+                'receipt_date' => '2026-12-05',
+                'payments' => [['payment_method_code' => 'CASH', 'cash_bank_account_id' => $float, 'amount' => '300.00']],
+                'allocations' => [],
+            ],
+        ]])->assertJsonPath('data.results.1.status', 'processed');
+
+        $this->assertSame('0.00', DB::table('sales_invoices')->where('client_reference', $invoiceId)->value('balance_due'));
+        $this->assertSame('60.00', DB::table('customer_receipts')->where('client_reference', $receiptId)->value('unallocated_amount'));
+
+        // A receipt left open by the old server is picked up by the command, only with --apply.
+        DB::table('customer_receipt_allocations')->delete();
+        DB::table('sales_invoices')->update(['amount_paid' => '0', 'balance_due' => '240.00', 'payment_status' => 'unpaid']);
+        DB::table('customer_receipts')->update(['allocated_amount' => '0', 'unallocated_amount' => '300.00']);
+
+        $this->artisan('erp:allocate-mobile-receipts')->assertSuccessful();
+        $this->assertSame('300.00', DB::table('customer_receipts')->value('unallocated_amount'));
+
+        $this->artisan('erp:allocate-mobile-receipts', ['--apply' => true])->assertSuccessful();
+        $this->assertSame('60.00', DB::table('customer_receipts')->value('unallocated_amount'));
+        $this->assertSame('0.00', DB::table('sales_invoices')->value('balance_due'));
+    }
+
+    public function test_a_collection_claiming_an_already_paid_opening_balance_is_capped_not_rejected(): void
+    {
+        $customer = $this->customer(['default_sales_representative_id' => $this->representativeId]);
+        app(CustomerOpeningBalanceService::class)->post($customer, '100.00', '2026-12-01');
+        $float = DB::table('cash_bank_accounts')->where('id', $this->representativeCashAccountId($this->representativeId))->value('ulid');
+        $collection = fn (): array => [
+            'client_transaction_id' => (string) Str::ulid(),
+            'type' => 'customer_receipt',
+            'payload' => [
+                'customer_id' => $customer->ulid,
+                'receipt_date' => '2026-12-05',
+                'payments' => [['payment_method_code' => 'CASH', 'cash_bank_account_id' => $float, 'amount' => '70.00']],
+                'opening_balance_amount' => '70.00',
+                'allocations' => [],
+            ],
+        ];
+
+        $this->sync([$collection(), $collection()])
+            ->assertJsonPath('data.results.0.status', 'processed')
+            ->assertJsonPath('data.results.1.status', 'processed');
+
+        $receipts = DB::table('customer_receipts')->orderBy('id')->get();
+        $this->assertSame(['70.00', '30.00'], $receipts->pluck('opening_allocated_amount')->all());
+        $this->assertSame(['0.00', '40.00'], $receipts->pluck('unallocated_amount')->all());
+    }
+
+    public function test_a_collection_for_an_invoice_already_paid_is_capped_not_rejected(): void
+    {
+        $customer = $this->customer([
+            'default_sales_representative_id' => $this->representativeId,
+            'is_credit_allowed' => true, 'credit_limit' => '10000', 'credit_days' => 14,
+        ]);
+        $invoiceId = (string) Str::ulid();
+        $invoice = $this->invoiceItem($invoiceId);
+        $invoice['payload']['customer_id'] = $customer->ulid;
+        $invoice['payload']['sale_type'] = 'credit';
+        $float = DB::table('cash_bank_accounts')->where('id', $this->representativeCashAccountId($this->representativeId))->value('ulid');
+        $collection = fn (): array => [
+            'client_transaction_id' => (string) Str::ulid(),
+            'type' => 'customer_receipt',
+            'payload' => [
+                'customer_id' => $customer->ulid,
+                'receipt_date' => '2026-12-05',
+                'payments' => [['payment_method_code' => 'CASH', 'cash_bank_account_id' => $float, 'amount' => '200.00']],
+                'allocations' => [['invoice' => $invoiceId, 'amount' => '200.00']],
+            ],
+        ];
+
+        $this->sync([$invoice, $collection(), $collection(), $collection()])
+            ->assertJsonPath('data.results.1.status', 'processed')
+            ->assertJsonPath('data.results.2.status', 'processed')
+            ->assertJsonPath('data.results.3.status', 'processed');
+
+        $receipts = DB::table('customer_receipts')->orderBy('id')->get();
+        $this->assertSame(['200.00', '40.00', '0.00'], $receipts->pluck('allocated_amount')->all());
+        $this->assertSame(['0.00', '160.00', '200.00'], $receipts->pluck('unallocated_amount')->all());
+        $this->assertSame('0.00', DB::table('sales_invoices')->value('balance_due'));
     }
 
     public function test_a_representative_with_price_override_can_set_the_price(): void

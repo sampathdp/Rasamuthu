@@ -107,8 +107,8 @@ class SessionController extends Notifier<SessionState> {
         if (e.kind == ApiFailureKind.unauthenticated) {
           await ref.read(tokenStoreProvider).clear();
           state = const SessionState(status: SessionStatus.unauthenticated, expiredNotice: true);
-        } else if (e.kind == ApiFailureKind.network && await _restoreSavedProfile()) {
-          // No connection at start-up: continue with the profile saved at the last sign-in so
+        } else if (e.isRetryable && await _restoreSavedProfile()) {
+          // No connection, or the server is unavailable, at start-up: continue with the profile saved at the last sign-in so
           // the representative can keep billing from the saved daily data.
         } else {
           // Offline with no saved profile: keep the token, but show the login screen with the error.
@@ -168,8 +168,19 @@ class SessionController extends Notifier<SessionState> {
       await _saveProfile();
     } on ApiException catch (e) {
       if (e.kind == ApiFailureKind.unauthenticated) return;
-      // No connection: an approved device stays approved, so billing keeps working.
-      if (e.kind == ApiFailureKind.network && state.deviceActive) return;
+      // No answer from the server is not a refusal: an approved device stays approved, so
+      // billing and location tracking keep working. After a restart the approval is only in
+      // the saved profile.
+      if (e.isRetryable) {
+        if (state.deviceActive) return;
+        final profile = await _approvedProfile();
+        if (state.status != SessionStatus.authenticated) return;
+        if (profile != null && asMap(profile['user'])?['id'] == state.user?.id) {
+          state = state.copyWith(
+              device: DeviceApproval.active, deviceId: asString(profile['device_id']), clearDeviceError: true);
+          return;
+        }
+      }
       state = state.copyWith(device: DeviceApproval.error, deviceError: e.userMessage);
     }
   }
@@ -202,14 +213,19 @@ class SessionController extends Notifier<SessionState> {
     });
   }
 
+  /// The saved profile, or null when there is none or its device was not approved.
+  Future<Map<String, dynamic>?> _approvedProfile() async {
+    final profile = await ref.read(snapshotStoreProvider).loadProfile();
+    return profile?['device_active'] == true ? profile : null;
+  }
+
   /// Signs in from the saved profile. Only an approved device qualifies. A saved daily
   /// copy is not required: without one billing is unavailable offline, but the app stays signed in
   /// instead of dropping to the login screen.
   Future<bool> _restoreSavedProfile() async {
-    final store = ref.read(snapshotStoreProvider);
-    final profile = await store.loadProfile();
+    final profile = await _approvedProfile();
     final user = asMap(profile?['user']);
-    if (profile == null || user == null || profile['device_active'] != true) return false;
+    if (profile == null || user == null) return false;
     state = SessionState(
       status: SessionStatus.authenticated,
       user: AppUser.fromJson(user),

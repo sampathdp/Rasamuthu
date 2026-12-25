@@ -1,0 +1,27 @@
+product_code,product_name,unit_code,quantity,unit_cost,batch_reference,price_retail
+FG-052,Savory Bite (S),,6,350.00,,500
+FG-051,Savory Bite (M),,25,560.00,,800
+FG-050,Savory Bite (KG),,39,693.00,,990
+FG-032,Mixture Bites (S),,3,350.00,,500
+FG-031,Mixture Bites (M),,2,560.00,,800
+FG-030,Mixture Bites (KG),,8,535.50,,765
+FG-007,Chips Bite (S),,6,350.00,,500
+FG-006,Chips Bite (M),,12,560.00,,800
+FG-044,Rata Kaju Bites (M),,6,560.00,,800
+FG-043,Rata Kaju Bites (KG),,2,875.00,,1250
+FG-035,Murukku Bottle 5/=,,19,448.00,,640
+FG-034,Murukku Bottle 10/=,,2,448.00,,640
+FG-025,Mal Murukku L,,15,896.00,,1280
+FG-019,Keli Murukku,,4,560.00,,800
+FG-009,Garlic Bite kg,,30,455.00,,650
+FG-002,Bulto,,4,420.00,,600
+FG-049,Rulan,,6,560.00,,800
+FG-008,Choco Ball,,1,560.00,,800
+FG-039,Necto Ball,,2,560.00,,800
+FG-029,Masala Peanuts M,,19,672.00,,960
+FG-028,Masala Peanuts Kg,,34,875.00,,1250
+FG-042,Pol Dosi,,3,420.00,,600
+FG-020,Kiri Dosi 10/=,,6,420.00,,600
+FG-040,Pani Kaju,,3,420.00,,600
+FG-041,Pani Pori,,4,420.00,,600
+FG-026,Marshmallow,,3,420.00,,600

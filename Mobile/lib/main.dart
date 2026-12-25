@@ -7,6 +7,7 @@ import 'core/routing/app_router.dart';
 import 'core/theme/app_theme.dart';
 import 'core/sync/sync_coordinator.dart';
 import 'features/authentication/application/session_controller.dart';
+import 'features/authentication/data/auth_models.dart';
 import 'features/location/application/tracking_controller.dart';
 import 'features/location/data/location_platform.dart';
 import 'features/location/data/tracking_host.dart';
@@ -34,6 +35,12 @@ class _RasamuthuAppState extends ConsumerState<RasamuthuApp> with WidgetsBinding
 
   /// Keeps location tracking in step with working hours and days off.
   Future<void> _syncTracking() async {
+    final session = ref.read(sessionProvider);
+    if (session.status == SessionStatus.authenticated && session.device == DeviceApproval.error) {
+      // The approval check failed earlier; without this it is only repeated when the app is opened.
+      await ref.read(sessionProvider.notifier).refreshDevice();
+      if (!mounted) return;
+    }
     if (!_trackingReady) return;
     final tracking = ref.read(trackingProvider.notifier);
     try {
