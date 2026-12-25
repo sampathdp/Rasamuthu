@@ -231,6 +231,10 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
       allocated = allocated + a.amount;
     }
     allocated = allocated + openingShare;
+    // Without a connection the old balance is unknown and the invoices are only a saved copy,
+    // so no preview is shown: the server settles the oldest debts when the collection arrives.
+    bool noConnection(Object? e) => e is ApiException && e.kind == ApiFailureKind.network;
+    final offline = noConnection(summary?.error) || noConnection(open?.error);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
@@ -381,12 +385,14 @@ class _ReceiptCreateScreenState extends ConsumerState<ReceiptCreateScreen> {
                         InfoRow('Left after this payment', moneyDec(Dec.parse(invoice.balanceDue) - amount), emphasize: true),
                     ],
                   )
+                : offline
+                ? const Text('No connection. The money will be applied to the oldest debts when this collection reaches the server.', style: TextStyle(color: AppColors.fgMuted))
                 : open == null || open.isLoading
                 ? const LinearProgressIndicator()
                 : open.hasError
                 ? ErrorView(error: open.error!, compact: true, onRetry: () => ref.invalidate(customerOutstandingInvoicesProvider(customer.id)))
                 : openInvoices.isEmpty
-                ? const Text('No open invoices. The amount stays as a credit on the customer\'s account.', style: TextStyle(color: AppColors.fgMuted))
+                ? const Text('No open invoices. Anything not owed stays as a credit on the customer\'s account.', style: TextStyle(color: AppColors.fgMuted))
                 : Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [

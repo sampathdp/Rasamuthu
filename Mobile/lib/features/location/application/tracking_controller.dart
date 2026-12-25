@@ -41,6 +41,7 @@ class TrackingState {
     this.rejectedFixes = 0,
     this.stationaryFixes = 0,
     this.schedule = const TrackingSchedule(),
+    this.canStartByItself = true,
   });
 
   final TrackingStatus status;
@@ -70,6 +71,9 @@ class TrackingState {
   /// Working hours and days off.
   final TrackingSchedule schedule;
 
+  /// False when Android will not let tracking start while the app is closed.
+  final bool canStartByItself;
+
   bool get isTracking => status == TrackingStatus.tracking;
 
   /// Last fix if it is less than 5 minutes old (attached to invoices).
@@ -97,6 +101,7 @@ class TrackingState {
     int? rejectedFixes,
     int? stationaryFixes,
     TrackingSchedule? schedule,
+    bool? canStartByItself,
   }) =>
       TrackingState(
         status: status ?? this.status,
@@ -115,6 +120,7 @@ class TrackingState {
         rejectedFixes: rejectedFixes ?? this.rejectedFixes,
         stationaryFixes: stationaryFixes ?? this.stationaryFixes,
         schedule: schedule ?? this.schedule,
+        canStartByItself: canStartByItself ?? this.canStartByItself,
       );
 }
 
@@ -236,7 +242,7 @@ class TrackingController extends Notifier<TrackingState> {
       return;
     }
     final access = await _platform.check();
-    state = state.copyWith(access: access);
+    state = state.copyWith(access: access, canStartByItself: await _platform.canStartByItself());
     final canRun = foreground || access == LocationAccess.always;
     if (schedule.isDayOff(_now)) {
       if (state.isTracking) await stop();
@@ -266,7 +272,10 @@ class TrackingController extends Notifier<TrackingState> {
       access = await _platform.check();
       state = state.copyWith(access: access);
     }
-    if (access == LocationAccess.always) await _platform.requestBatteryExemption();
+    if (access == LocationAccess.always) {
+      await _platform.requestExactAlarm();
+      await _platform.openBatterySettings();
+    }
     await applySchedule();
   }
 

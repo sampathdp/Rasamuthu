@@ -78,6 +78,16 @@ class LocationScreen extends ConsumerWidget {
                 action: TextButton(onPressed: () => _setUp(context, ref), child: const Text('Set up')),
               ),
             ),
+          if (t.access == LocationAccess.always && !t.canStartByItself)
+            Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Notice(
+                tone: NoticeTone.warning,
+                title: 'Finish location setup',
+                message: 'Allow "Alarms & reminders" so tracking starts by itself each morning.',
+                action: TextButton(onPressed: () => _setUp(context, ref), child: const Text('Set up')),
+              ),
+            ),
           if (t.message != null) ...[
             const SizedBox(height: 12),
             Notice(tone: NoticeTone.warning, message: t.message!),
@@ -650,20 +660,28 @@ class _PermissionExplainer extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
           child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
             const Icon(Icons.location_on_outlined, size: 40, color: AppColors.accent),
             const SizedBox(height: 10),
-            Text('Why location is needed', style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
+            Text('Location collected in the background', style: Theme.of(context).textTheme.titleLarge, textAlign: TextAlign.center),
             const SizedBox(height: 12),
+            // Google Play requires this statement before the permission is asked.
+            const Text(
+              'Rasamuthu ERP collects location data to record your delivery route, customer visits and '
+              'where invoices are made, even when the app is closed or not in use.',
+              style: TextStyle(fontWeight: FontWeight.w600, height: 1.4),
+            ),
+            const SizedBox(height: 10),
             const Text(
               '• While tracking is on, your location is recorded at the interval you choose and sent to the Rasamuthu ERP.\n'
-              '• It is used for route records and to stamp invoices with where they were made.\n'
-              '• Tracking starts and stops by itself with working hours, also when the app is closed.\n'
+              '• It is sent to your company only. It is not used for advertising or sold.\n'
+              '• Tracking starts and stops by itself with working hours.\n'
               '• Nothing is recorded outside working hours or on your days off.\n'
               '• A notification is shown the whole time tracking is on.\n'
-              '• Android will ask for location: choose "While using the app", then "Allow all the time", and allow it to run in the background.',
+              '• Android will ask for location: choose "While using the app", then "Allow all the time". '
+              'Next, allow "Alarms & reminders", and set this app\'s battery use to unrestricted.',
               style: TextStyle(height: 1.5),
             ),
             const SizedBox(height: 16),

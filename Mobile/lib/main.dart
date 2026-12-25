@@ -57,8 +57,10 @@ class _RasamuthuAppState extends ConsumerState<RasamuthuApp> with WidgetsBinding
   /// Once per app start, takes the representative to the screen that asks for the missing
   /// permission.
   void _askForSetup(bool onScreen) {
-    final access = ref.read(trackingProvider).access;
-    if (!onScreen || _askedForSetup || access == LocationAccess.unknown || access == LocationAccess.always) return;
+    final tracking = ref.read(trackingProvider);
+    final access = tracking.access;
+    final complete = access == LocationAccess.always && tracking.canStartByItself;
+    if (!onScreen || _askedForSetup || access == LocationAccess.unknown || complete) return;
     _askedForSetup = true;
     ref.read(routerProvider).go('/location');
   }

@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512"><defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+  <stop offset="0" stop-color="#4B7BFF"/><stop offset="0.500" stop-color="#2F5BD3"/><stop offset="1" stop-color="#1E3F9E"/>
+</linearGradient></defs><rect width="512" height="512" rx="150" fill="url(#g)"/>
+  <g transform="translate(91 114.1) scale(3.3)">
+    
+  <mask id="m" maskUnits="userSpaceOnUse" x="-10" y="-10" width="130" height="100">
+    <rect x="-10" y="-10" width="130" height="100" fill="#fff"/>
+    <path fill="#000" d="M75 25h7.500l8.500 11.500H75z"/>
+    <circle cx="22" cy="56" r="13" fill="#000"/><circle cx="80" cy="56" r="13" fill="#000"/>
+  </mask>
+  <g mask="url(#m)" fill="#fff">
+    <path d="M8 4h50a7 7 0 0 1 7 7v45H8a7 7 0 0 1-7-7V11a7 7 0 0 1 7-7z"/>
+    <path d="M69 18h13a7 7 0 0 1 5.600 2.800l10 13.300A7 7 0 0 1 99 38.300V49a7 7 0 0 1-7 7H69z"/>
+  </g>
+  <g fill="none" stroke="#fff" stroke-width="5.500">
+    <circle cx="22" cy="56" r="6.250"/><circle cx="80" cy="56" r="6.250"/>
+  </g>
+    <path d="M6 82C28 74 46 90 68 82S88 78 94 80" fill="none" stroke="#fff" stroke-width="4.500"
+      stroke-linecap="round" stroke-dasharray="0.100 10" opacity="0.800"/>
+  </g></svg>

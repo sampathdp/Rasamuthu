@@ -106,6 +106,7 @@ void main() {
     final c = container(api, platform, host, () => morning);
     await c.read(trackingProvider.notifier).setUpPermissions();
     expect(platform.access, LocationAccess.always);
+    expect(platform.exactAlarmRequests, 1);
     expect(platform.batteryRequests, 1);
     expect(c.read(trackingProvider).isTracking, isTrue);
 

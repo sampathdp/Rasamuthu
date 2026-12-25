@@ -14,6 +14,8 @@ class FakeLocationPlatform implements LocationPlatform {
   int notificationRequests = 0;
   int foregroundRequests = 0;
   int batteryRequests = 0;
+  int exactAlarmRequests = 0;
+  bool startsByItself = true;
 
   @override
   Future<LocationAccess> check() async => access;
@@ -35,7 +37,13 @@ class FakeLocationPlatform implements LocationPlatform {
   Future<void> requestBackground() async => access = LocationAccess.always;
 
   @override
-  Future<void> requestBatteryExemption() async => batteryRequests++;
+  Future<void> requestExactAlarm() async => exactAlarmRequests++;
+
+  @override
+  Future<bool> canStartByItself() async => startsByItself;
+
+  @override
+  Future<void> openBatterySettings() async => batteryRequests++;
 
   @override
   Future<bool> openAppSettings() async => true;

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:geolocator/geolocator.dart';
 import 'package:permission_handler/permission_handler.dart' as ph;
 
@@ -33,8 +34,15 @@ abstract class LocationPlatform {
   /// "Allow all the time". Android opens the app's location settings for this.
   Future<void> requestBackground();
 
-  /// Stops battery saving from closing the app during working hours.
-  Future<void> requestBatteryExemption();
+  /// "Alarms & reminders", so the alarm may start tracking while the app is closed.
+  Future<void> requestExactAlarm();
+
+  /// Whether Android lets tracking start while the app is closed.
+  Future<bool> canStartByItself();
+
+  /// Opens battery settings, to stop battery saving closing the app during working hours.
+  /// Does nothing when the app is already unrestricted.
+  Future<void> openBatterySettings();
   Future<bool> openAppSettings();
   Future<bool> openLocationSettings();
 
@@ -76,10 +84,24 @@ class GeolocatorPlatformImpl implements LocationPlatform {
     await ph.Permission.locationAlways.request();
   }
 
+  static const _host = MethodChannel('rasamuthu/tracking_host');
+
   @override
-  Future<void> requestBatteryExemption() async {
-    await ph.Permission.ignoreBatteryOptimizations.request();
+  Future<void> requestExactAlarm() async {
+    await ph.Permission.scheduleExactAlarm.request();
   }
+
+  @override
+  Future<bool> canStartByItself() async {
+    try {
+      return await _host.invokeMethod<bool>('canStartByItself') ?? true;
+    } on MissingPluginException {
+      return true;
+    }
+  }
+
+  @override
+  Future<void> openBatterySettings() => _host.invokeMethod<void>('openBatterySettings');
 
   @override
   Future<bool> openAppSettings() => Geolocator.openAppSettings();
