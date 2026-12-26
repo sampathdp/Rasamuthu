@@ -229,11 +229,28 @@ jobs:
           # .htaccess = the template plus one rewrite pair per pre-rendered dynamic route. Every directory
           # named "_" in the export is the placeholder of a [param] segment; each "_" segment of its path
           # becomes "[^/]+" in the pattern. Deepest routes first, so /reports/a/b/ is not taken for a page
-          # of /reports/[group]/. The template serves real files and folders before these rules run.
+          # of /reports/[group]/. The live server (LiteSpeed) does not stop at the template's rule for real
+          # files and folders, so each "[^/]+" also refuses the names that really exist at its place:
+          # /reports/daily/ is a page of its own, not the report group "daily".
+          route_pattern() {
+            local path=frontend/out pattern='' segment part names
+            local -a segments
+            IFS=/ read -ra segments <<< "$1"
+            for segment in "${segments[@]}"; do
+              part=$segment
+              if [ "$segment" = _ ]; then
+                names=$(ls -A "$path" | sed 's/[][\.*^$+?(){}|]/\\&/g' | paste -sd'|' -)
+                part="(?!(?:$names)(?:/|\$))[^/]+"
+              fi
+              pattern="${pattern:+$pattern/}$part"
+              path="$path/$segment"
+            done
+            printf '%s' "$pattern"
+          }
           : > routes.txt
           while IFS= read -r dir; do
             prefix=${dir#frontend/out/}
-            pattern=$(printf '%s' "$prefix" | awk -F/ -v OFS=/ '{ for (i = 1; i <= NF; i++) if ($i == "_") $i = "[^/]+"; print }')
+            pattern=$(route_pattern "$prefix")
             for rule in "^$pattern/?\$ $prefix/" "^$pattern/(.+)\$ $prefix/\$1"; do
               printf '    RewriteRule %s [L]\n' "$rule" >> routes.txt
             done
