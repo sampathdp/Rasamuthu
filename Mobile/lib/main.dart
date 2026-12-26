@@ -94,6 +94,10 @@ class _RasamuthuAppState extends ConsumerState<RasamuthuApp> with WidgetsBinding
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.detached) {
+      // The screen was closed while the tracking service keeps the app running.
+      ref.read(trackingProvider.notifier).restartStream().ignore();
+    }
     if (state == AppLifecycleState.resumed) {
       final session = ref.read(sessionProvider);
       if (session.status == SessionStatus.authenticated) {

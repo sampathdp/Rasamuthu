@@ -78,6 +78,49 @@ void main() {
     await ctrl.stop();
   });
 
+  test('a stream that goes silent is restarted, one that delivers is not', () async {
+    var now = morning;
+    final platform = FakeLocationPlatform(access: LocationAccess.always);
+    final c = container(scheduleApi([]), platform, FakeHost(), () => now);
+    final ctrl = c.read(trackingProvider.notifier);
+    await ctrl.applySchedule(foreground: false);
+    expect(platform.streamsStarted, 1);
+
+    now = morning.add(const Duration(seconds: 60));
+    platform.controller.add(LocationFix(latitude: 6.9, longitude: 80.1, timestamp: now, accuracy: 10));
+    await waitFor(() => c.read(trackingProvider).pendingCount == 1);
+    now = morning.add(const Duration(seconds: 120));
+    await ctrl.applySchedule(foreground: false);
+    expect(platform.streamsStarted, 1);
+
+    now = morning.add(const Duration(seconds: 150));
+    await ctrl.applySchedule(foreground: false);
+    expect(platform.streamsStarted, 2);
+    expect(platform.hasListener, isTrue);
+
+    // A running service may resume with "While using the app" only.
+    platform.access = LocationAccess.whileInUse;
+    now = morning.add(const Duration(seconds: 240));
+    await ctrl.applySchedule(foreground: false);
+    expect(platform.streamsStarted, 3);
+    await ctrl.stop();
+  });
+
+  test('closing the screen restarts the stream once, and never after tracking stopped', () async {
+    final platform = FakeLocationPlatform(access: LocationAccess.always);
+    final c = container(scheduleApi([]), platform, FakeHost(), () => morning);
+    final ctrl = c.read(trackingProvider.notifier);
+    await ctrl.applySchedule();
+    await Future.wait([ctrl.restartStream(), ctrl.restartStream()]);
+    expect(platform.streamsStarted, 2);
+
+    await Future.wait([ctrl.restartStream(), ctrl.stop()]);
+    expect(platform.streamsStarted, 2);
+    expect(platform.hasListener, isFalse);
+    await ctrl.restartStream();
+    expect(platform.streamsStarted, 2);
+  });
+
   test('a day off records nothing, and removing it starts tracking again', () async {
     final daysOff = ['2026-12-21'];
     final host = FakeHost();

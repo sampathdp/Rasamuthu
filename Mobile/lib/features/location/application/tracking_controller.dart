@@ -148,6 +148,10 @@ class TrackingController extends Notifier<TrackingState> {
   Timer? _restartTimer;
   DateTime? _lastRecorded;
   bool _streamError = false;
+  bool _restartingStream = false;
+
+  /// When the stream last started or delivered a position.
+  DateTime? _streamAliveAt;
   final GpsFilter _filter = GpsFilter();
   int _diagRejected = 0;
   int _diagStationary = 0;
@@ -157,6 +161,9 @@ class TrackingController extends Notifier<TrackingState> {
 
   /// Wait before re-subscribing after the platform location stream failed or ended.
   static Duration streamRestartDelay = const Duration(seconds: 15);
+
+  /// Positions are requested every few seconds, so a stream silent for this long is restarted.
+  static const streamSilenceLimit = Duration(seconds: 90);
 
   static const _intervalKey = 'gps.interval_seconds';
   static const _diagKey = 'gps.fix_counts';
@@ -250,6 +257,7 @@ class TrackingController extends Notifier<TrackingState> {
       if (canRun) await _host.start('Day off: your location is not recorded.');
       return;
     }
+    await _restartIfSilent();
     if (!canRun || state.status == TrackingStatus.starting) return;
     if (access == LocationAccess.servicesDisabled) {
       await _host.start('Turn on location (GPS) so your route can be recorded.');
@@ -291,10 +299,7 @@ class TrackingController extends Notifier<TrackingState> {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt(_intervalKey, value);
     } catch (_) {}
-    if (state.isTracking) {
-      await _stopStream();
-      _startStream();
-    }
+    await restartStream();
   }
 
   /// Requests foreground location permission. Call after the explanation screen.
@@ -349,8 +354,30 @@ class TrackingController extends Notifier<TrackingState> {
     return true;
   }
 
+  /// Requests positions again. Also needed when the app's screen closes: the location plugin then
+  /// stops the updates without reporting an error or ending the stream.
+  Future<void> restartStream() async {
+    if (!state.isTracking || _restartingStream) return;
+    _restartingStream = true;
+    try {
+      await _stopStream();
+      // Tracking may have been stopped meanwhile.
+      if (state.isTracking) _startStream();
+    } finally {
+      _restartingStream = false;
+    }
+  }
+
+  Future<void> _restartIfSilent() async {
+    final alive = _streamAliveAt;
+    // Without a subscription a restart is already scheduled.
+    if (_sub == null || alive == null || _now.difference(alive) < streamSilenceLimit) return;
+    await restartStream();
+  }
+
   void _startStream() {
     _restartTimer?.cancel();
+    _streamAliveAt = _now;
     _sub = _platform
         .positions(
             interval: Duration(seconds: min(state.intervalSeconds, AppConfig.gpsRequestSeconds)),
@@ -381,11 +408,13 @@ class TrackingController extends Notifier<TrackingState> {
   Future<void> _stopStream() async {
     _restartTimer?.cancel();
     _restartTimer = null;
-    await _sub?.cancel();
+    final sub = _sub;
     _sub = null;
+    await sub?.cancel();
   }
 
   Future<void> _onFix(LocationFix fix) async {
+    _streamAliveAt = _now;
     if (!state.isTracking && state.status != TrackingStatus.starting) return;
     if (!state.schedule.allows(fix.timestamp)) {
       // The minute timer can be late while the phone sleeps.
@@ -511,6 +540,8 @@ class TrackingController extends Notifier<TrackingState> {
   }
 
   Future<void> stop() async {
+    // First, so that a restart in progress does not start the positions again.
+    state = state.copyWith(status: TrackingStatus.stopped, stationary: false);
     await _stopStream();
     _uploadTimer?.cancel();
     _uploadTimer = null;
@@ -518,7 +549,6 @@ class TrackingController extends Notifier<TrackingState> {
     _filter.reset();
     _heading.reset();
     await _saveDiagnostics(force: true);
-    state = state.copyWith(status: TrackingStatus.stopped, stationary: false);
     // Points already recorded are sent once more; nothing new is collected.
     if (ref.read(sessionProvider).status == SessionStatus.authenticated) {
       await uploadNow();

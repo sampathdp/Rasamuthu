@@ -52,6 +52,7 @@ Manifest permissions: `ACCESS_FINE_LOCATION`, `ACCESS_COARSE_LOCATION`, `ACCESS_
 - Distance filter 0 (`GPS_DISTANCE_FILTER_METERS`): `GpsFilter` decides what is movement and needs a second position after an arrival.
 - An approved device stays approved when the approval check gets no answer (no connection, server unavailable), so tracking continues. A check that failed is repeated every minute.
 - The controller drops fixes that arrive sooner than 80 % of the interval, even if the platform delivers faster.
+- When the app's screen closes, the geolocator plugin stops position updates without an error. The app requests them again at once, and every minute checks for a stream that has been silent for 90 s and restarts it.
 - A wake lock is held while the tracking service runs, so points are recorded with the screen off.
 - Upload runs every 2 × interval (between 60 s and 10 min) while tracking, plus on Start and once on Stop.
 
