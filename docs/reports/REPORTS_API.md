@@ -11,6 +11,7 @@ whatever filter they send.
 | `GET reports/dashboard` | KPI cards and chart series. Filters: `date_from`, `date_to`, `branch_id`, `sales_representative_id`. Kept for 60 seconds per user and filters |
 | `GET reports/run/{key}` | Columns, one page of rows, totals of the whole filtered result, KPI cards, active filters |
 | `GET reports/export/{key}?format=csv\|xlsx` | The whole filtered result as a file, with the same filters |
+| `GET reports/daily-detail` | The Daily Sales Report: sales, discounts, collections (today's invoices, old invoices, opening balances, advances), returns, items, representatives, expenses and reversed documents of one day. Needs `reports.sales.view`. Filters: `date` (required), `branch_id`, `sales_representative_id`. The invoice list, collections and expenses are null without `sales.invoices.view`, `collections.receipts.view` and `expenses.view` |
 
 `reports/run` also takes `page`, `per_page` (default 50, at most 5000), `sort` (a column key, `-` for
 descending), `search` and, where listed, `group_by`. An unknown report is 404; a missing permission is 403.

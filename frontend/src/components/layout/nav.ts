@@ -136,6 +136,7 @@ export const NAV: NavSection[] = [
     title: "Reports & Analytics",
     items: [
       { href: "/reports", label: "Reports Dashboard", icon: LayoutDashboard, exact: true, anyOf: ["reports.sales.view", "reports.receivables.view", "reports.inventory.view", "collections.receipts.view", "accounting.reports.view"] },
+      { href: "/reports/daily", label: "Daily Sales Report", icon: CalendarDays, permission: "reports.sales.view" },
       { href: "/reports/sales", label: "Sales Reports", icon: ChartColumn, permission: "reports.sales.view", reportGroup: "sales" },
       { href: "/reports/collections", label: "Collection Reports", icon: Banknote, permission: "collections.receipts.view", reportGroup: "collections" },
       { href: "/reports/receivables", label: "Receivable Reports", icon: Wallet, permission: "reports.receivables.view", reportGroup: "receivables" },

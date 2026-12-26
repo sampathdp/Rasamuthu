@@ -31,7 +31,7 @@ class ItemSalesReport
             ->selectRaw('p.code AS product_code, p.name AS product_name, u.code AS unit')
             ->selectRaw('SUM(d.sold_quantity) AS sold_quantity, SUM(d.free_quantity) AS free_quantity')
             ->selectRaw('SUM(d.returned_quantity) AS returned_quantity')
-            ->selectRaw('SUM(d.net_amount) AS net_sales, SUM(d.line_total) AS gross_sales, SUM(d.returns_total) AS returns_total')
+            ->selectRaw('SUM(d.net_amount) AS net_sales, SUM(d.line_total) AS gross_sales, SUM(d.returns_total) AS returns_total, SUM(d.discount_amount) AS discounts')
             ->orderByDesc('gross_sales')
             ->orderBy('p.code')
             ->get();
@@ -46,7 +46,7 @@ class ItemSalesReport
             ->where('i.status', 'posted')
             ->selectRaw('i.invoice_date AS doc_date, i.sales_representative_id, i.customer_id, i.branch_id, l.product_id')
             ->selectRaw('l.base_quantity AS sold_quantity, CASE WHEN l.is_free_issue THEN l.base_quantity ELSE 0 END AS free_quantity')
-            ->selectRaw('0 AS returned_quantity, l.net_amount, l.line_total, 0 AS returns_total');
+            ->selectRaw('0 AS returned_quantity, l.net_amount, l.line_total, 0 AS returns_total, l.discount_amount');
     }
 
     /** Returns as negative amounts, in the same column order as invoiceLines(). */
@@ -57,6 +57,6 @@ class ItemSalesReport
             ->where('r.status', 'posted')
             ->selectRaw('r.return_date AS doc_date, r.sales_representative_id, r.customer_id, r.branch_id, l.product_id')
             ->selectRaw('0 AS sold_quantity, 0 AS free_quantity')
-            ->selectRaw('l.base_quantity AS returned_quantity, -l.net_amount, -l.line_total, l.line_total AS returns_total');
+            ->selectRaw('l.base_quantity AS returned_quantity, -l.net_amount, -l.line_total, l.line_total AS returns_total, 0 AS discount_amount');
     }
 }

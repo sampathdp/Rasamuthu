@@ -280,17 +280,32 @@ function columnName(index: number): string {
  * number, and `{ money }` as a number with two decimals. The header row is bold.
  */
 export function downloadXlsx(filename: string, sheetName: string, header: string[], rows: XlsxValue[][]) {
+  downloadWorkbook(filename, [{ name: sheetName, header, rows }]);
+}
+
+export interface XlsxSheet {
+  /** At most 31 characters, unique in the workbook, without \ / ? * [ ] or a colon. */
+  name: string;
+  header: string[];
+  rows: XlsxValue[][];
+}
+
+/** Downloads an .xlsx with one or more sheets, each written as described at downloadXlsx. */
+export function downloadWorkbook(filename: string, sheets: XlsxSheet[]) {
   const cell = (v: XlsxValue, r: number, c: number, style = 0) => {
     const ref = `${columnName(c)}${r}`;
     if (typeof v === "number") return `<c r="${ref}"><v>${v}</v></c>`;
     if (typeof v === "object") return `<c r="${ref}" s="3"><v>${v.money}</v></c>`;
     return `<c r="${ref}" t="inlineStr"${style ? ` s="${style}"` : ""}><is><t xml:space="preserve">${escapeXml(v)}</t></is></c>`;
   };
-  const sheetRows = [header, ...rows]
-    .map((row, r) => `<row r="${r + 1}">${row.map((v, c) => cell(v ?? "", r + 1, c, r === 0 ? 1 : 2)).join("")}</row>`)
-    .join("");
-  const cols = header.map((h, i) => `<col min="${i + 1}" max="${i + 1}" width="${Math.max(14, h.length + 4)}" style="2" customWidth="1"/>`).join("");
   const ns = 'xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"';
+  const worksheet = ({ header, rows }: XlsxSheet) => {
+    const sheetRows = [header, ...rows]
+      .map((row, r) => `<row r="${r + 1}">${row.map((v, c) => cell(v ?? "", r + 1, c, r === 0 ? 1 : 2)).join("")}</row>`)
+      .join("");
+    const cols = header.map((h, i) => `<col min="${i + 1}" max="${i + 1}" width="${Math.max(14, h.length + 4)}" style="2" customWidth="1"/>`).join("");
+    return `<?xml version="1.0" encoding="UTF-8"?><worksheet ${ns}><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${cols}</cols><sheetData>${sheetRows}</sheetData></worksheet>`;
+  };
   const rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
   const blob = zip([
     {
@@ -299,7 +314,7 @@ export function downloadXlsx(filename: string, sheetName: string, header: string
         '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
         '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/>' +
         '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
-        '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+        sheets.map((_, i) => `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("") +
         '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
     },
     {
@@ -308,11 +323,11 @@ export function downloadXlsx(filename: string, sheetName: string, header: string
     },
     {
       name: "xl/workbook.xml",
-      content: `<?xml version="1.0" encoding="UTF-8"?><workbook ${ns} xmlns:r="${rel}"><sheets><sheet name="${escapeXml(sheetName.slice(0, 31))}" sheetId="1" r:id="rId1"/></sheets></workbook>`,
+      content: `<?xml version="1.0" encoding="UTF-8"?><workbook ${ns} xmlns:r="${rel}"><sheets>${sheets.map((sheet, i) => `<sheet name="${escapeXml(sheet.name.slice(0, 31))}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`).join("")}</sheets></workbook>`,
     },
     {
       name: "xl/_rels/workbook.xml.rels",
-      content: `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${rel}/styles" Target="styles.xml"/></Relationships>`,
+      content: `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${sheets.map((_, i) => `<Relationship Id="rId${i + 1}" Type="${rel}/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`).join("")}<Relationship Id="rId${sheets.length + 1}" Type="${rel}/styles" Target="styles.xml"/></Relationships>`,
     },
     {
       name: "xl/styles.xml",
@@ -321,10 +336,7 @@ export function downloadXlsx(filename: string, sheetName: string, header: string
         '<fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border/></borders>' +
         '<cellStyleXfs count="1"><xf/></cellStyleXfs><cellXfs count="4"><xf/><xf fontId="1" applyFont="1"/><xf numFmtId="49" applyNumberFormat="1"/><xf numFmtId="4" applyNumberFormat="1"/></cellXfs></styleSheet>',
     },
-    {
-      name: "xl/worksheets/sheet1.xml",
-      content: `<?xml version="1.0" encoding="UTF-8"?><worksheet ${ns}><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${cols}</cols><sheetData>${sheetRows}</sheetData></worksheet>`,
-    },
+    ...sheets.map((sheet, i) => ({ name: `xl/worksheets/sheet${i + 1}.xml`, content: worksheet(sheet) })),
   ]);
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

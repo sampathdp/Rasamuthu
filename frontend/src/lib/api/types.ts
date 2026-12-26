@@ -446,6 +446,70 @@ export interface PriceLookup {
   explanation: string;
 }
 
+/** What a receipt paid: invoices of the same day, older invoices, the opening balance, or nothing yet. */
+export interface CollectionSplit {
+  total: string;
+  today: string;
+  old: string;
+  opening: string;
+  advance: string;
+}
+
+interface DailyDocument {
+  id: Ulid;
+  customer_code: string;
+  customer_name: string;
+  representative: string | null;
+}
+
+/** Everything of one sales day (reports/daily-detail). A null part needs a permission the user lacks. */
+export interface DailySalesDetail {
+  date: DateString;
+  sales: {
+    invoice_count: number;
+    customer_count: number;
+    gross_sales: string;
+    line_discounts: string;
+    invoice_discounts: string;
+    discounts: string;
+    tax: string;
+    total_sales: string;
+    cash_sales: string;
+    credit_sales: string;
+    return_count: number;
+    returns_total: string;
+    sales_after_returns: string;
+    balance_due: string;
+    /** Left out by the server without "inventory.costs.view". */
+    cost?: string;
+    gross_margin?: string;
+  };
+  collections: (CollectionSplit & { receipt_count: number; pending_cheques: string; returned_cheques: string; by_method: (CollectionSplit & { name: string })[] }) | null;
+  representatives: (Omit<CollectionSplit, "total"> & {
+    name: string | null;
+    invoice_count: number;
+    discounts: string;
+    cash_sales: string;
+    credit_sales: string;
+    total_sales: string;
+    returns_total: string;
+    collected: string;
+  })[];
+  invoices: (DailyDocument & { invoice_number: string; sale_type: string; gross: string; discount: string; tax: string; total: string; collected_today: string; balance_due: string })[] | null;
+  receipts: (DailyDocument & CollectionSplit & { receipt_number: string; methods: string[]; against: { invoice_number: string; invoice_date: DateString; amount: string }[] })[] | null;
+  returns: (DailyDocument & {
+    return_number: string;
+    invoice_number: string | null;
+    invoice_date: DateString | null;
+    reason: string | null;
+    items: { name: string; unit: string; quantity: string; stock_condition: string }[];
+    total: string;
+  })[];
+  items: { product_code: string; product_name: string; unit: string; sold_quantity: string; free_quantity: string; returned_quantity: string; discounts: string; gross_sales: string; returns_total: string }[];
+  expenses: { expense_number: string; category: string; payee: string | null; description: string | null; representative: string | null; account: string | null; total: string }[] | null;
+  reversed: (DailyDocument & { kind: "invoice" | "return" | "receipt"; number: string; reason: string | null; total: string })[];
+}
+
 export interface SalesSummaryRow {
   group_key: string | null;
   group_label: string | null;

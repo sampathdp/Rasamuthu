@@ -5,8 +5,12 @@ namespace App\Modules\Reporting\Http\Controllers;
 use App\Http\Controllers\Controller;
 use App\Modules\Collections\Services\ReceiptVisibility;
 use App\Modules\Core\Http\ApiResponse;
+use App\Modules\Core\Http\PublicIdInput;
 use App\Modules\Core\Support\BranchAccess;
 use App\Modules\Core\Support\CostVisibility;
+use App\Modules\Expenses\Services\ExpenseVisibility;
+use App\Modules\Identity\Models\User;
+use App\Modules\Reporting\Reports\DailySalesDetailReport;
 use App\Modules\Reporting\Reports\DailySummaryReport;
 use App\Modules\Reporting\Reports\ItemSalesReport;
 use App\Modules\Reporting\Reports\PeriodSummaryReport;
@@ -78,6 +82,41 @@ class ReportController extends Controller
             $branchId === null ? null : (int) $branchId,
             $this->ownRepresentativeId($request),
             $receipts->restrictedRepresentativeId($request->user()),
+        ));
+    }
+
+    /**
+     * The full sales report of one day. Collections need "collections.receipts.view", the invoice
+     * list "sales.invoices.view" and expenses "expenses.view"; without them that part is null.
+     */
+    public function dailyDetail(Request $request, DailySalesDetailReport $report, ReceiptVisibility $receipts, ExpenseVisibility $expenses): JsonResponse
+    {
+        PublicIdInput::toInternalIds($request, ['branch_id' => 'branches', 'sales_representative_id' => 'sales_representatives']);
+        $validated = $request->validate([
+            'date' => ['required', 'date_format:Y-m-d'],
+            'branch_id' => ['nullable', 'integer'],
+            'sales_representative_id' => ['nullable', 'integer'],
+        ]);
+
+        /** @var User $user */
+        $user = $request->user();
+        $branchId = BranchAccess::lockedBranchId() ?? $validated['branch_id'] ?? null;
+        $chosen = isset($validated['sales_representative_id']) ? (int) $validated['sales_representative_id'] : null;
+
+        return ApiResponse::success($report->generate(
+            $validated['date'],
+            $branchId === null ? null : (int) $branchId,
+            [
+                'invoices' => $this->ownRepresentativeId($request) ?? $chosen,
+                'receipts' => $receipts->restrictedRepresentativeId($user) ?? $chosen,
+                'expenses' => $expenses->restrictedRepresentativeId($user) ?? $chosen,
+            ],
+            [
+                'invoices' => $user->hasPermission('sales.invoices.view'),
+                'receipts' => $user->hasPermission('collections.receipts.view'),
+                'expenses' => $user->hasPermission('expenses.view'),
+                'costs' => CostVisibility::allows($request),
+            ],
         ));
     }
 
